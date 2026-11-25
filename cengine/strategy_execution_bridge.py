@@ -258,7 +258,13 @@ def _emit_fill(sink: DecisionEventSink, order: ManagedOrder, decision_id,
         payload={"correlation_id": order.intent.correlation_id,
                  "venue_order_id": order.venue_order_id,
                  "cumulative_filled_quantity": order.cumulative_filled_quantity,
-                 "average_fill_price_ticks": order.average_fill_price_ticks}))
+                 "average_fill_price_ticks": order.average_fill_price_ticks,
+                 # Per-fill delta + side so gold position-outcome reconstruction can
+                 # classify entry/exit deterministically (not a first-fill heuristic)
+                 # and compute realized P&L / RL rewards.
+                 "last_fill_quantity": order.last_fill_quantity,
+                 "last_fill_price_ticks": order.last_fill_price_ticks,
+                 "side": getattr(order.intent.side, "value", str(order.intent.side))}))
 
 
 __all__ = [

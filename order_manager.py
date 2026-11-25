@@ -300,6 +300,12 @@ class ManagedOrder:
     approved_quantity: int = 0
     cumulative_filled_quantity: int = 0
     average_fill_price_ticks: Optional[float] = None
+    # Per-fill delta from the latest reconcile, carried on the order so the audit-chain
+    # fill emitter (which only receives the order, not the update) can persist it. Gold
+    # position-outcome reconstruction needs the per-fill quantity+price, not just the
+    # running cumulative/average.
+    last_fill_quantity: int = 0
+    last_fill_price_ticks: Optional[int] = None
 
     venue_order_id: Optional[str] = None
     risk_decision_id: Optional[str] = None
@@ -574,6 +580,8 @@ class OrderManager:
                 )
 
             order.cumulative_filled_quantity = update.cumulative_filled_quantity
+            order.last_fill_quantity = update.last_fill_quantity
+            order.last_fill_price_ticks = update.last_fill_price_ticks
             order.last_event_ns = max(order.last_event_ns, update.event_ns)
             order.last_venue_sequence = update.venue_sequence
 
