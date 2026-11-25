@@ -67,6 +67,41 @@ class DecisionEventType(str, Enum):
     BASELINE_REVISIT = "baseline_revisit"         # baseline scheduled by revisit deadline
 
 
+class EvidenceProvenance(str, Enum):
+    """First-class provenance for every research observation (§7).
+
+    Paper execution evidence is PROSPECTIVE broker-simulation evidence, NOT genuine
+    live execution evidence — these categories must never be mixed when computing
+    performance or training eligibility. Only GENUINE_LIVE may back a profitability
+    claim (CLAUDE.md: Net Performance Only / Out-of-Sample is King).
+    """
+
+    HISTORICAL_SIP_REPLAY = "historical_sip_replay"
+    HISTORICAL_IEX_REPLAY = "historical_iex_replay"
+    HISTORICAL_SIMULATED = "historical_simulated"          # simulated fills over replay bars
+    LIVE_SHADOW_DECISION = "live_shadow_decision"
+    REJECTED_OPPORTUNITY = "rejected_opportunity"
+    PAPER_ORDER = "paper_order"                            # paper submission
+    PAPER_ACK = "paper_ack"                                # broker paper acknowledgement
+    PAPER_FILL = "paper_fill"                              # broker paper fill
+    PAPER_POSITION_OUTCOME = "paper_position_outcome"      # matured paper round-trip
+    COUNTERFACTUAL = "counterfactual"
+    GENUINE_LIVE = "genuine_live"                          # live-capital execution
+
+    @property
+    def profitability_claim_allowed(self) -> bool:
+        """Only genuine live-capital executions may back a profitability claim. Paper,
+        replay, simulated, shadow, and counterfactual evidence are prospective/research
+        only and must NOT be presented as realized live performance."""
+        return self is EvidenceProvenance.GENUINE_LIVE
+
+    @property
+    def is_paper(self) -> bool:
+        return self in (EvidenceProvenance.PAPER_ORDER, EvidenceProvenance.PAPER_ACK,
+                        EvidenceProvenance.PAPER_FILL,
+                        EvidenceProvenance.PAPER_POSITION_OUTCOME)
+
+
 @dataclass
 class DecisionEvent:
     event_type: DecisionEventType
