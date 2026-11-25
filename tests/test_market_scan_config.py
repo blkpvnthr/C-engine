@@ -71,9 +71,16 @@ def test_numeric_overrides_from_env(monkeypatch):
 
 
 def test_bad_numeric_env_falls_back_to_default(monkeypatch):
+    # Pin the feed so the (now feed-aware) default is deterministic: Basic IEX -> 30.
+    monkeypatch.setenv("CENGINE_ALPACA_FEED", "iex")
+    monkeypatch.delenv("MARKET_SCAN_DATA_FEED", raising=False)
     monkeypatch.setenv("MARKET_SCAN_TARGET_SIZE", "not-a-number")
     c = MarketScanConfig.from_env()
-    assert c.target_universe_size == 30  # default preserved, no crash
+    assert c.target_universe_size == 30  # feed-aware default preserved, no crash
+
+    # And SIP falls back to its larger feed-aware default (not the hardcoded 30).
+    monkeypatch.setenv("CENGINE_ALPACA_FEED", "sip")
+    assert MarketScanConfig.from_env().target_universe_size == 250
 
 
 def test_loss_threshold_clamped_strictly_negative(monkeypatch):
