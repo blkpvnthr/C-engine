@@ -1,0 +1,42 @@
+{
+  "report": "live_paper_execution",
+  "as_of": "2026-11-24 RTH (America/New_York)",
+  "status": "VALIDATED (paper)",
+  "summary": "python3 trade.py submitted and FILLED Alpaca paper orders end-to-end during RTH.",
+  "evidence": {
+    "startup": "no hang (Parquet audit journal; HDF5 gated off)",
+    "feed": "sip, connect attempt=1 (no reconnect loop)",
+    "warm_up": "pinned-universe historical warm-up: warmed=37 bars 5m=83627 1m=58656 in ~11s",
+    "authorization": "paper_research (auto-enabled in paper mode)",
+    "orders": {
+      "exec_bridge_submitted": 3,
+      "skipped": 17,
+      "lifecycle": "created->risk_pending->approved(native RiskEngine)->submitting->submitted(Alpaca venue id)",
+      "fills": [
+        {
+          "symbol": "DIA",
+          "status": "FILLED",
+          "qty": 1,
+          "venue_order_id": "ed0c0f28-..."
+        }
+      ]
+    },
+    "stability": "subsequent 240s run held 3 positions marked-to-market, no crash"
+  },
+  "root_causes_fixed_this_pass": [
+    "SAFETY: risk gate blocked protective closes on an unrelated position's missing quote (native_adapters) -> fenced for risk-reducing orders",
+    "B1: closed-session require_open crashed the engine (incl. protection) outside RTH -> market-data processing unconditional, routing gated nonfatally, consumer isolates per-event failures",
+    "fill-delta: ManagedOrder carries last_fill_quantity/price; _emit_fill persists delta+side",
+    "evidence provenance: EvidenceProvenance taxonomy (11 classes), GENUINE_LIVE-only profitability gate"
+  ],
+  "regression": {
+    "pytest": "1065 passed, 0 failed",
+    "ruff": "clean (repo-wide)"
+  },
+  "external_gates_remaining": [
+    "A matured paper round-trip (entry+exit) to produce realized P&L \u2014 0 closed positions yet",
+    "A full market-hours soak over an entire session + overnight research lifecycle",
+    "Genuine-live evidence (never \u2014 live capital execution disabled by design)"
+  ],
+  "note": "Operational success != economic certification != live authorization. Paper fills are prospective broker-simulation evidence, not genuine live performance."
+}

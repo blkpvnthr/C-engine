@@ -1,0 +1,37 @@
+{
+  "report": "learning_ingestion_status",
+  "as_of": "2026-11-24",
+  "status": "INSUFFICIENT_DATA (pipeline structurally wired; awaiting matured outcomes)",
+  "pipeline": "market obs -> decision -> paper fill -> (exit) -> outcome -> Parquet -> eligibility -> GPU train -> eval -> accept/reject/defer",
+  "measured": {
+    "supervised_examples": 42920,
+    "realized_labels": 0,
+    "censored_labels": 42920,
+    "offline_rl_transitions": 0,
+    "closed_positions": 0,
+    "paper_sessions": 0
+  },
+  "eligibility": {
+    "min_sessions": 5,
+    "min_instruments": 2,
+    "current_verdict": "RESEARCH_ELIGIBLE (below TRAINING_ELIGIBLE)"
+  },
+  "fixes_this_pass": [
+    "fill-delta emission unblocks gold realized-outcome reconstruction once exits mature"
+  ],
+  "known_gaps": [
+    {
+      "gap": "REALIZED_OUTCOME event never emitted (record_realized_outcome has no callers)",
+      "severity": "P1"
+    },
+    {
+      "gap": "AlphaDiscoveryService defined but never instantiated/dispatched by ContinuousRuntimeService",
+      "severity": "P1"
+    },
+    {
+      "gap": "in-session training default-off; no out-of-session auto-scheduler invokes DailyLearningCycle",
+      "severity": "P2"
+    }
+  ],
+  "external_gate": "Reaching TRAINING_ELIGIBLE needs realized outcomes over >=5 sessions and >=2 instruments \u2014 requires wall-clock market hours and matured exits. No fabrication (CLAUDE.md)."
+}

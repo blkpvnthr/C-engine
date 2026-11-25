@@ -1,0 +1,53 @@
+{
+  "report": "persistence_audit",
+  "as_of": "2026-11-24",
+  "status": "VALIDATED end-to-end (bronze->silver->gold materializes)",
+  "journal": {
+    "backend": "Parquet (MongoDB removed)",
+    "parts": 216,
+    "path": "data/lakehouse/audit/journal"
+  },
+  "hdf5": {
+    "state": "gated off by default (CENGINE_HDF5_ARCHIVE); redundant with lakehouse"
+  },
+  "bronze_datasets": {
+    "engine_decisions": 1088,
+    "fill_events": 1,
+    "market_bars": 47638,
+    "market_quotes": 375,
+    "market_trades": 375,
+    "order_events": 2,
+    "risk_decisions": 2,
+    "portfolio_decisions": 1088,
+    "universe_membership": 4
+  },
+  "silver_materialized": {
+    "strategy_recommendations": 42920,
+    "market_regimes": 180,
+    "orders": 15,
+    "fills": 2,
+    "strategy_rejections": 0
+  },
+  "gold_materialized": {
+    "supervised_rows": 42920,
+    "realized_labels": 0,
+    "censored_labels": 42920,
+    "position_outcomes": 0,
+    "position_closed": 0,
+    "offline_rl": 0
+  },
+  "fixes_this_pass": [
+    "fill events now carry last_fill_quantity/last_fill_price_ticks/side so gold can reconstruct realized outcomes"
+  ],
+  "known_gaps": [
+    {
+      "gap": "strategy_rejections silver permanently 0 \u2014 REJECTED_OPPORTUNITY event never emitted (dead wiring)",
+      "severity": "P1"
+    },
+    {
+      "gap": "run_id/session_id provenance columns empty; EvidenceProvenance not yet threaded through EventEnvelope",
+      "severity": "P2"
+    }
+  ],
+  "external_gate": "gold realized_labels/position_outcomes stay 0 until paper positions close over wall-clock market hours (0 closed to date)."
+}
