@@ -16,6 +16,20 @@ from cengine.reservations import RiskReservation, RiskReservationBook
 from market_data.alpaca_stream import QuoteEvent, TradeEvent
 from order_manager import OrderIntent, RiskDecision, Side
 
+_PROTECTIVE_STRATEGY_ID = "protective_exit"
+
+
+def _is_risk_reducing(side: Side, order_quantity: int, position_quantity: int) -> bool:
+    """True if an order shrinks the position toward zero (a close / reduce-only).
+
+    A SELL against a long (qty>0) or a BUY against a short (qty<0) reduces risk and
+    must never be blocked by an unrelated position's missing quote.
+    """
+    if not position_quantity or order_quantity <= 0:
+        return False
+    order_signed = order_quantity if side is Side.BUY else -order_quantity
+    return (position_quantity > 0) != (order_signed > 0)
+
 
 @dataclass(slots=True)
 class RuntimeState:
@@ -95,16 +109,32 @@ class NativeRiskAdapter:
         native_account.cash_ticks = account.cash_ticks
         native_account.buying_power_ticks = account.buying_power_ticks
         native_account.gross_exposure_ticks = self.state.reservations.gross_notional_ticks()
+        # A risk-REDUCING order (a protective close, or any order that shrinks the
+        # position toward zero) must NEVER be rejected merely because some UNRELATED
+        # held position lacks a fresh quote — that cross-position coupling could
+        # suppress a mandatory -0.5% protective exit. For such orders, value an
+        # unpriceable position at cost basis so the exposure sum still completes; only
+        # risk-INCREASING orders fail closed when the book cannot be valued.
+        allow_unpriced = (
+            intent.strategy_id == _PROTECTIVE_STRATEGY_ID
+            or _is_risk_reducing(
+                intent.side, intent.quantity,
+                self.state.positions.quantity(intent.symbol))
+        )
         for position in self.state.positions.positions():
             position_quote = self.state.quotes.get(position.symbol)
             if position_quote is None and position.quantity:
-                return RiskDecision(
-                    False,
-                    self._decision_id(intent),
-                    self.policy_version,
-                    decided_ns,
-                    f"authoritative quote unavailable for position {position.symbol}",
-                )
+                if not allow_unpriced:
+                    return RiskDecision(
+                        False,
+                        self._decision_id(intent),
+                        self.policy_version,
+                        decided_ns,
+                        f"authoritative quote unavailable for position {position.symbol}",
+                    )
+                native_account.gross_exposure_ticks += abs(
+                    int(getattr(position, "cost_ticks", 0) or 0))
+                continue
             if position_quote is not None:
                 midpoint = (
                     position_quote.bid_price_ticks
