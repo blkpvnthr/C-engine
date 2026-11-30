@@ -1,0 +1,91 @@
+{
+  "report": "atpi_m9_0_baseline_audit",
+  "as_of_utc": "2026-11-30T23:40:38Z",
+  "branch": "feature/m9-adaptive-temporal-pattern-intelligence",
+  "head_commit": "6151de65e5f1f9b66cb9358cf634f65de14a6725",
+  "starting_commit": "6151de65e5f1f9b66cb9358cf634f65de14a6725",
+  "starting_commit_subject": "fix(session): gate order routing on the NYSE holiday + early-close calendar",
+  "environment": {
+    "python": "3.11.8",
+    "platform": "macOS-27.0-arm64-arm-64bit",
+    "machine": "arm64",
+    "numpy": "2.4.6",
+    "pandas": "3.1.1",
+    "pyarrow": "26.0.1",
+    "duckdb": "2.0.1",
+    "sklearn": "1.9.1",
+    "scipy": "1.17.1",
+    "h5py": "3.16.0",
+    "mlx": "present",
+    "alpaca": "0.45.0",
+    "mlx_gpu": true,
+    "native_ext_cengine": true
+  },
+  "architectural_invariants_preserved": [
+    "native C++ RiskEngine remains the sole financial authorization authority",
+    "mandatory -0.5% protective exit unchanged; event-driven + 5s backstop independent",
+    "centralized OrderManager is the sole broker-order path; no secondary execution engine",
+    "no parallel risk engine; no duplicate lakehouse/registry/optimizer",
+    "no silent SIP->IEX fallback; ATPI outputs are shadow-only / advisory"
+  ],
+  "reuse_inventory": {
+    "features": "cengine/alpha/features.py (compute_features, FEATURE_NAMES, build_entry_dataset)",
+    "fill_and_barrier": "cengine/alpha/portfolio_replay.py (resolve_exit, replay_portfolio, ReplayResult)",
+    "mae_mfe": "cengine/alpha/failure_attribution.py (attribute_symbol)",
+    "lakehouse": "cengine/lakehouse/{bronze,silver,gold,feature_store,config,historical}.py",
+    "ingestion": "cengine/lakehouse/historical.py + cengine.historical_warmup.make_sip_fetch_fn (bounded, resumable, tiered, idempotent, membership-snapshotted)",
+    "mlx_training_loop": "cengine/learning/supervised/mlx_models.py (_MLXBase; subclass, replace _MLP)",
+    "model_registry": "cengine/learning/registry/{model_registry.ModelCard,artifacts,maturity}.py",
+    "inference_abstention": "cengine/learning/inference/{contract,service,loader}.py",
+    "experiments_memory_search": "cengine/optimization/{experiments,contracts,memory,search,controller}.py",
+    "oos_walk_forward": "cengine/optimization/validation.py (purged_walk_forward, oos_windows)",
+    "holdout_firewall": "cengine/certification/holdout.py (HoldoutSeal, HoldoutManifest)",
+    "frozen_gates": "cengine/certification/gates.py (FrozenEconomicGates fp=22136c42daa0c109)",
+    "regime": "cengine/regime_engine.py (assess_instrument/assess_broad, PIT + hysteresis)",
+    "transaction_cost": "cengine/transaction_cost.py (TransactionCostEstimator)",
+    "metal_parity": "cengine/metal_validation.py + metal_cpu_ref.py (CPU/GPU parity template)",
+    "entry_point": "trade.py (sole operational entry; run.py/start_engine.py deleted - do not restore)"
+  },
+  "feature_provenance_finding": {
+    "feature": "htf_trend_15 / htf_trend_60",
+    "code": "cengine/alpha/features.py:95-99",
+    "definition": "np.sign(c - c_lag15), np.sign(c - c_lag60)",
+    "finding": "These are TRAILING n-bar spaced-close sign changes on the 1-minute series. They are correctly look-ahead-free (use only closes through the decision bar) and do not use a developing candle, but they are NOT exchange-session-aligned higher-timeframe candles (a trailing 15-bar window coincides with a session 15-min candle only at exact boundaries). Preserve them as trailing-return features; M9.2 adds genuinely session-aligned completed-candle features separately (aligned_bars.py) using the NYSE calendar.",
+    "disposition": "preserve + rename/separate (no leakage; naming clarified)"
+  },
+  "m8_negative_findings_preserved": {
+    "source": "cited: README.md / docs/implementation_roadmap.md / reports/alpha_discovery",
+    "per_trade_expectancy": -0.00108,
+    "profit_factor": 0.64,
+    "portfolio_sharpe_annualized": -5.2,
+    "capital_constrained_max_drawdown": 0.803,
+    "mean_adverse_excursion": -0.0069,
+    "mean_favorable_excursion": 0.0058,
+    "stop_recovers_above_exit_within_60m": 0.957,
+    "stop_recovers_above_entry": 0.477,
+    "cash_dominates_active": "+0% cash vs -80% active",
+    "autonomous_lifecycle": {
+      "accepted": 0,
+      "rejected": 6,
+      "deferred": 2
+    },
+    "fresh_26_cohort_corroboration": {
+      "expectancy": -0.001,
+      "profit_factor": 0.67
+    },
+    "conclusion": "no deployable edge found; REJECT strategies, ACCEPT infrastructure; even negative at 0 cost."
+  },
+  "test_baseline_claim": {
+    "source": "cited: README.md",
+    "tests_green_offline": 1065
+  },
+  "dec1_target": [
+    "ENGINEERING_VALIDATED",
+    "TRAINED",
+    "BACKTEST_EXECUTED",
+    "OOS_EVALUATED",
+    "LIVE_DATA_SHADOW_READY"
+  ],
+  "generated_ns": 1796082037599605000,
+  "generator": "tools/atpi_baseline_audit.py"
+}

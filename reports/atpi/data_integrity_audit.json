@@ -1,0 +1,98 @@
+{
+  "report": "atpi_m9_0_data_integrity",
+  "corpus": "data/lakehouse/bronze/market_bars (genuine SIP, feed-partitioned)",
+  "checks": [
+    {
+      "check": "inventory.total",
+      "verdict": "certified",
+      "summary": "12,219,880 genuine bars; 60 symbol_ids; span 2020-01-01..2026-11-27 (1803 trading days)",
+      "metrics": {
+        "bars": 12219880,
+        "symbol_ids": 60,
+        "min_date": "2020-01-01",
+        "max_date": "2026-11-27",
+        "trading_days": 1803
+      },
+      "source": "fresh"
+    },
+    {
+      "check": "inventory.by_timeframe",
+      "verdict": "certified",
+      "summary": "self-describing historical bars carry a `timeframe` column; newest live-engine partitions do not",
+      "metrics": {
+        "self_describing": {
+          "1Min": {
+            "bars": 6764426,
+            "symbols": 5,
+            "span": "2020-01-01..2026-11-21"
+          },
+          "5Min": {
+            "bars": 5453165,
+            "symbols": 31,
+            "span": "2020-01-01..2026-11-21"
+          }
+        },
+        "new_live_schema_no_timeframe": {
+          "bars": 2289,
+          "symbols": 54,
+          "span": "2026-11-23..2026-11-27"
+        }
+      },
+      "source": "fresh"
+    },
+    {
+      "check": "schema.evolution",
+      "verdict": "finding",
+      "summary": "FINDING: partitions written >=2026-11-23 by the live engine use a DIFFERENT bar schema than the 2020->2026-11-21 historical corpus: they DROP `timeframe` and `schema_version`/`feed` self-description and ADD `receipt_timestamp_ns`/`sequence`. Requires canonical timeframe normalisation + a backward-compatible reader + quarantine for ambiguous records before use (do NOT assume 1Min).",
+      "metrics": {
+        "affected_partitions_from": "2026-11-23",
+        "missing_columns": [
+          "timeframe",
+          "schema_version",
+          "feed"
+        ],
+        "added_columns": [
+          "receipt_timestamp_ns",
+          "sequence"
+        ],
+        "disposition": "normalise_or_quarantine"
+      },
+      "source": "fresh"
+    },
+    {
+      "check": "ohlc.validity",
+      "verdict": "certified",
+      "summary": "0 OHLC-ordering/positivity/volume violations across the whole corpus",
+      "metrics": {
+        "violations": 0
+      },
+      "source": "fresh"
+    },
+    {
+      "check": "point_in_time.availability",
+      "verdict": "certified",
+      "summary": "0 bars with availability earlier than event time or null availability",
+      "metrics": {
+        "violations": 0
+      },
+      "source": "fresh"
+    },
+    {
+      "check": "price_scale.uniform",
+      "verdict": "certified",
+      "summary": "distinct price_scales = [10000]",
+      "metrics": {
+        "price_scales": [
+          10000
+        ]
+      },
+      "source": "fresh"
+    }
+  ],
+  "cited_prior": {
+    "source": "reports/certification/data_integrity.json (M7 full run)",
+    "note": "M7 certified 12,217,591 bars (1Min=6,764,426/5sym, 5Min=5,453,165/31sym), 0 duplicates, 0 OHLC violations, 0 look-ahead, uniform price_scale=10000, >=90% session coverage, 1m->5m alignment 99.99%. This M9.0 run re-verifies the current (grown) corpus independently."
+  },
+  "generated_ns": 1796082037599605000,
+  "generator": "tools/atpi_baseline_audit.py"
+}

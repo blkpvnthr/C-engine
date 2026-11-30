@@ -1,0 +1,120 @@
+{
+  "report": "atpi_m9_0_holdout_inventory",
+  "principle": "A previously accessed or consumed holdout is NOT independent (directive \u00a726/\u00a750). The M7 sealed holdout and the M8 26-instrument confirmatory cohort are PERMANENTLY consumed.",
+  "consumed": {
+    "m7_canonical_holdout": {
+      "symbols": [
+        "AAPL",
+        "MSFT",
+        "NVDA",
+        "SPY",
+        "QQQ"
+      ],
+      "timeframe": "1Min",
+      "status": "consumed"
+    },
+    "m8_development": {
+      "symbols": [
+        "AAPL",
+        "MSFT",
+        "NVDA",
+        "SPY",
+        "QQQ"
+      ],
+      "timeframe": "1Min",
+      "status": "consumed"
+    },
+    "m8_confirmatory_cohort": {
+      "symbols": [
+        "AMD",
+        "AMZN",
+        "DIA",
+        "DOG",
+        "GLD",
+        "GOOGL",
+        "IWM",
+        "META",
+        "PLTR",
+        "PSQ",
+        "SDS",
+        "SH",
+        "SMH",
+        "SOXL",
+        "SOXS",
+        "SOXX",
+        "SQQQ",
+        "TLT",
+        "TQQQ",
+        "TSLA",
+        "UPRO",
+        "XLE",
+        "XLF",
+        "XLK",
+        "XLP",
+        "XLV"
+      ],
+      "timeframe": "5Min",
+      "status": "consumed_per_directive_s26",
+      "note": "flagged untouched by M8 development, but directive \u00a726 declares it evaluated \u2014 must NOT be represented as untouched for M9."
+    },
+    "all_consumed_symbols": [
+      "AAPL",
+      "AMD",
+      "AMZN",
+      "DIA",
+      "DOG",
+      "GLD",
+      "GOOGL",
+      "IWM",
+      "META",
+      "MSFT",
+      "NVDA",
+      "PLTR",
+      "PSQ",
+      "QQQ",
+      "SDS",
+      "SH",
+      "SMH",
+      "SOXL",
+      "SOXS",
+      "SOXX",
+      "SPY",
+      "SQQQ",
+      "TLT",
+      "TQQQ",
+      "TSLA",
+      "UPRO",
+      "XLE",
+      "XLF",
+      "XLK",
+      "XLP",
+      "XLV"
+    ],
+    "m7_split_policy": {
+      "train_frac": 0.6,
+      "validation_frac": 0.2,
+      "embargo_days": 3
+    }
+  },
+  "m9_firewall_plan": {
+    "status": "authorized_acquisition_in_progress",
+    "authorization": "user \u00a7M9-authorization 2026-11-30: acquire genuine historical SIP under existing Algo Trader Plus subscription; no new paid services.",
+    "frozen_gate_fingerprint": "22136c42daa0c109",
+    "roles_to_register_before_processing": [
+      "development",
+      "validation",
+      "calibration",
+      "instrument_generalization",
+      "sealed_independent_certification"
+    ],
+    "independence_rules": [
+      "newly acquired symbols must share NO symbol with all_consumed_symbols",
+      "correlated-instrument overlap does not grant full statistical independence \u2014 run BOTH cross-sectional and chronological generalization tests",
+      "reserve eligible chronological periods not previously accessed by model development",
+      "HoldoutSeal (certification/holdout.py) tracks every access; audit() must show 0 double-touch"
+    ],
+    "independent_certification_disposition": "DEFERRED until a sealed cohort satisfies the registered independence + data-quality requirements"
+  },
+  "generated_ns": 1796082037599605000,
+  "generator": "tools/atpi_baseline_audit.py"
+}
