@@ -1,0 +1,29 @@
+{
+  "validations": [
+    {
+      "model_id": "atpi_temporal_autoencoder",
+      "model_version": "atpi_5Min_h12_w20_s48-1796084379",
+      "maturity": "trained",
+      "artifact": "/Users/blkpvnthr/C-engine/data/lakehouse/_learning_models/atpi_temporal_autoencoder/atpi_5Min_h12_w20_s48-1796084379-362d0d59432f2e0b.weights.npz",
+      "checksum": "362d0d59432f2e0b",
+      "reload_verified": true
+    },
+    {
+      "model_id": "atpi_barrier_classifier",
+      "model_version": "atpi_5Min_h12_w20_s48-1796084384",
+      "maturity": "shadow",
+      "artifact": "/Users/blkpvnthr/C-engine/data/lakehouse/_learning_models/atpi_barrier_classifier/atpi_5Min_h12_w20_s48-1796084384-1db8e038eb3221fd.weights.npz",
+      "checksum": "1db8e038eb3221fd",
+      "reload_verified": true
+    },
+    {
+      "model_id": "atpi_return_quantile",
+      "model_version": "atpi_5Min_h12_w20_s48-1796084385",
+      "maturity": "trained",
+      "artifact": "/Users/blkpvnthr/C-engine/data/lakehouse/_learning_models/atpi_return_quantile/atpi_5Min_h12_w20_s48-1796084385-67366534739efd17.weights.npz",
+      "checksum": "67366534739efd17",
+      "reload_verified": true
+    }
+  ],
+  "all_verified": true
+}

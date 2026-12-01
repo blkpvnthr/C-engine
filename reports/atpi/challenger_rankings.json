@@ -1,0 +1,206 @@
+{
+  "note": "capital-constrained replay, frozen gates 22136c42daa0c109. NO_TRADE (cash) dominates all active arms.",
+  "arms_by_split": [
+    {
+      "split": "dev",
+      "arm": "BT00_cash",
+      "net_expectancy_per_trade": 0.0,
+      "profit_factor": null,
+      "max_drawdown": null,
+      "total_return": 0.0,
+      "n_trades": 0,
+      "gate_passed": null
+    },
+    {
+      "split": "dev",
+      "arm": "BT_all_candidates",
+      "net_expectancy_per_trade": -0.0009530989296619427,
+      "profit_factor": 0.645718880720928,
+      "max_drawdown": 0.9358138378329741,
+      "total_return": -0.9358138378329741,
+      "n_trades": 28730,
+      "gate_passed": false
+    },
+    {
+      "split": "dev",
+      "arm": "BT_random_placebo",
+      "net_expectancy_per_trade": -0.0009295830975151776,
+      "profit_factor": 0.6512165409655033,
+      "max_drawdown": 0.3407208279642017,
+      "total_return": -0.34005812298315974,
+      "n_trades": 4457,
+      "gate_passed": null
+    },
+    {
+      "split": "dev",
+      "arm": "BT_barrier_clf_topdecile",
+      "net_expectancy_per_trade": -0.0010214320668844384,
+      "profit_factor": 0.7529664760045733,
+      "max_drawdown": 0.3735668496272042,
+      "total_return": -0.3714447276008155,
+      "n_trades": 4523,
+      "gate_passed": false
+    },
+    {
+      "split": "dev",
+      "arm": "BT_return_reg_positive",
+      "net_expectancy_per_trade": -0.00273112251803534,
+      "profit_factor": 0.48028617072698626,
+      "max_drawdown": 0.02853986883860274,
+      "total_return": -0.02783034170246146,
+      "n_trades": 103,
+      "gate_passed": false
+    },
+    {
+      "split": "holdout",
+      "arm": "BT00_cash",
+      "net_expectancy_per_trade": 0.0,
+      "profit_factor": null,
+      "max_drawdown": null,
+      "total_return": 0.0,
+      "n_trades": 0,
+      "gate_passed": null
+    },
+    {
+      "split": "holdout",
+      "arm": "BT_all_candidates",
+      "net_expectancy_per_trade": -0.0009420664273943627,
+      "profit_factor": 0.6486159083481823,
+      "max_drawdown": 0.9440546259660348,
+      "total_return": -0.9421464163321163,
+      "n_trades": 30183,
+      "gate_passed": false
+    },
+    {
+      "split": "holdout",
+      "arm": "BT_random_placebo",
+      "net_expectancy_per_trade": -0.0008028382404731704,
+      "profit_factor": 0.6834261205693528,
+      "max_drawdown": 0.3352410999657985,
+      "total_return": -0.32987306834778096,
+      "n_trades": 4973,
+      "gate_passed": null
+    },
+    {
+      "split": "holdout",
+      "arm": "BT_barrier_clf_topdecile",
+      "net_expectancy_per_trade": -0.0009514098202086751,
+      "profit_factor": 0.7629898177952209,
+      "max_drawdown": 0.3971381102193866,
+      "total_return": -0.3828607737277484,
+      "n_trades": 5047,
+      "gate_passed": false
+    },
+    {
+      "split": "holdout",
+      "arm": "BT_return_reg_positive",
+      "net_expectancy_per_trade": 0.0016175251129390237,
+      "profit_factor": 1.4220081635952706,
+      "max_drawdown": 0.003916555544214833,
+      "total_return": 0.006916074926980986,
+      "n_trades": 43,
+      "gate_passed": true
+    },
+    {
+      "split": "generalization",
+      "arm": "BT00_cash",
+      "net_expectancy_per_trade": 0.0,
+      "profit_factor": null,
+      "max_drawdown": null,
+      "total_return": 0.0,
+      "n_trades": 0,
+      "gate_passed": null
+    },
+    {
+      "split": "generalization",
+      "arm": "BT_all_candidates",
+      "net_expectancy_per_trade": -0.000801947319944894,
+      "profit_factor": 0.707823732984722,
+      "max_drawdown": 0.9990692645097503,
+      "total_return": -0.9990689012426076,
+      "n_trades": 85161,
+      "gate_passed": false
+    },
+    {
+      "split": "generalization",
+      "arm": "BT_random_placebo",
+      "net_expectancy_per_trade": -0.0009958047217145875,
+      "profit_factor": 0.6531628449713823,
+      "max_drawdown": 0.5701616376173455,
+      "total_return": -0.5700976806018112,
+      "n_trades": 8445,
+      "gate_passed": null
+    },
+    {
+      "split": "generalization",
+      "arm": "BT_barrier_clf_topdecile",
+      "net_expectancy_per_trade": -0.0007899302772262069,
+      "profit_factor": 0.8009280473792815,
+      "max_drawdown": 0.49897687713518674,
+      "total_return": -0.49457862460221835,
+      "n_trades": 8574,
+      "gate_passed": false
+    },
+    {
+      "split": "generalization",
+      "arm": "BT_return_reg_positive",
+      "net_expectancy_per_trade": -0.0009539101078806127,
+      "profit_factor": 0.7532000022952434,
+      "max_drawdown": 0.08871220082654219,
+      "total_return": -0.08095821492961142,
+      "n_trades": 879,
+      "gate_passed": false
+    },
+    {
+      "split": "sealed",
+      "arm": "BT00_cash",
+      "net_expectancy_per_trade": 0.0,
+      "profit_factor": null,
+      "max_drawdown": null,
+      "total_return": 0.0,
+      "n_trades": 0,
+      "gate_passed": null
+    },
+    {
+      "split": "sealed",
+      "arm": "BT_all_candidates",
+      "net_expectancy_per_trade": -0.0009752027590347554,
+      "profit_factor": 0.6469643241791132,
+      "max_drawdown": 0.589869574619977,
+      "total_return": -0.58380147071313,
+      "n_trades": 8967,
+      "gate_passed": false
+    },
+    {
+      "split": "sealed",
+      "arm": "BT_random_placebo",
+      "net_expectancy_per_trade": -0.0013738718067513155,
+      "profit_factor": 0.5223326221559436,
+      "max_drawdown": 0.12603050542416067,
+      "total_return": -0.11829791695383818,
+      "n_trades": 915,
+      "gate_passed": null
+    },
+    {
+      "split": "sealed",
+      "arm": "BT_barrier_clf_topdecile",
+      "net_expectancy_per_trade": -0.0012285291199059336,
+      "profit_factor": 0.6992963004051495,
+      "max_drawdown": 0.11544693570869831,
+      "total_return": -0.10467276610423826,
+      "n_trades": 897,
+      "gate_passed": false
+    },
+    {
+      "split": "sealed",
+      "arm": "BT_return_reg_positive",
+      "net_expectancy_per_trade": -6.528443262096994e-05,
+      "profit_factor": 0.9834985730088875,
+      "max_drawdown": 0.009031473155611763,
+      "total_return": -0.0003665249335401688,
+      "n_trades": 51,
+      "gate_passed": false
+    }
+  ],
+  "verdict": "NOT_CERTIFIED \u2014 no arm passes gates on the sealed independent cohort or across walk-forward folds."
+}
