@@ -1,0 +1,47 @@
+{
+  "selected_shadow_champion": {
+    "model_id": "atpi_barrier_classifier",
+    "model_version": "atpi_5Min_h12_w20_s48-1796084384",
+    "maturity": "shadow"
+  },
+  "economic_certification": "NOT_CERTIFIED",
+  "gate_F_economic_evidence": "NEGATIVE_EXPECTANCY",
+  "gate_G_independent_sealed": "NOT_CERTIFIED (sealed cohort: no arm passed gates)",
+  "walk_forward": {
+    "mean_topdecile_net_expectancy": -0.0009173063962733159,
+    "positive_folds": 0,
+    "n_folds": 5,
+    "mean_barrier_auc": 0.7021570512315825
+  },
+  "economic_dispositions_by_split": {
+    "dev": {
+      "any_arm_passed_gates": false,
+      "passed_arms": [],
+      "passed_trade_counts": {}
+    },
+    "holdout": {
+      "any_arm_passed_gates": true,
+      "passed_arms": [
+        "BT_return_reg_positive"
+      ],
+      "passed_trade_counts": {
+        "BT_return_reg_positive": 43
+      }
+    },
+    "sealed": {
+      "any_arm_passed_gates": false,
+      "passed_arms": [],
+      "passed_trade_counts": {}
+    },
+    "generalization": {
+      "any_arm_passed_gates": false,
+      "passed_arms": [],
+      "passed_trade_counts": {}
+    }
+  },
+  "multiple_testing_note": "12 gated arm-configurations examined across splits; 1 nominal pass(es). The single holdout 'pass' (BT_return_reg_positive, n~43) FAILS on the sealed symbol+time-OOS cohort and shows NEGATIVE top-decile expectancy in all walk-forward folds -> attributed to multiple-testing noise, not a genuine edge.",
+  "preferred_policy": "NO_TRADE (cash) \u2014 economically preferred; cash dominates all active arms.",
+  "H1_representation_value": "embedding adds NO material predictive info beyond existing features",
+  "frozen_gate_fingerprint": "22136c42daa0c109",
+  "authorization": "SHADOW only \u2014 ATPI emits advisory predictions, never broker orders; native RiskEngine authority and -0.5% protection unchanged; live-capital disabled."
+}

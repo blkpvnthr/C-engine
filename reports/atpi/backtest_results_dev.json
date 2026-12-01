@@ -1,0 +1,121 @@
+{
+  "split": "dev",
+  "eval_rows": 45232,
+  "eval_symbols": 76,
+  "span": "2024-07-01..2025-07-01",
+  "spy_buy_and_hold_return": 0.0,
+  "arms": {
+    "BT00_cash": {
+      "net_expectancy_per_trade": 0.0,
+      "total_return": 0.0,
+      "n_trades": 0,
+      "note": "NO_TRADE baseline"
+    },
+    "BT_all_candidates": {
+      "n_trades_taken": 28730,
+      "net_expectancy_per_trade": -0.0009530989296619427,
+      "profit_factor": 0.645718880720928,
+      "sharpe_annualized": -20.183543260276654,
+      "max_drawdown": 0.9358138378329741,
+      "win_rate": 0.35276714235990253,
+      "total_return": -0.9358138378329741,
+      "final_equity": 6418.62,
+      "cash_never_negative": true,
+      "gate": {
+        "passed": false,
+        "insufficient": false,
+        "failures": [
+          "expectancy_not_positive:-0.000953",
+          "profit_factor_below:0.646<1.1",
+          "sharpe_not_positive:-20.184",
+          "drawdown_exceeds:0.936>0.25",
+          "does_not_beat_buy_and_hold",
+          "does_not_beat_random_placebo"
+        ]
+      }
+    },
+    "BT_random_placebo": {
+      "n_trades_taken": 4457,
+      "net_expectancy_per_trade": -0.0009295830975151776,
+      "profit_factor": 0.6512165409655033,
+      "sharpe_annualized": -8.448021727254146,
+      "max_drawdown": 0.3407208279642017,
+      "win_rate": 0.35651783711016377,
+      "total_return": -0.34005812298315974,
+      "final_equity": 65994.19,
+      "cash_never_negative": true
+    },
+    "BT_barrier_clf_topdecile": {
+      "n_trades_taken": 4523,
+      "net_expectancy_per_trade": -0.0010214320668844384,
+      "profit_factor": 0.7529664760045733,
+      "sharpe_annualized": -6.550989286932313,
+      "max_drawdown": 0.3735668496272042,
+      "win_rate": 0.277691797479549,
+      "total_return": -0.3714447276008155,
+      "final_equity": 62855.53,
+      "cash_never_negative": true,
+      "gate": {
+        "passed": false,
+        "insufficient": false,
+        "failures": [
+          "expectancy_not_positive:-0.001021",
+          "profit_factor_below:0.753<1.1",
+          "sharpe_not_positive:-6.551",
+          "drawdown_exceeds:0.374>0.25",
+          "does_not_beat_buy_and_hold",
+          "does_not_beat_random_placebo"
+        ]
+      }
+    },
+    "BT_return_reg_positive": {
+      "n_trades_taken": 103,
+      "net_expectancy_per_trade": -0.00273112251803534,
+      "profit_factor": 0.48028617072698626,
+      "sharpe_annualized": -2.1129215414124327,
+      "max_drawdown": 0.02853986883860274,
+      "win_rate": 0.20388349514563106,
+      "total_return": -0.02783034170246146,
+      "final_equity": 97216.97,
+      "cash_never_negative": true,
+      "gate": {
+        "passed": false,
+        "insufficient": false,
+        "failures": [
+          "expectancy_not_positive:-0.002731",
+          "profit_factor_below:0.480<1.1",
+          "sharpe_not_positive:-2.113",
+          "does_not_beat_buy_and_hold",
+          "does_not_beat_random_placebo"
+        ]
+      }
+    }
+  },
+  "frozen_gate_fingerprint": "22136c42daa0c109",
+  "cost_sensitivity_barrier_clf": {
+    "zero": {
+      "cost_frac": 0.0,
+      "net_expectancy_per_trade": -0.00021405468035823818,
+      "total_return": -0.09459030475111041,
+      "max_drawdown": 0.14649439532939068
+    },
+    "base": {
+      "cost_frac": 0.0004,
+      "net_expectancy_per_trade": -0.0010214320668844384,
+      "total_return": -0.3714447276008155,
+      "max_drawdown": 0.3735668496272042
+    },
+    "conservative": {
+      "cost_frac": 0.001,
+      "net_expectancy_per_trade": -0.002184350353187122,
+      "total_return": -0.6284403853897004,
+      "max_drawdown": 0.6293827349843786
+    },
+    "stressed": {
+      "cost_frac": 0.002,
+      "net_expectancy_per_trade": -0.00417538749591344,
+      "total_return": -0.8490456775372217,
+      "max_drawdown": 0.8491230248417577
+    }
+  }
+}

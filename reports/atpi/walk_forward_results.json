@@ -1,0 +1,56 @@
+{
+  "dataset": "atpi_5Min_h12_w20_s48.npz",
+  "n_folds": 5,
+  "folds": [
+    {
+      "fold": 1,
+      "n_train": 43852,
+      "n_eval": 43700,
+      "barrier_auc": 0.7128899917363913,
+      "return_ic": 0.00261955333388631,
+      "topdecile_net_expectancy": -0.0009063836956155408,
+      "n_selected": 4370
+    },
+    {
+      "fold": 2,
+      "n_train": 87704,
+      "n_eval": 43288,
+      "barrier_auc": 0.6537804036411979,
+      "return_ic": 0.009384472186572772,
+      "topdecile_net_expectancy": -0.0008714397737482464,
+      "n_selected": 4329
+    },
+    {
+      "fold": 3,
+      "n_train": 131556,
+      "n_eval": 43688,
+      "barrier_auc": 0.7066377923889012,
+      "return_ic": -0.003387394391701295,
+      "topdecile_net_expectancy": -0.0007472642429916591,
+      "n_selected": 4369
+    },
+    {
+      "fold": 4,
+      "n_train": 175408,
+      "n_eval": 43310,
+      "barrier_auc": 0.7152601542753507,
+      "return_ic": -0.009739609322519846,
+      "topdecile_net_expectancy": -0.0008788110051993243,
+      "n_selected": 4331
+    },
+    {
+      "fold": 5,
+      "n_train": 219260,
+      "n_eval": 43371,
+      "barrier_auc": 0.7222169141160701,
+      "return_ic": 0.003192665478234812,
+      "topdecile_net_expectancy": -0.0011826332638118094,
+      "n_selected": 4338
+    }
+  ],
+  "mean_barrier_auc": 0.7021570512315825,
+  "mean_return_ic": 0.00041393745689455064,
+  "mean_topdecile_net_expectancy": -0.0009173063962733159,
+  "topdecile_expectancy_positive_folds": 0,
+  "verdict": "barrier-order AUC is stable across folds, but top-decile selection net expectancy is not reliably positive => no economic edge (H3/economic REJECT)"
+}

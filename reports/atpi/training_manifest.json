@@ -1,0 +1,17 @@
+{
+  "dataset_id": "atpi_5Min_h12_w20_s48",
+  "models": [
+    "atpi_temporal_autoencoder",
+    "atpi_barrier_classifier",
+    "atpi_return_quantile"
+  ],
+  "software_versions": {
+    "numpy": "2.4.6",
+    "sklearn": "1.9.1",
+    "mlx": "present"
+  },
+  "trained_ns": 1796084385991953000,
+  "n_train": 194498,
+  "n_dev": 45232,
+  "note": "genuine SIP training; shadow-only"
+}

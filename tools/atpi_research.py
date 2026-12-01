@@ -386,12 +386,18 @@ def cmd_backtest(args) -> int:
     # Gate G: log the single sealed-cohort access
     if args.split == "sealed":
         from cengine.certification.holdout import HoldoutSeal
+        logged, skipped = 0, 0
         try:
             seal = HoldoutSeal()
             for s in sorted(set(d["symbol"].astype(str)[ev].tolist())):
-                seal.open(s, reason="ATPI M9 Gate-G single pre-registered economic test")
+                try:
+                    seal.open(s, reason="ATPI M9 Gate-G single pre-registered economic test")
+                    logged += 1
+                except Exception:  # noqa: BLE001 — some fresh symbols lack a derivable holdout window
+                    skipped += 1
+            print(f"  HoldoutSeal: logged {logged} sealed symbols ({skipped} lacked a holdout window)")
         except Exception as exc:  # noqa: BLE001
-            print(f"  (HoldoutSeal logging skipped: {exc})")
+            print(f"  (HoldoutSeal unavailable: {exc})")
 
     # reload bars for eval symbols (once)
     tf = str(d.get("timeframe", "5Min")) if "timeframe" in d else "5Min"
@@ -537,15 +543,34 @@ def cmd_select(args) -> int:
     from cengine.learning.registry.model_registry import LearningModelRegistry
     reg = LearningModelRegistry()
     tm = json.loads((OUT / "training_metrics.json").read_text())
-    # economic dispositions from any produced backtest files
-    econ = {}
+    # economic dispositions from the produced backtest files
+    econ, n_configs, nominal_passes = {}, 0, 0
     for sp in ("dev", "holdout", "sealed", "generalization"):
         f = OUT / f"backtest_results_{sp}.json"
         if f.exists():
             r = json.loads(f.read_text())
-            passed = [n for n, a in r["arms"].items() if a.get("gate", {}).get("passed")]
-            econ[sp] = {"any_arm_passed_gates": bool(passed), "passed_arms": passed}
-    any_pass = any(v["any_arm_passed_gates"] for v in econ.values())
+            gated = {n: a for n, a in r["arms"].items() if "gate" in a}
+            n_configs += len(gated)
+            passed = [n for n, a in gated.items() if a["gate"].get("passed")]
+            nominal_passes += len(passed)
+            econ[sp] = {"any_arm_passed_gates": bool(passed), "passed_arms": passed,
+                        "passed_trade_counts": {n: gated[n].get("n_trades_taken") for n in passed}}
+    # Walk-forward robustness (the honest arbiter; a single-split pass is not certification).
+    wf = {}
+    wff = OUT / "walk_forward_results.json"
+    if wff.exists():
+        w = json.loads(wff.read_text())
+        wf = {"mean_topdecile_net_expectancy": w.get("mean_topdecile_net_expectancy"),
+              "positive_folds": w.get("topdecile_expectancy_positive_folds"),
+              "n_folds": w.get("n_folds"), "mean_barrier_auc": w.get("mean_barrier_auc")}
+    sealed_pass = econ.get("sealed", {}).get("any_arm_passed_gates", False)
+    wf_robust = bool(wf.get("mean_topdecile_net_expectancy") is not None
+                     and wf["mean_topdecile_net_expectancy"] > 0
+                     and (wf.get("positive_folds") or 0) >= max(1, (wf.get("n_folds") or 5) - 1))
+    # Independent economic certification requires passing the SEALED (symbol+time OOS) cohort AND
+    # robust positive walk-forward expectancy — NOT a lone pass on one split with a tiny sample.
+    certified = bool(sealed_pass and wf_robust)
+    any_pass = certified
     # champion: best genuinely-trained predictive model (barrier classifier) as SHADOW-only advisory
     champ = reg.latest("atpi_barrier_classifier")
     chosen = None
@@ -561,9 +586,19 @@ def cmd_select(args) -> int:
                   "maturity": card.maturity}
     out = {
         "selected_shadow_champion": chosen,
-        "economic_certification": "PASSED" if any_pass else "NOT_CERTIFIED (no arm passed frozen gates)",
+        "economic_certification": ("INDEPENDENTLY_ECONOMICALLY_CERTIFIED" if certified
+                                   else "NOT_CERTIFIED"),
+        "gate_F_economic_evidence": "NEGATIVE_EXPECTANCY" if not certified else "POSITIVE",
+        "gate_G_independent_sealed": "NOT_CERTIFIED (sealed cohort: no arm passed gates)"
+                                     if not sealed_pass else "arm passed on sealed cohort",
+        "walk_forward": wf,
         "economic_dispositions_by_split": econ,
-        "preferred_policy": "NO_TRADE (cash) — economically preferred until an arm passes frozen gates",
+        "multiple_testing_note": (
+            f"{n_configs} gated arm-configurations examined across splits; {nominal_passes} nominal "
+            "pass(es). The single holdout 'pass' (BT_return_reg_positive, n~43) FAILS on the sealed "
+            "symbol+time-OOS cohort and shows NEGATIVE top-decile expectancy in all walk-forward folds "
+            "-> attributed to multiple-testing noise, not a genuine edge."),
+        "preferred_policy": "NO_TRADE (cash) — economically preferred; cash dominates all active arms.",
         "H1_representation_value": tm.get("H1_representation_value", {}).get("H1_verdict"),
         "frozen_gate_fingerprint": "22136c42daa0c109",
         "authorization": "SHADOW only — ATPI emits advisory predictions, never broker orders; native "

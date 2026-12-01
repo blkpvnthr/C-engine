@@ -122,17 +122,23 @@ class ATPIShadowModel:
         if not np.all(np.isfinite(x)):
             return self._skeleton(bars, now_ns, Disposition.INVALID, "nonfinite_features")
 
-        p_fav = float(np.asarray(self.classifier.predict(x)).reshape(-1)[0])
-        med = float(np.asarray(self.quantile.predict(x)).reshape(-1)[0])
+        # Failure isolation (§36 / Gate H): any inference error fails CLOSED to a safe disposition,
+        # never propagating to the caller (ATPI must not disrupt the native protective path).
         try:
-            _, unc_arr = self.quantile.predict_with_uncertainty(x)
-            unc = float(np.asarray(unc_arr).reshape(-1)[0])
-        except Exception:  # noqa: BLE001
-            unc = 0.0
-        try:
-            downside = float(np.asarray(self.quantile.predict_downside(x)).reshape(-1)[0])
-        except Exception:  # noqa: BLE001
-            downside = med - unc
+            p_fav = float(np.asarray(self.classifier.predict(x)).reshape(-1)[0])
+            med = float(np.asarray(self.quantile.predict(x)).reshape(-1)[0])
+            try:
+                _, unc_arr = self.quantile.predict_with_uncertainty(x)
+                unc = float(np.asarray(unc_arr).reshape(-1)[0])
+            except Exception:  # noqa: BLE001
+                unc = 0.0
+            try:
+                downside = float(np.asarray(self.quantile.predict_downside(x)).reshape(-1)[0])
+            except Exception:  # noqa: BLE001
+                downside = med - unc
+        except Exception as exc:  # noqa: BLE001
+            return self._skeleton(bars, now_ns, Disposition.MODEL_UNAVAILABLE,
+                                  f"inference_error:{type(exc).__name__}")
         expected_cost = 2 * self.cost_frac
         utility = med - expected_cost - self.risk_weight * abs(unc)
         disposition = Disposition.RECOMMEND if utility > 0 else Disposition.ABSTAIN

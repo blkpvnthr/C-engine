@@ -1,0 +1,43 @@
+{
+  "dataset": "atpi_5Min_h12_w20_s48",
+  "n_train": 194498,
+  "n_dev": 45232,
+  "autoencoder": {
+    "device": "gpu",
+    "epochs_run": 40,
+    "recon_mse_dev": 0.8671303987503052,
+    "naive_mse_dev": 1.269363284111023,
+    "recon_skill": 0.3168776743392375,
+    "latent_dim": 16,
+    "train_seconds": 5.3
+  },
+  "H1_representation_value": {
+    "barrier_auc_features": 0.7097318218220334,
+    "barrier_auc_features_plus_embedding": 0.709907970350807,
+    "incremental_auc": 0.00017614852877356757,
+    "return_ic_features": 0.0016073900643973934,
+    "return_ic_features_plus_embedding": 0.0011660390246742232,
+    "brier_features": 0.16963136904122786,
+    "brier_features_plus_embedding": 0.16961338360648806,
+    "H1_verdict": "embedding adds NO material predictive info beyond existing features"
+  },
+  "barrier_classifier": {
+    "brier": 0.17015257230828587,
+    "log_loss": 0.5121993883384498,
+    "accuracy": 0.7480544747081712,
+    "base_rate": 0.2517023346303502,
+    "n": 45232,
+    "auc": 0.7066170042958173,
+    "return_ic": 0.0014469870071001682
+  },
+  "return_quantile": {
+    "mse": 8.766925470229397e-05,
+    "rmse": 0.00936318614053432,
+    "mae": 0.005155586189383628,
+    "r2": 0.0007438597521763901,
+    "directional_accuracy": 0.5832154227095862,
+    "rank_ic": 0.00906033661284411,
+    "n": 45232,
+    "quantile_monotonic_frac": 1.0
+  }
+}

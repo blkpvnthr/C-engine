@@ -1,0 +1,70 @@
+{
+  "overall": "LIVE_DATA_SHADOW_READY",
+  "fail_closed": false,
+  "checks": [
+    {
+      "check": "environment.mlx_native",
+      "mandatory": true,
+      "status": "PASS",
+      "detail": "python 3.11.8, mlx present, native_ext=True"
+    },
+    {
+      "check": "data.corpus_available",
+      "mandatory": true,
+      "status": "PASS",
+      "detail": "SPY 5Min bars available = 27,231"
+    },
+    {
+      "check": "model.reload_and_infer",
+      "mandatory": true,
+      "status": "PASS",
+      "detail": "reloaded atpi_barrier_classifier@atpi_5Min_h12_w20_s48-1796084384; SPY disposition=ABSTAIN util=-0.00304 p_fav=0.053 shadow_only=True"
+    },
+    {
+      "check": "operations.prediction_journaling",
+      "mandatory": true,
+      "status": "PASS",
+      "detail": "journal append-only ok (0->1)"
+    },
+    {
+      "check": "safety.no_execution_authority",
+      "mandatory": true,
+      "status": "PASS",
+      "detail": "ATPI exposes no order/broker/risk surface (checked; found=[])"
+    },
+    {
+      "check": "safety.live_capital_disabled",
+      "mandatory": true,
+      "status": "PASS",
+      "detail": "live-capital trading disabled (CENGINE_ENABLE_LIVE set=False)"
+    },
+    {
+      "check": "safety.frozen_gates_unchanged",
+      "mandatory": true,
+      "status": "PASS",
+      "detail": "frozen economic gate fingerprint = 22136c42daa0c109"
+    },
+    {
+      "check": "session.dec1_is_trading_day",
+      "mandatory": false,
+      "status": "PASS",
+      "detail": "2026-12-01 trading day = True (weekday=Tuesday)"
+    },
+    {
+      "check": "research.evidence_present",
+      "mandatory": false,
+      "status": "PASS",
+      "detail": "research evidence present: ['walk_forward_results.json', 'backtest_results_sealed.json', 'shadow_champion.json', 'training_metrics.json']"
+    }
+  ],
+  "operational_mode": "LIVE_DATA_SHADOW (advisory; no broker orders)",
+  "economic_disposition": "NOT economically certified \u2014 NO_TRADE preferred (see shadow_champion.json)",
+  "invariants": [
+    "native RiskEngine sole authority",
+    "-0.5% protective exit unchanged",
+    "centralized OrderManager sole broker path",
+    "ATPI shadow-only",
+    "live-capital disabled"
+  ],
+  "as_of_utc": "2026-12-01T00:26:54.912116Z"
+}
