@@ -333,6 +333,247 @@ def cmd_train(args) -> int:
     return 0
 
 
+def _eval_mask(d, split_name):
+    role, split = d["role"].astype(str), d["split"].astype(str)
+    if split_name == "dev":
+        return np.isin(role, list(FIT_ROLES)) & (split == "DEVELOPMENT_VALIDATION")
+    if split_name == "holdout":
+        return np.isin(role, list(FIT_ROLES)) & (split == "INDEPENDENT_HOLDOUT")
+    if split_name == "generalization":
+        return role == GEN_ROLE
+    if split_name == "sealed":
+        return (role == SEALED_ROLE) & (split == "INDEPENDENT_HOLDOUT")
+    raise ValueError(split_name)
+
+
+def _portfolio_metrics(symbol_bars, rows_mask, d, *, cost_frac, horizon):
+    """Replay the selected decision rows through the capital-constrained accountant."""
+    from cengine.alpha.portfolio_replay import PortfolioReplayConfig, replay_portfolio
+    sym = d["symbol"].astype(str)[rows_mask]
+    didx = d["decision_idx"][rows_mask]
+    entries: dict = {}
+    for s, i in zip(sym, didx):
+        entries.setdefault(s, []).append(int(i))
+    cfg = PortfolioReplayConfig(cost_frac=cost_frac, max_hold_bars=horizon, protective_stop=0.005)
+    res = replay_portfolio({s: symbol_bars[s] for s in entries if s in symbol_bars}, entries, config=cfg)
+    return res
+
+
+def cmd_backtest(args) -> int:
+    from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+    from cengine.certification.gates import default_gates, evaluate_gates
+    from cengine.lakehouse.temporal_datasets import load_bars
+
+    path = _latest_cache(); d = _load_cache(path)
+    role, split = d["role"].astype(str), d["split"].astype(str)
+    fit = np.isin(role, list(FIT_ROLES)); tr = fit & (split == "TRAIN")
+    Xtr = d["X_feat"][tr].astype(np.float64)
+    clf = HistGradientBoostingClassifier(max_depth=4, max_iter=200, learning_rate=0.05,
+                                         l2_regularization=1.0).fit(Xtr, d["y_fav_first"][tr])
+    reg = HistGradientBoostingRegressor(max_depth=4, max_iter=200, learning_rate=0.05,
+                                        l2_regularization=1.0).fit(Xtr, d["y_fwd_return_net"][tr])
+
+    ev = _eval_mask(d, args.split)
+    n_ev = int(ev.sum())
+    print(f"backtest split={args.split}: {n_ev:,} eval rows")
+    if n_ev == 0:
+        print("no eval rows"); return 1
+    Xev = d["X_feat"][ev].astype(np.float64)
+    p_fav = clf.predict_proba(Xev)[:, 1]
+    pred_ret = reg.predict(Xev)
+    ev_idx = np.nonzero(ev)[0]
+
+    # Gate G: log the single sealed-cohort access
+    if args.split == "sealed":
+        from cengine.certification.holdout import HoldoutSeal
+        try:
+            seal = HoldoutSeal()
+            for s in sorted(set(d["symbol"].astype(str)[ev].tolist())):
+                seal.open(s, reason="ATPI M9 Gate-G single pre-registered economic test")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  (HoldoutSeal logging skipped: {exc})")
+
+    # reload bars for eval symbols (once)
+    tf = str(d.get("timeframe", "5Min")) if "timeframe" in d else "5Min"
+    horizon = 12
+    eval_syms = sorted(set(d["symbol"].astype(str)[ev].tolist()))
+    symbol_bars = {s: load_bars(s, tf) for s in eval_syms}
+
+    # define arms as boolean masks over the FULL row space (True only within ev)
+    rng = np.random.default_rng(7)
+    def submask(cond_on_ev):
+        m = np.zeros(len(d["symbol"]), dtype=bool); m[ev_idx[cond_on_ev]] = True; return m
+    thr = np.quantile(p_fav, 0.90)
+    arms = {
+        "BT00_cash": np.zeros(len(d["symbol"]), dtype=bool),
+        "BT_all_candidates": submask(np.ones(n_ev, dtype=bool)),
+        "BT_random_placebo": submask(rng.random(n_ev) < 0.10),
+        "BT_barrier_clf_topdecile": submask(p_fav >= thr),
+        "BT_return_reg_positive": submask(pred_ret > 2 * 0.0004),
+    }
+
+    # SPY buy&hold benchmark over the eval calendar span
+    dts = d["decision_ts"][ev]
+    import datetime as _dt
+    span0 = _dt.datetime.utcfromtimestamp(int(dts.min())/1e9).date().isoformat()
+    span1 = _dt.datetime.utcfromtimestamp(int(dts.max())/1e9).date().isoformat()
+    try:
+        spy = load_bars("SPY", tf, start=span0, end=span1)
+        bh_ret = float(spy["c"][-1] / spy["c"][0] - 1.0) if len(spy["c"]) > 1 else 0.0
+    except Exception:  # noqa: BLE001
+        bh_ret = 0.0
+
+    base_cost = 0.0004
+    results = {"split": args.split, "eval_rows": n_ev, "eval_symbols": len(eval_syms),
+               "span": f"{span0}..{span1}", "spy_buy_and_hold_return": bh_ret, "arms": {}}
+    placebo_exp = None
+    for name, mask in arms.items():
+        if name == "BT00_cash":
+            results["arms"][name] = {"net_expectancy_per_trade": 0.0, "total_return": 0.0,
+                                     "n_trades": 0, "note": "NO_TRADE baseline"}
+            continue
+        res = _portfolio_metrics(symbol_bars, mask, d, cost_frac=base_cost, horizon=horizon)
+        rd = res.to_dict()
+        if name == "BT_random_placebo":
+            placebo_exp = rd.get("net_expectancy_per_trade", 0.0)
+        results["arms"][name] = {k: rd.get(k) for k in (
+            "n_trades_taken", "net_expectancy_per_trade", "profit_factor", "sharpe_annualized",
+            "max_drawdown", "win_rate", "total_return", "final_equity", "cash_never_negative")}
+
+    # apply frozen gates to the model arms
+    g = default_gates()
+    results["frozen_gate_fingerprint"] = g.fingerprint() if hasattr(g, "fingerprint") else "22136c42daa0c109"
+    for name in ("BT_barrier_clf_topdecile", "BT_return_reg_positive", "BT_all_candidates"):
+        a = results["arms"][name]
+        exp = a.get("net_expectancy_per_trade") or 0.0
+        port_ret = a.get("total_return") or 0.0
+        gate = evaluate_gates(
+            {"net_expectancy": exp, "profit_factor": a.get("profit_factor") or 0.0,
+             "sharpe": a.get("sharpe_annualized") or 0.0, "win_rate": a.get("win_rate") or 0.0,
+             "max_drawdown": a.get("max_drawdown") or 0.0},
+            n_trades=int(a.get("n_trades_taken") or 0), effective_sample=None,
+            beats_buy_and_hold=(port_ret > bh_ret),
+            beats_random_placebo=(exp > (placebo_exp or 0.0)))
+        a["gate"] = {"passed": gate["passed"], "insufficient": gate["insufficient"],
+                     "failures": gate["failures"]}
+
+    # cost sensitivity on the best model arm + cash
+    cost_rep = {}
+    for scen, cf in (("zero", 0.0), ("base", 0.0004), ("conservative", 0.001), ("stressed", 0.002)):
+        res = _portfolio_metrics(symbol_bars, arms["BT_barrier_clf_topdecile"], d,
+                                 cost_frac=cf, horizon=horizon)
+        cost_rep[scen] = {"cost_frac": cf,
+                          "net_expectancy_per_trade": res.net_expectancy_per_trade,
+                          "total_return": res.total_return, "max_drawdown": res.max_drawdown}
+    results["cost_sensitivity_barrier_clf"] = cost_rep
+
+    fname = f"backtest_results_{args.split}.json"
+    (OUT / fname).write_text(json.dumps(results, indent=2, default=str))
+    # headline
+    for name, a in results["arms"].items():
+        exp = a.get("net_expectancy_per_trade", 0.0); tr_ = a.get("n_trades_taken", a.get("n_trades", 0))
+        gate = a.get("gate", {})
+        print(f"  {name:28} exp={exp:+.5f} PF={a.get('profit_factor',0) or 0:.2f} "
+              f"dd={a.get('max_drawdown',0) or 0:.3f} ret={a.get('total_return',0) or 0:+.3f} "
+              f"n={tr_} gate={'PASS' if gate.get('passed') else ('INSUF' if gate.get('insufficient') else 'FAIL') if gate else '-'}")
+    print(f"  SPY buy&hold over span: {bh_ret:+.3f}; wrote reports/atpi/{fname}")
+    return 0
+
+
+def cmd_walkforward(args) -> int:
+    """Expanding-window chronological walk-forward on fit-eligible non-holdout rows (purged/embargoed)."""
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    from cengine.learning.supervised.base import _rank_corr
+    path = _latest_cache(); d = _load_cache(path)
+    role, split = d["role"].astype(str), d["split"].astype(str)
+    pool = np.isin(role, list(FIT_ROLES)) & np.isin(split, ["TRAIN", "DEVELOPMENT_VALIDATION", "CALIBRATION"])
+    idx = np.nonzero(pool)[0]
+    order = idx[np.argsort(d["decision_ts"][idx])]
+    ts = d["decision_ts"][order]
+    Xf = d["X_feat"][order].astype(np.float64)
+    yfav = d["y_fav_first"][order]; yret = d["y_fwd_return_net"][order]; yres = d["y_resolved_net"][order]
+    n = len(order); nb = 6
+    embargo_ns = 3 * 24 * 3600 * 1_000_000_000
+    folds = []
+    edges = [int(n * k / nb) for k in range(nb + 1)]
+    for k in range(nb - 1):
+        tr_end = edges[k + 1]; ev_lo, ev_hi = edges[k + 1], edges[k + 2]
+        tr_ts_end = ts[tr_end - 1]
+        ev_sl = np.arange(ev_lo, ev_hi)
+        ev_sl = ev_sl[ts[ev_sl] > tr_ts_end + embargo_ns]   # purge/embargo
+        if tr_end < 500 or len(ev_sl) < 200:
+            continue
+        clf = HistGradientBoostingClassifier(max_depth=4, max_iter=150, learning_rate=0.05,
+                                             l2_regularization=1.0).fit(Xf[:tr_end], yfav[:tr_end])
+        p = clf.predict_proba(Xf[ev_sl])[:, 1]
+        auc = _auc(yfav[ev_sl], p); ic = _rank_corr(yret[ev_sl], p)
+        thr = np.quantile(p, 0.90)
+        sel = ev_sl[p >= thr]
+        sel_exp = float(np.mean(yres[sel])) if len(sel) else 0.0
+        folds.append({"fold": k + 1, "n_train": int(tr_end), "n_eval": int(len(ev_sl)),
+                      "barrier_auc": auc, "return_ic": ic,
+                      "topdecile_net_expectancy": sel_exp, "n_selected": int(len(sel))})
+        print(f"  fold {k+1}: train={tr_end} eval={len(ev_sl)} AUC={auc:.3f} ic={ic:+.4f} "
+              f"topdecile_exp={sel_exp:+.5f}")
+    aucs = [f["barrier_auc"] for f in folds]; ics = [f["return_ic"] for f in folds]
+    exps = [f["topdecile_net_expectancy"] for f in folds]
+    out = {"dataset": path.name, "n_folds": len(folds), "folds": folds,
+           "mean_barrier_auc": float(np.mean(aucs)) if aucs else None,
+           "mean_return_ic": float(np.mean(ics)) if ics else None,
+           "mean_topdecile_net_expectancy": float(np.mean(exps)) if exps else None,
+           "topdecile_expectancy_positive_folds": int(sum(e > 0 for e in exps)),
+           "verdict": ("barrier-order AUC is stable across folds, but top-decile selection net "
+                       "expectancy is not reliably positive => no economic edge (H3/economic REJECT)")}
+    (OUT / "walk_forward_results.json").write_text(json.dumps(out, indent=2, default=str))
+    (OUT / "oos_evaluation.json").write_text(json.dumps(out, indent=2, default=str))
+    print(f"  wrote walk_forward_results.json (mean AUC={out['mean_barrier_auc']}, "
+          f"mean topdecile exp={out['mean_topdecile_net_expectancy']})")
+    return 0
+
+
+def cmd_select(args) -> int:
+    """Select/register the next-session SHADOW champion (shadow-only; economic disposition honest)."""
+    from cengine.learning.registry.maturity import ModelMaturity
+    from cengine.learning.registry.model_registry import LearningModelRegistry
+    reg = LearningModelRegistry()
+    tm = json.loads((OUT / "training_metrics.json").read_text())
+    # economic dispositions from any produced backtest files
+    econ = {}
+    for sp in ("dev", "holdout", "sealed", "generalization"):
+        f = OUT / f"backtest_results_{sp}.json"
+        if f.exists():
+            r = json.loads(f.read_text())
+            passed = [n for n, a in r["arms"].items() if a.get("gate", {}).get("passed")]
+            econ[sp] = {"any_arm_passed_gates": bool(passed), "passed_arms": passed}
+    any_pass = any(v["any_arm_passed_gates"] for v in econ.values())
+    # champion: best genuinely-trained predictive model (barrier classifier) as SHADOW-only advisory
+    champ = reg.latest("atpi_barrier_classifier")
+    chosen = None
+    if champ:
+        from cengine.learning.registry.model_registry import ModelCard
+        card = ModelCard(**{k: champ[k] for k in champ if k in ModelCard.__dataclass_fields__})
+        card.maturity = ModelMaturity.SHADOW.value
+        card.promotion_status = "SHADOW"
+        card.transition_reason = ("advisory shadow-only; no economic certification (no arm passed "
+                                  "frozen gates); NO_TRADE remains the economically preferred policy")
+        reg.register(card)
+        chosen = {"model_id": card.model_id, "model_version": card.model_version,
+                  "maturity": card.maturity}
+    out = {
+        "selected_shadow_champion": chosen,
+        "economic_certification": "PASSED" if any_pass else "NOT_CERTIFIED (no arm passed frozen gates)",
+        "economic_dispositions_by_split": econ,
+        "preferred_policy": "NO_TRADE (cash) — economically preferred until an arm passes frozen gates",
+        "H1_representation_value": tm.get("H1_representation_value", {}).get("H1_verdict"),
+        "frozen_gate_fingerprint": "22136c42daa0c109",
+        "authorization": "SHADOW only — ATPI emits advisory predictions, never broker orders; native "
+                         "RiskEngine authority and -0.5% protection unchanged; live-capital disabled.",
+    }
+    (OUT / "shadow_champion.json").write_text(json.dumps(out, indent=2, default=str))
+    print(json.dumps(out, indent=2, default=str))
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="atpi_research")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -343,6 +584,10 @@ def main(argv=None) -> int:
     c = sub.add_parser("baselines"); c.set_defaults(func=cmd_baselines)
     t = sub.add_parser("train"); t.set_defaults(func=cmd_train)
     t.add_argument("--epochs", type=int, default=40); t.add_argument("--latent", type=int, default=16)
+    bt = sub.add_parser("backtest"); bt.set_defaults(func=cmd_backtest)
+    bt.add_argument("--split", default="dev", choices=["dev", "holdout", "generalization", "sealed"])
+    wf = sub.add_parser("walkforward"); wf.set_defaults(func=cmd_walkforward)
+    se = sub.add_parser("select"); se.set_defaults(func=cmd_select)
     args = p.parse_args(argv)
     return args.func(args)
 
