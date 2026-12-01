@@ -1133,6 +1133,18 @@ class MarketEngine:
                 LOGGER.warning("adaptive learning layer unavailable: %s", exc)
                 self._learning = None
 
+        # Adaptive Temporal Pattern Intelligence (M9 ATPI): shadow-only advisory predictions +
+        # immutable prediction journaling. RECOMMENDATION-ONLY and strictly OFF the critical path —
+        # it has no order/broker/risk surface, never bypasses the native financial authority, and
+        # never touches the mandatory -0.5% protective exit. Gated by CENGINE_ATPI (default on).
+        # Heavy model reload + symbol discovery are LAZY (first detached-loop tick, in a thread),
+        # so startup stays fast and nothing heavy runs on the event loop. Heavy research
+        # (train/backtest/OOS) runs OFF-session only (CENGINE_ATPI_RESEARCH_TRAINING, default off).
+        # Any failure degrades to disabled without affecting trading.
+        self._atpi = None
+        self._atpi_last: dict = {}
+        self._atpi_enabled = os.environ.get("CENGINE_ATPI", "1") != "0"
+
         # Optional execution bridge (directive §3/§17): connects authorized
         # recommendations to the EXISTING CandidateRouter. Default authorization is
         # NONE -> routes nothing. Even under PAPER/LIVE authorization nothing routes
@@ -1477,7 +1489,8 @@ class MarketEngine:
                 "execution": self._execution_dashboard_stats(symbols, now_ns),
                 "lakehouse": self._lakehouse_dashboard_stats(),
                 "learning": self._learning_dashboard_stats(),
-                "dynamic_universe": self._dynamic_universe_dashboard_stats()})
+                "dynamic_universe": self._dynamic_universe_dashboard_stats(),
+                "atpi": self._atpi_dashboard_stats()})
 
     def _learning_dashboard_stats(self) -> Optional[dict]:
         """Non-blocking learning/GPU stats for the dashboard (M6 §33 / addendum §20), or
@@ -1915,6 +1928,17 @@ class MarketEngine:
             self._learning_task = asyncio.create_task(
                 self._run_learning_cycle(self._stop), name="learning-cycle")
 
+        # Detached ATPI loops (DETACHED, stop-driven; shadow-only). In-session shadow inference +
+        # off-session research. NOT in the FIRST_COMPLETED set — they can neither trigger nor block
+        # shutdown, and never touch the order path or the mandatory protective exit.
+        self._atpi_task: Optional[asyncio.Task[None]] = None
+        self._atpi_research_task: Optional[asyncio.Task[None]] = None
+        if getattr(self, "_atpi_enabled", False):
+            self._atpi_task = asyncio.create_task(
+                self._run_atpi_shadow(self._stop), name="atpi-shadow")
+            self._atpi_research_task = asyncio.create_task(
+                self._run_atpi_research(self._stop), name="atpi-research")
+
         factor_task: Optional[asyncio.Task[None]] = None
         if self.factor_source is not None:
             factor_task = asyncio.create_task(
@@ -1985,6 +2009,12 @@ class MarketEngine:
             learning_task = getattr(self, "_learning_task", None)
             if learning_task is not None and not learning_task.done():
                 learning_task.cancel()
+            atpi_task = getattr(self, "_atpi_task", None)
+            if atpi_task is not None and not atpi_task.done():
+                atpi_task.cancel()
+            atpi_research_task = getattr(self, "_atpi_research_task", None)
+            if atpi_research_task is not None and not atpi_research_task.done():
+                atpi_research_task.cancel()
 
             await asyncio.gather(
                 *tasks,
@@ -1993,6 +2023,8 @@ class MarketEngine:
                 *( [regime] if regime is not None else [] ),
                 *( [lakehouse_task] if lakehouse_task is not None else [] ),
                 *( [learning_task] if learning_task is not None else [] ),
+                *( [atpi_task] if atpi_task is not None else [] ),
+                *( [atpi_research_task] if atpi_research_task is not None else [] ),
                 return_exceptions=True,
             )
 
@@ -2298,6 +2330,108 @@ class MarketEngine:
                                               f"skipped={len(out.get('skipped', []))}"}
         except Exception:  # noqa: BLE001
             pass
+
+    def _build_atpi_service(self):
+        """Lazily reload the registered ATPI shadow models + shadow universe (in a thread).
+
+        Returns an ATPIRuntimeService, or None when no compatible artifacts are registered. Runs in
+        an executor on the detached loop's first tick so no heavy reload touches the event loop or
+        startup path. The service has no order/broker/risk surface."""
+        try:
+            from cengine.alpha.temporal.runtime_service import ATPIRuntimeService
+            from cengine.alpha.temporal.shadow_inference import ATPIShadowModel
+            from cengine.lakehouse.config import LakehouseConfig as _LC
+            from cengine.lakehouse.temporal_datasets import available_symbols
+            model = ATPIShadowModel.from_registry(timeframe_horizon=12)
+            if model.classifier is None or model.quantile is None:
+                return None
+            cap = int(os.environ.get("CENGINE_ATPI_MAX_SYMBOLS", "60"))
+            syms = list(available_symbols("5Min"))[:cap]
+            if not syms:
+                return None
+            journal = _LC.from_env().root / "atpi_predictions.jsonl"
+            LOGGER.info("ATPI shadow layer active (advisory predictions; %d symbols; shadow-only — "
+                        "never on the order/protection path)", len(syms))
+            return ATPIRuntimeService(symbols=syms, model=model, journal_path=journal,
+                                      timeframe="5Min", max_symbols=cap)
+        except Exception as exc:  # noqa: BLE001 — ATPI must never perturb the engine
+            LOGGER.warning("ATPI shadow layer unavailable: %s", exc)
+            return None
+
+    async def _run_atpi_shadow(self, stop: asyncio.Event) -> None:
+        """Detached, stop-driven ATPI shadow-inference loop (recommendation-only, OUT OF BAND).
+
+        Lazily builds the service on first tick, then periodically runs one bounded inference pass in
+        a worker thread, journaling an immutable prediction per eligible symbol. Never in the
+        FIRST_COMPLETED wait set; never touches the order path, native RiskEngine, reconciliation, or
+        the mandatory protective exit."""
+        if not getattr(self, "_atpi_enabled", False):
+            return
+        # 5-minute cadence matches the 5Min-horizon model and the per-symbol lakehouse scan cost;
+        # the body runs in a thread executor so cadence never affects the event loop.
+        interval = float(os.environ.get("CENGINE_ATPI_SHADOW_S", "300"))
+        loop = asyncio.get_running_loop()
+        while not stop.is_set():
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                pass
+            except asyncio.CancelledError:
+                break
+            try:
+                if self._atpi is None:
+                    self._atpi = await loop.run_in_executor(None, self._build_atpi_service)
+                    if self._atpi is None:
+                        self._atpi_enabled = False  # no artifacts -> stop trying this session
+                        self._atpi_last = {"status": "idle: no registered ATPI shadow model"}
+                        continue
+                summary = await loop.run_in_executor(None, self._atpi.run_once)
+                self._atpi_last = summary
+            except Exception:  # noqa: BLE001 — ATPI must never perturb the engine
+                pass
+
+    async def _run_atpi_research(self, stop: asyncio.Event) -> None:
+        """Detached, stop-driven OFF-SESSION ATPI research loop (artifact validation + optional
+        retrain/backtest/OOS). Heavy work only when the market is CLOSED and explicitly opted in
+        (CENGINE_ATPI_RESEARCH_TRAINING=1); runs in a worker thread. Never perturbs the engine."""
+        if not getattr(self, "_atpi_enabled", False):
+            return
+        interval = float(os.environ.get("CENGINE_ATPI_RESEARCH_S", "3600"))
+        loop = asyncio.get_running_loop()
+        while not stop.is_set():
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=interval)
+            except asyncio.TimeoutError:
+                pass
+            except asyncio.CancelledError:
+                break
+            try:
+                from cengine.runtime.calendar import is_regular_session
+                if is_regular_session(time.time_ns()):
+                    continue  # never run research during the regular session
+            except Exception:  # noqa: BLE001
+                continue
+            try:
+                out = await loop.run_in_executor(None, self._run_atpi_research_sync)
+                self._atpi_last = {**(self._atpi_last or {}), "research": out}
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _run_atpi_research_sync(self) -> dict:
+        """Off-session research body (thread executor). Validates registered artifacts and, only when
+        CENGINE_ATPI_RESEARCH_TRAINING=1, runs the governed research cycle as an isolated subprocess."""
+        try:
+            from cengine.runtime.continuous import ContinuousATPIService
+            return ContinuousATPIService().run_once()
+        except Exception as exc:  # noqa: BLE001
+            return {"service": "atpi_research", "ok": False, "error": str(exc)}
+
+    def _atpi_dashboard_stats(self) -> dict:
+        """Dashboard view of the ATPI shadow layer (advisory; shadow-only)."""
+        if not getattr(self, "_atpi_enabled", False) and self._atpi is None:
+            return {"active": False, "reason": "disabled or no artifacts"}
+        return {"active": self._atpi is not None, "shadow_only": True,
+                "last": self._atpi_last or {}}
 
     async def _consume_market_events(self) -> None:
         while not self._stop.is_set():

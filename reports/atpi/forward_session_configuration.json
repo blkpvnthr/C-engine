@@ -1,0 +1,18 @@
+{
+  "session_date": "2026-12-01",
+  "mode": "LIVE_DATA_SHADOW (run via `python trade.py`, --paper default)",
+  "atpi_shadow_universe": "available_symbols('5Min') capped at CENGINE_ATPI_MAX_SYMBOLS=60",
+  "prediction_journal": "data/lakehouse/atpi_predictions.jsonl (immutable, append-only)",
+  "frozen_shadow_model": "atpi_barrier_classifier + atpi_return_quantile (reloaded from registry)",
+  "inference_cadence_s": 60,
+  "horizon_bars": 12,
+  "atpi_submits_orders": false,
+  "live_capital": "DISABLED",
+  "preserved_invariants": [
+    "native RiskEngine authority",
+    "-0.5% protective exit + 5s backstop",
+    "centralized OrderManager",
+    "frozen gates 22136c42daa0c109",
+    "NO_TRADE preferred"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "backtest_executed_splits": {
+    "dev": true,
+    "holdout": true,
+    "generalization": true,
+    "sealed": true
+  },
+  "status": "EXECUTED",
+  "verdict": "cash/NO_TRADE dominates all active arms (see backtest_results_*.json)"
+}

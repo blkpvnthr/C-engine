@@ -1,0 +1,8 @@
+{
+  "walk_forward_executed": true,
+  "n_folds": 5,
+  "mean_barrier_auc": 0.7021570512315825,
+  "mean_topdecile_net_expectancy": -0.0009173063962733159,
+  "sealed_gate_g": "NOT_CERTIFIED",
+  "status": "EXECUTED"
+}

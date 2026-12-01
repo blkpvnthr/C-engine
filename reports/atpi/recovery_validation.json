@@ -1,0 +1,9 @@
+{
+  "historical_ingestion_checkpoint": true,
+  "warmup_progress_checkpoint": true,
+  "artifact_store_recover_incomplete_removed": 0,
+  "idempotent_artifacts": "content-hashed npz parts (re-publish is idempotent)",
+  "idempotent_ingestion": "per-(feed,tf,symbol) high-water + content-hashed parquet parts",
+  "atpi_prediction_journal_append_only": true,
+  "status": "PASS"
+}

@@ -317,3 +317,95 @@ def persist_gold(dataset: dict, dataset_id: str, *, source_feed: str = "sip",
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
     return manifest
+
+
+# ----------------------------------------------------------------------------------------------
+# M9.11 — in-session fresh loader: historical self-describing bars + live (schema-evolved) bars
+# ----------------------------------------------------------------------------------------------
+_TF_SECONDS = {"1Min": 60, "5Min": 300, "15Min": 900, "30Min": 1800, "1Hour": 3600, "1Day": 86400}
+
+
+def _resample_live_to_tf(symbol: str, timeframe: str, live_lookback_days: int,
+                         config: Optional[LakehouseConfig]) -> Optional[dict]:
+    """Read live (schema-evolved, no-`timeframe`) bars for a symbol and resample to ``timeframe``.
+
+    The live engine writes genuine bars (with open+ts) to bronze under partitions that dropped the
+    ``timeframe`` column (M9.0 finding). We read those, floor event timestamps to the target interval,
+    and aggregate OHLCV. The most recent (possibly in-progress) bucket is dropped to keep
+    completed-bar semantics. Returns None on any failure (caller degrades to historical-only).
+    """
+    tf_s = _TF_SECONDS.get(timeframe, 300)
+    bucket_ns = tf_s * 1_000_000_000
+    glob = _bars_glob(config)
+    rd = f"read_parquet('{glob}', hive_partitioning=true, union_by_name=true)"
+    con = _connect()
+    try:
+        rows = con.execute(
+            f"SELECT event_timestamp_ns, availability_timestamp_ns, bar_open_ticks, bar_high_ticks, "
+            f"bar_low_ticks, bar_close_ticks, volume, price_scale FROM {rd} "
+            f"WHERE timeframe IS NULL AND symbol_id = ? ORDER BY event_timestamp_ns", [symbol]
+        ).fetchall()
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        con.close()
+    if not rows:
+        return None
+    arr = np.array(rows, dtype=object)
+    ts = arr[:, 0].astype(np.int64)
+    scale = arr[:, 7].astype(np.float64)
+    o = arr[:, 2].astype(np.float64) / scale
+    h = arr[:, 3].astype(np.float64) / scale
+    low = arr[:, 4].astype(np.float64) / scale
+    c = arr[:, 5].astype(np.float64) / scale
+    v = arr[:, 6].astype(np.float64)
+    bucket = (ts // bucket_ns) * bucket_ns
+    out_ts, out_o, out_h, out_l, out_c, out_v = [], [], [], [], [], []
+    uniq = np.unique(bucket)
+    if len(uniq) <= 1:
+        return None
+    for b in uniq[:-1]:                                   # drop the last (possibly incomplete) bucket
+        m = bucket == b
+        out_ts.append(int(b)); out_o.append(float(o[m][0])); out_h.append(float(h[m].max()))
+        out_l.append(float(low[m].min())); out_c.append(float(c[m][-1])); out_v.append(float(v[m].sum()))
+    ts_arr = np.asarray(out_ts, dtype=np.int64)
+    return {"o": np.asarray(out_o), "h": np.asarray(out_h), "l": np.asarray(out_l),
+            "c": np.asarray(out_c), "v": np.asarray(out_v), "ts": ts_arr,
+            "avail_ts": ts_arr + bucket_ns, "symbol": symbol, "timeframe": timeframe}
+
+
+def _merge_bars(base: dict, extra: dict) -> dict:
+    """Append ``extra`` bars strictly after ``base``'s last timestamp; keep ascending + deduped."""
+    if base is None or len(base.get("c", [])) == 0:
+        return extra
+    cut = int(base["ts"][-1])
+    keep = extra["ts"] > cut
+    if not np.any(keep):
+        return base
+    out = {}
+    for k in ("o", "h", "l", "c", "v", "ts", "avail_ts"):
+        out[k] = np.concatenate([np.asarray(base[k]), np.asarray(extra[k])[keep]])
+    out["vwap"] = base.get("vwap", np.full(len(base["c"]), np.nan))
+    out["vwap"] = np.concatenate([np.asarray(out["vwap"]), np.full(int(keep.sum()), np.nan)])
+    out["n"] = base.get("n", np.zeros(len(base["c"]), dtype=np.int64))
+    out["n"] = np.concatenate([np.asarray(out["n"]), np.zeros(int(keep.sum()), dtype=np.int64)])
+    out["symbol"] = base.get("symbol"); out["timeframe"] = base.get("timeframe")
+    return out
+
+
+def load_bars_fresh(symbol: str, timeframe: str = "5Min", *, live_lookback_days: int = 4,
+                    config: Optional[LakehouseConfig] = None) -> dict:
+    """Historical self-describing bars + live (resampled) bars for in-session shadow inference.
+
+    Fail-safe: any error in the live path returns the historical series unchanged, so a shadow
+    consumer always gets a valid (if possibly stale) series. Staleness is handled downstream by the
+    inference freshness contract.
+    """
+    base = load_bars(symbol, timeframe, config=config)
+    try:
+        live = _resample_live_to_tf(symbol, timeframe, live_lookback_days, config)
+        if live is not None:
+            base = _merge_bars(base, live)
+    except Exception:  # noqa: BLE001
+        pass
+    return base

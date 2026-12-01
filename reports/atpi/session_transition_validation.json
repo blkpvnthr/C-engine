@@ -1,0 +1,13 @@
+{
+  "now_utc": "2026-12-01T13:10:54.400339Z",
+  "dec1_2026_trading_day": true,
+  "currently_regular_session": false,
+  "next_transition": {
+    "from": "pre_market",
+    "to": "regular_session",
+    "at_ns": 1796135454400339000,
+    "at_et": "2026-12-01T09:30:54.400339-05:00"
+  },
+  "research_gate": "off-session research loop skips while is_regular_session() is True",
+  "status": "PASS"
+}

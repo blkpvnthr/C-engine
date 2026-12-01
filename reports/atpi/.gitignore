@@ -1,3 +1,6 @@
 _*.log
 prediction_journal_smoke.jsonl
 cache/
+_cold_journal.jsonl
+_warm_journal.jsonl
+_*.txt

@@ -1,0 +1,9 @@
+{
+  "detached_tasks": true,
+  "excluded_from_FIRST_COMPLETED": true,
+  "heavy_work_in_executor": "run_in_executor for build + run_once + research",
+  "per_symbol_failure_isolated": true,
+  "gpu_admission_ladder": true,
+  "no_order_broker_surface_in_atpi": true,
+  "status": "PASS"
+}

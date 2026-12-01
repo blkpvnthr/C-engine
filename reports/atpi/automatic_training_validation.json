@@ -1,0 +1,32 @@
+{
+  "service": "ContinuousATPIService",
+  "result": {
+    "service": "atpi_research",
+    "cycle": 1,
+    "ok": true,
+    "action": "validated",
+    "artifacts": {
+      "atpi_temporal_autoencoder": {
+        "present": true,
+        "version": "atpi_5Min_h12_w20_s48-1796084379",
+        "maturity": "trained",
+        "reload_verified": true
+      },
+      "atpi_barrier_classifier": {
+        "present": true,
+        "version": "atpi_5Min_h12_w20_s48-1796084384",
+        "maturity": "shadow",
+        "reload_verified": true
+      },
+      "atpi_return_quantile": {
+        "present": true,
+        "version": "atpi_5Min_h12_w20_s48-1796084385",
+        "maturity": "trained",
+        "reload_verified": true
+      }
+    },
+    "economic_policy": "NO_TRADE preferred"
+  },
+  "policy": "validate-only by default; trains (subprocess, off-session) only when CENGINE_ATPI_RESEARCH_TRAINING=1 and a compatible model is absent",
+  "models_present_and_verified": true
+}

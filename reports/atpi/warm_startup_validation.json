@@ -1,0 +1,13 @@
+{
+  "scenario": "second load (warm) \u2014 version consistency",
+  "result": {
+    "loaded": true,
+    "model_version": "atpi_5Min_h12_w20_s48-1796084384",
+    "load_and_infer_seconds": 1.42,
+    "dispositions": {
+      "STALE": 1
+    }
+  },
+  "version_consistent": true,
+  "status": "PASS"
+}

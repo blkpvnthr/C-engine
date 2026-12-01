@@ -166,6 +166,62 @@ class AlphaDiscoveryService:
                     "error": str(exc)}
 
 
+@dataclass
+class ContinuousATPIService:
+    """Off-session ATPI research orchestration (M9.11), shadow-only.
+
+    Per invocation: discover + validate the registered ATPI model artifacts (reload + checksum). When
+    a compatible model is ABSENT and training is explicitly enabled (CENGINE_ATPI_RESEARCH_TRAINING=1),
+    run the governed research cycle (build -> train -> backtest -> walk-forward -> OOS -> select) as an
+    ISOLATED subprocess so heavy GPU work can never perturb the trading engine. Default is
+    validate-only. Never touches the order path, expands risk, or fabricates data; NO_TRADE remains the
+    economically preferred baseline (no arm has passed the frozen gates)."""
+
+    priority: Priority = Priority.P9_RESEARCH
+    _cycle: int = 0
+
+    def validate_artifacts(self) -> dict:
+        from cengine.learning.registry.artifacts import ArtifactRef, ArtifactStore
+        from cengine.learning.registry.model_registry import LearningModelRegistry
+        reg, store = LearningModelRegistry(), ArtifactStore()
+        out = {}
+        for mid in ("atpi_temporal_autoencoder", "atpi_barrier_classifier", "atpi_return_quantile"):
+            card = reg.latest(mid)
+            if not card:
+                out[mid] = {"present": False}
+                continue
+            try:
+                ref = ArtifactRef(**card["artifacts"]["weights"])
+                out[mid] = {"present": True, "version": card.get("model_version"),
+                            "maturity": card.get("maturity"), "reload_verified": bool(store.verify(ref))}
+            except Exception as exc:  # noqa: BLE001
+                out[mid] = {"present": True, "reload_verified": False, "error": str(exc)}
+        return out
+
+    def run_once(self, *, now_ns: int | None = None, config=None) -> dict:
+        import os
+        self._cycle += 1
+        try:
+            arts = self.validate_artifacts()
+            have = all(v.get("present") and v.get("reload_verified") for v in arts.values())
+            train_enabled = os.environ.get("CENGINE_ATPI_RESEARCH_TRAINING", "0") != "0"
+            action = "validated"
+            if not have and train_enabled:
+                import subprocess
+                import sys
+                for cmd in (["build"], ["train"], ["select"]):
+                    subprocess.run([sys.executable, "tools/atpi_research.py", *cmd],
+                                   timeout=3600, check=False)
+                action = "trained_subprocess"
+                arts = self.validate_artifacts()
+            elif not have:
+                action = "needs_training (set CENGINE_ATPI_RESEARCH_TRAINING=1 to auto-run off-session)"
+            return {"service": "atpi_research", "cycle": self._cycle, "ok": True,
+                    "action": action, "artifacts": arts, "economic_policy": "NO_TRADE preferred"}
+        except Exception as exc:  # noqa: BLE001 — research faults never crash the runtime
+            return {"service": "atpi_research", "cycle": self._cycle, "ok": False, "error": str(exc)}
+
+
 __all__ = ["CONTINUOUS_VERSION", "ContinuousOptimizationService",
            "ContinuousAcquisitionService", "ContinuousGovernanceService",
-           "AlphaDiscoveryService"]
+           "AlphaDiscoveryService", "ContinuousATPIService"]

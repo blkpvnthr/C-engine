@@ -1,0 +1,13 @@
+{
+  "scenario": "cold model load from registry + inference on genuine SPY 5Min bars",
+  "result": {
+    "loaded": true,
+    "model_version": "atpi_5Min_h12_w20_s48-1796084384",
+    "load_and_infer_seconds": 1.59,
+    "dispositions": {
+      "STALE": 1
+    }
+  },
+  "trade_validate": "READY (see runtime_acceptance.md)",
+  "status": "PASS"
+}

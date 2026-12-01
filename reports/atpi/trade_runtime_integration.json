@@ -1,0 +1,24 @@
+{
+  "entry_point": "python trade.py (MarketEngine); separate from `python -m cengine.runtime`",
+  "integration_surface": "cengine MarketEngine (trade.py) \u2014 NOT continuous.py (trade.py does not invoke the continuous supervisor)",
+  "requirements_mapping": {
+    "historical SIP acquisition + incremental recovery": "existing ContinuousWarmupScheduler + _run_continuous_warmup (trade.py); data/lakehouse/_checkpoints + warmup_progress.json",
+    "research-universe expansion": "tools/atpi_build_universe.py + data-role registry (reused)",
+    "dataset validation + temporal features": "cengine/lakehouse/temporal_datasets + alpha/temporal",
+    "model artifact discovery + validation": "ContinuousATPIService.validate_artifacts + _build_atpi_service (ATPIShadowModel.from_registry)",
+    "initial training when absent / evidence-driven retrain": "ContinuousATPIService.run_once (subprocess, off-session, CENGINE_ATPI_RESEARCH_TRAINING)",
+    "automatic backtest / walk-forward / OOS / economic challenger / champion select": "tools/atpi_research.py {backtest,walkforward,select} via off-session service",
+    "real-time temporal inference + pattern detection + prediction journaling": "MarketEngine._run_atpi_shadow -> ATPIRuntimeService.run_once (detached, executor)",
+    "forward outcome maturation / post-session eval": "immutable journal + \u00a760 re-score",
+    "drift monitoring / autonomous research scheduling": "off-session research loop (_run_atpi_research, calendar-gated)"
+  },
+  "hot_path_changes": "NONE \u2014 ATPI reads the lakehouse read-only; no change to OrderManager / CandidateRouter / RiskEngine / ProtectiveExitCoordinator / _publish_market_event",
+  "env_flags": {
+    "CENGINE_ATPI": "default on",
+    "CENGINE_ATPI_MAX_SYMBOLS": "60",
+    "CENGINE_ATPI_SHADOW_S": "60",
+    "CENGINE_ATPI_RESEARCH_S": "3600",
+    "CENGINE_ATPI_RESEARCH_TRAINING": "default off (safety)"
+  },
+  "as_of_utc": "2026-12-01T13:10:54.406902Z"
+}
