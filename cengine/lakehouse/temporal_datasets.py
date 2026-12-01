@@ -11,14 +11,31 @@ finding) and are excluded here until canonically normalised.
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
+import json
 from functools import lru_cache
+from pathlib import Path
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
 from cengine.lakehouse.config import LakehouseConfig
 
 TEMPORAL_DATASETS_VERSION = "atpi-temporal-datasets-1.0.0"
+GOLD_TEMPORAL_SCHEMA_VERSION = "atpi-gold-temporal-1.0.0"
+_ET = ZoneInfo("America/New_York")
+_REGISTRY = Path("reports/atpi/data_role_registry.json")
+
+# Fallback frozen splits (mirror reports/atpi/data_role_registry.json; registry is source of truth).
+_FALLBACK_SPLITS = {
+    "TRAIN": ("2020-01-01", "2024-06-30"),
+    "DEVELOPMENT_VALIDATION": ("2024-07-01", "2025-06-30"),
+    "CALIBRATION": ("2025-07-01", "2025-12-31"),
+    "INDEPENDENT_HOLDOUT": ("2026-01-01", "2026-11-27"),
+}
+# ordered most-recent-first so boundary dates resolve deterministically
+_SPLIT_ORDER = ("INDEPENDENT_HOLDOUT", "CALIBRATION", "DEVELOPMENT_VALIDATION", "TRAIN")
 
 
 def _bars_glob(config: Optional[LakehouseConfig]) -> str:
@@ -113,3 +130,190 @@ def available_symbols(timeframe: str = "5Min", config_root: Optional[str] = None
     finally:
         con.close()
     return tuple(r[0] for r in rows)
+
+
+# ----------------------------------------------------------------------------------------------
+# M9.2 — dataset assembly (frozen splits + roles + per-decision features/sequences/labels)
+# ----------------------------------------------------------------------------------------------
+@lru_cache(maxsize=1)
+def _frozen_splits() -> dict:
+    try:
+        reg = json.loads(_REGISTRY.read_text())
+        fs = reg["frozen_chronological_splits"]
+        return {k: (fs[k][0], fs[k][1]) for k in _SPLIT_ORDER if k in fs}
+    except Exception:  # noqa: BLE001
+        return dict(_FALLBACK_SPLITS)
+
+
+@lru_cache(maxsize=1)
+def _roles() -> dict:
+    try:
+        reg = json.loads(_REGISTRY.read_text())
+        out = {}
+        for role, syms in reg.get("roles", {}).items():
+            for s in syms:
+                out[s] = role
+        for s in reg.get("consumed_excluded", []):
+            out.setdefault(s, "consumed")
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def decision_split(ts_ns: int, splits: Optional[dict] = None) -> str:
+    """Map a decision timestamp (ns) to its FROZEN chronological split by ET calendar date."""
+    sp = splits or _frozen_splits()
+    d = _dt.datetime.fromtimestamp(int(ts_ns) / 1e9, tz=_ET).date().isoformat()
+    for name in _SPLIT_ORDER:
+        if name in sp and sp[name][0] <= d <= sp[name][1]:
+            return name
+    return "none"
+
+
+def role_for(symbol: str) -> str:
+    return _roles().get(str(symbol).upper().strip(), "unregistered")
+
+
+def build_symbol_dataset(symbol: str, timeframe: str = "5Min", *, horizon_bars: int, window: int,
+                         decision_stride: int = 1, warmup: int = 120,
+                         favorable_barrier: float = 0.01, adverse_barrier: float = 0.005,
+                         protective_stop: float = 0.005, cost_frac: float = 0.0004,
+                         config: Optional[LakehouseConfig] = None) -> Optional[dict]:
+    """Per-decision-bar dataset for one (symbol, timeframe): features, sequences, path labels, splits.
+
+    Decision at bar ``e`` (info available at its close); execution at ``e+1`` open. Only rows with a
+    fully-finite feature window AND a resolvable (non-censored) forward horizon are kept.
+    """
+    from cengine.alpha.temporal.path_outcomes import compute_path_outcomes
+    from cengine.alpha.temporal.sequences import atpi_bar_features, build_sequences
+
+    bars = load_bars(symbol, timeframe, config=config)
+    n = len(bars["c"])
+    if n < warmup + window + horizon_bars + 2:
+        return None
+    names, X = atpi_bar_features(bars)
+    lo = max(warmup, window - 1)
+    hi = n - horizon_bars - 1                          # need exec(e+1)+horizon within range
+    if hi <= lo:
+        return None
+    ends = np.arange(lo, hi, max(1, decision_stride), dtype=np.int64)
+    # keep rows whose decision-bar feature vector is finite
+    ends = ends[np.all(np.isfinite(X[ends]), axis=1)]
+    if len(ends) == 0:
+        return None
+    seq, ends, seq_valid = build_sequences(X, window, end_indices=ends)
+    ends = ends[seq_valid]; seq = seq[seq_valid]
+    if len(ends) == 0:
+        return None
+    lab = compute_path_outcomes(bars, ends, horizon_bars=horizon_bars,
+                                favorable_barrier=favorable_barrier, adverse_barrier=adverse_barrier,
+                                protective_stop=protective_stop, cost_frac=cost_frac)
+    keep = lab["valid"].astype(bool)
+    ends = ends[keep]; seq = seq[keep]
+    if len(ends) == 0:
+        return None
+
+    decision_ts = bars["avail_ts"][ends].astype(np.int64)      # info available at the decision bar close
+    first_barrier = lab["first_barrier"][keep]
+    barrier_code = np.where(first_barrier == "favorable", 1,
+                            np.where(first_barrier == "adverse", 0, 2)).astype(np.int64)
+    split = np.array([decision_split(int(t)) for t in decision_ts], dtype=object)
+    return {
+        "symbol": np.array([symbol] * len(ends), dtype=object),
+        "feature_names": names,
+        "X_feat": X[ends],
+        "X_seq": seq,
+        "decision_idx": ends.astype(np.int64),
+        "decision_ts": decision_ts,
+        "exec_ts": lab["exec_ts"][keep].astype(np.int64),
+        "exec_price": lab["exec_price"][keep],
+        "split": split,
+        "role": np.array([role_for(symbol)] * len(ends), dtype=object),
+        "y_fwd_return_gross": lab["fwd_return_gross"][keep],
+        "y_fwd_return_net": lab["fwd_return_net"][keep],
+        "y_mae": lab["mae"][keep],
+        "y_mfe": lab["mfe"][keep],
+        "y_fav_first": (barrier_code == 1).astype(np.int64),
+        "y_barrier_code": barrier_code,
+        "y_stop_hit": lab["stop_hit"][keep].astype(np.int64),
+        "y_resolved_net": lab["resolved_net_return"][keep],
+        "session_crossed": lab["session_crossed"][keep].astype(np.int64),
+    }
+
+
+_STACK_KEYS = ("symbol", "X_feat", "X_seq", "decision_idx", "decision_ts", "exec_ts", "exec_price",
+               "split", "role", "y_fwd_return_gross", "y_fwd_return_net", "y_mae", "y_mfe",
+               "y_fav_first", "y_barrier_code", "y_stop_hit", "y_resolved_net", "session_crossed")
+
+
+def build_atpi_dataset(symbols, timeframe: str = "5Min", *, horizon_bars: int, window: int,
+                       decision_stride: int = 1, **kw) -> dict:
+    """Stack ``build_symbol_dataset`` across symbols into one dataset (shared feature schema)."""
+    parts = []
+    names = None
+    for s in symbols:
+        ds = build_symbol_dataset(s, timeframe, horizon_bars=horizon_bars, window=window,
+                                  decision_stride=decision_stride, **kw)
+        if ds is None:
+            continue
+        names = ds["feature_names"]
+        parts.append(ds)
+    if not parts:
+        return {"feature_names": (), "decision_ts": np.empty(0, np.int64)}
+    out = {"feature_names": names, "timeframe": timeframe, "horizon_bars": horizon_bars,
+           "window": window}
+    for k in _STACK_KEYS:
+        arrs = [p[k] for p in parts]
+        out[k] = np.concatenate(arrs, axis=0)
+    return out
+
+
+def persist_gold(dataset: dict, dataset_id: str, *, source_feed: str = "sip",
+                 config: Optional[LakehouseConfig] = None) -> dict:
+    """Persist the per-decision rows (flat features + labels + metadata) to gold parquet + manifest.
+
+    Sequences are reconstructable from the per-bar feature matrix, so gold stores the flat decision
+    rows; the manifest carries the dataset-level contract fields (§9).
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    cfg = config or LakehouseConfig.from_env()
+    out_dir = cfg.gold / "atpi_temporal" / dataset_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    names = list(dataset["feature_names"])
+    n = len(dataset["decision_ts"])
+    cols = {f"feat_{nm}": dataset["X_feat"][:, i] for i, nm in enumerate(names)}
+    for k in ("symbol", "decision_idx", "decision_ts", "exec_ts", "exec_price", "split", "role",
+              "y_fwd_return_gross", "y_fwd_return_net", "y_mae", "y_mfe", "y_fav_first",
+              "y_barrier_code", "y_stop_hit", "y_resolved_net", "session_crossed"):
+        cols[k] = dataset[k]
+    cols["schema_version"] = np.array([GOLD_TEMPORAL_SCHEMA_VERSION] * n, dtype=object)
+    cols["source_feed"] = np.array([source_feed] * n, dtype=object)
+    table = pa.table({k: pa.array(list(v)) for k, v in cols.items()})
+    part = out_dir / "part-0000.parquet"
+    pq.write_table(table, part)
+    checksum = hashlib.sha256(part.read_bytes()).hexdigest()
+    manifest = {
+        "dataset_id": dataset_id,
+        "schema_version": GOLD_TEMPORAL_SCHEMA_VERSION,
+        "feature_version": __import__("cengine.alpha.temporal.sequences",
+                                      fromlist=["ATPI_FEATURE_VERSION"]).ATPI_FEATURE_VERSION,
+        "path_label_version": __import__("cengine.alpha.temporal.path_outcomes",
+                                         fromlist=["PATH_OUTCOMES_VERSION"]).PATH_OUTCOMES_VERSION,
+        "source_feed": source_feed,
+        "timeframe": dataset.get("timeframe"),
+        "observation_window": dataset.get("window"),
+        "prediction_horizon_bars": dataset.get("horizon_bars"),
+        "execution_assumption": "long entry at next-bar open + cost_frac; conservative stop-before-target fill",
+        "rows": n,
+        "feature_names": names,
+        "instruments": sorted(set(map(str, dataset["symbol"].tolist()))),
+        "splits_present": sorted(set(map(str, dataset["split"].tolist()))),
+        "roles_present": sorted(set(map(str, dataset["role"].tolist()))),
+        "part_file": str(part),
+        "checksum": checksum,
+        "provenance": "genuine SIP bronze market_bars via cengine.lakehouse.temporal_datasets",
+    }
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
+    return manifest
