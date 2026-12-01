@@ -1,0 +1,65 @@
+{
+  "dataset": "atpi_5Min_h12_w20_s48.npz",
+  "n_train": 119487,
+  "n_dev": 28173,
+  "fav_first_base_rate_dev": 0.2524402797004224,
+  "classifiers": {
+    "base_rate": {
+      "brier": 0.18893677187113428,
+      "log_loss": 0.5655753422483533,
+      "accuracy": 0.7475597202995776,
+      "base_rate": 0.2524402797004224,
+      "n": 28173,
+      "auc": 0.5,
+      "rank_ic_vs_return": -0.0035180097255587094
+    },
+    "logistic": {
+      "brier": 0.18020118167432433,
+      "log_loss": 0.5441195866519748,
+      "accuracy": 0.7447201221027224,
+      "base_rate": 0.2524402797004224,
+      "n": 28173,
+      "auc": 0.6934952666284219,
+      "rank_ic_vs_return": -0.004067508612370826
+    },
+    "hist_gbm": {
+      "brier": 0.1696735221666213,
+      "log_loss": 0.5107007621834173,
+      "accuracy": 0.7469563056827458,
+      "base_rate": 0.2524402797004224,
+      "n": 28173,
+      "auc": 0.7110697993118601,
+      "rank_ic_vs_return": -0.006674621180348565
+    }
+  },
+  "regressors": {
+    "mean_train": {
+      "mse": 9.18860522228828e-05,
+      "rmse": 0.009585721267744166,
+      "mae": 0.005245219523232771,
+      "r2": -0.0006362627756530959,
+      "directional_accuracy": 0.5886487062080715,
+      "rank_ic": -0.0035180097255587094,
+      "n": 28173
+    },
+    "ridge": {
+      "mse": 9.195179658783081e-05,
+      "rmse": 0.009589149940835779,
+      "mae": 0.005273255678566921,
+      "r2": -0.0013522168736761486,
+      "directional_accuracy": 0.5687715188300856,
+      "rank_ic": 0.010730735667531612,
+      "n": 28173
+    },
+    "hist_gbm": {
+      "mse": 9.817255518582291e-05,
+      "rmse": 0.009908206456560285,
+      "mae": 0.005308616872666031,
+      "r2": -0.06909608533398792,
+      "directional_accuracy": 0.5881872715010826,
+      "rank_ic": -0.011403202731857718,
+      "n": 28173
+    }
+  },
+  "interpretation": "Baselines are the honest bar ATPI must beat. AUC~0.5, rank_ic~0 and r2<=0 => no predictive edge beyond the base rate (consistent with the preserved M8 negative finding until shown otherwise on OOS)."
+}

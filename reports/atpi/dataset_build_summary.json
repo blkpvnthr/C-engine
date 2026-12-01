@@ -1,0 +1,34 @@
+{
+  "dataset_id": "atpi_5Min_h12_w20_s48",
+  "rows": 273252,
+  "symbols": 81,
+  "timeframe": "5Min",
+  "horizon_bars": 12,
+  "window": 20,
+  "stride": 48,
+  "favorable_barrier": 0.005,
+  "adverse_barrier": 0.005,
+  "split_counts": {
+    "INDEPENDENT_HOLDOUT": 43994,
+    "none": 91,
+    "TRAIN": 169846,
+    "DEVELOPMENT_VALIDATION": 39219,
+    "CALIBRATION": 20102
+  },
+  "role_counts": {
+    "calibration": 26386,
+    "consumed": 113537,
+    "instrument_generalization": 33361,
+    "sealed_independent_certification": 44613,
+    "development": 42319,
+    "validation": 13036
+  },
+  "fav_first_base_rate": 0.27075739610323074,
+  "stop_hit_rate": 0.33139739141891,
+  "mean_mae": -0.005526942726203189,
+  "mean_mfe": 0.005642986167284356,
+  "mean_fwd_return_net": -0.0006349095356294582,
+  "manifest_checksum": "e92f4737e25676ad977ac0ba0a4df605fd40af2f5f30868ef6bfc5581513a7b9",
+  "build_seconds": 47.3,
+  "cache": "/private/tmp/claude-501/-Users-blkpvnthr-C-engine/df508c71-f567-4f5e-8ac7-63fcf4b67cea/scratchpad/atpi_cache/atpi_5Min_h12_w20_s48.npz"
+}
