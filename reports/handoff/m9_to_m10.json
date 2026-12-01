@@ -1,0 +1,88 @@
+{
+  "handoff": "m9_to_m10",
+  "milestone": "M9 — Adaptive Temporal Pattern Intelligence (ATPI) + M9 runtime execution restoration",
+  "reconciliation": {
+    "common_ancestor": "a3f6418",
+    "origin_main_before": "76d8898",
+    "m9_branch_before_rebase": "b42062a",
+    "method": "rebase 11 ATPI commits onto origin/main + cherry-pick 5 range-diff-verified missing m9-runtime commits",
+    "range_diff_summary": {"equivalent_both": 11, "origin_main_only": 17, "m9_only_substantive": 5, "atpi_commits": 11},
+    "recovered_m9_commits": [
+      "SAFETY P0: never block a risk-reducing (protective) close on an unrelated missing quote",
+      "P0: emit per-fill delta + side so gold builds realized outcomes",
+      "§7: EvidenceProvenance taxonomy + GENUINE_LIVE-only profitability gate",
+      "test: reconcile target_universe_size fallback test",
+      "docs: M9 execution-restoration reports + README milestone"
+    ],
+    "recovery_branch": "feature/m9-atpi-prerebase",
+    "blanket_ours_theirs_used": false,
+    "published_history_rewritten": false
+  },
+  "recovery_tag": "m9-atpi-integrated",
+  "preserved_capabilities": {
+    "from_origin_main": ["dynamic universe rotation", "P0 execution-pipeline restoration",
+      "live paper execution", "session/market-data decouple", "NYSE holiday/early-close gating",
+      "local Parquet journal", "PAPER_RESEARCH tier", "confirmation-feature pipeline"],
+    "from_m9_atpi": ["OHLCV geometry + 21 candlestick patterns", "multiscale PIT temporal sequences",
+      "path/barrier/MAE-MFE/-0.5%-stop labels", "MLX temporal autoencoder", "MLX barrier classifier",
+      "MLX return-quantile", "capital-constrained backtests", "5-fold purged walk-forward",
+      "sealed Gate-G OOS", "prediction journaling", "ATPI advisory runtime integration",
+      "off-session research orchestration", "exclusive brokerage-ownership lease",
+      "risk-reducing-close safety fix", "per-fill delta emission", "EvidenceProvenance taxonomy"]
+  },
+  "runtime": {
+    "entry_point": "./.venv/bin/python trade.py",
+    "application_modes_removed": ["DATA_SHADOW", "PAPER_EXECUTION", "LIVE_EXECUTION"],
+    "account_environment": "determined by Alpaca credentials + endpoint (C-Engine paper PKOF, separate from qq-trader PKVB)",
+    "atpi_participation": "detached shadow-only advisory tasks; no order/broker/risk surface",
+    "invariants_preserved": ["native C++ RiskEngine authority", "-0.5% protective exit + 5s backstop",
+      "centralized OrderManager", "broker reconciliation", "exclusive brokerage ownership",
+      "frozen gates 22136c42daa0c109", "NO_TRADE preferred"]
+  },
+  "data_coverage": {
+    "market_bars": {"1Min": {"symbols": 17, "bars": 15432503}, "5Min": {"symbols": 127, "bars": 21625316},
+      "span": "2020-01-01..2026-11-30", "integrity": "OHLC + point-in-time clean"},
+    "l1_microstructure": "~3 days genuine quotes/trades (INSUFFICIENT_DATA)"
+  },
+  "consumed_holdouts": {
+    "m7": {"symbols": ["AAPL","MSFT","NVDA","SPY","QQQ"], "timeframe": "1Min"},
+    "m8_cohort": {"count": 26, "timeframe": "5Min"},
+    "atpi_sealed": {"count": 17, "role": "sealed_independent_certification"}
+  },
+  "artifact_locations": {
+    "model_registry": "data/lakehouse/_learning_models/registry.jsonl",
+    "model_artifacts": "data/lakehouse/_learning_models/ (checksummed npz)",
+    "atpi_models": ["atpi_temporal_autoencoder", "atpi_barrier_classifier", "atpi_return_quantile"],
+    "evidence": "reports/atpi/", "docs": "docs/atpi/", "data_role_registry": "reports/atpi/data_role_registry.json"
+  },
+  "research_findings": {
+    "economic_certification": "NOT_CERTIFIED",
+    "verdict": "no deployable economic edge; cash/NO_TRADE dominates all active arms on every OOS split",
+    "H1_representation_value": "REJECTED (incremental AUC +0.0002)",
+    "barrier_auc": 0.71, "return_rank_ic": "~0 (volatility selection, not alpha)",
+    "walk_forward_topdecile_positive_folds": "0/5",
+    "frozen_gate_fingerprint": "22136c42daa0c109",
+    "preserved_negative_findings": true, "fabricated_results": false
+  },
+  "validation": {
+    "full_regression": {"passed": 1222, "failed": 0},
+    "native_cengine_native_loaded": true, "metal_available": true,
+    "mlx_artifacts_reload_verified": "3/3",
+    "trade_py_validate": "READY"
+  },
+  "limitations": ["L1 microstructure INSUFFICIENT_DATA", "independent economic certification deferred",
+    "load_bars_fresh per-symbol scan (5-min shadow cadence)", "Priority-1/2 ATPI models deferred"],
+  "brokerage": {
+    "c_engine_account": "Alpaca paper (ALPACA_API_KEY PKOF)",
+    "qq_trader_account": "Alpaca paper (APCA_API_KEY_ID PKVB) — different account, untouched",
+    "contention": "none (separate accounts, no SIP-connection or order-path conflict)",
+    "qq_trader_supervision": "launchd com.quantumquant.trader925 (KeepAlive), repo /Users/blkpvnthr/qq-trader — not modified"
+  },
+  "reusable_for_m10": ["alpha/temporal/* (geometry/patterns/sequences/path_outcomes/shadow_inference)",
+    "lakehouse/temporal_datasets", "learning/supervised/mlx_models._MLXBase", "learning/representation/temporal_autoencoder",
+    "alpha/portfolio_replay", "alpha/failure_attribution", "optimization/validation.purged_walk_forward",
+    "certification/holdout.HoldoutSeal", "certification/gates.FrozenEconomicGates", "regime_engine",
+    "transaction_cost", "metal_validation (parity template)", "learning/registry", "learning/inference",
+    "runtime/account_ownership", "runtime/continuous.ContinuousATPIService"],
+  "reproduction": "python tools/atpi_research.py {build,baselines,train,backtest --split S,walkforward,select}; python tools/atpi_premarket_check.py; python tools/atpi_runtime_acceptance.py; python trade.py --validate; python -m pytest -q"
+}

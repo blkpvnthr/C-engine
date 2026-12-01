@@ -1,0 +1,133 @@
+ 1:  e34e007 <  -:  ------- dynamic-universe: design spec (gap-driven extension)
+ 2:  6efea6f <  -:  ------- dynamic-universe: Plan 1 — decision core (config/baseline/layers/lifecycle/rotation)
+ 3:  7ea247c <  -:  ------- dynamic-universe: worktree import bootstrap (conftest)
+ 4:  8974e50 <  -:  ------- dynamic-universe: decision core — config, baseline, layers, lifecycle, rotation
+ 5:  8a2889a <  -:  ------- dynamic-universe: hysteresis/min-residence incumbent-hold tier in scheduler
+ 6:  8eee36b <  -:  ------- dynamic-universe: DynamicUniverseManager + persistent state (P3a)
+ 7:  bd4abfb <  -:  ------- dynamic-universe: manager emits immutable snapshot (selection authority only)
+ 8:  c5719d4 <  -:  ------- dynamic-universe: design doc — authority separation (selection vs publication)
+ 9:  a8bbd23 <  -:  ------- dynamic-universe: wire manager into scanner publisher (P3b, gated)
+12:  7588b8f !  1:  c516c0d auto: .remember 10:51
+    @@ Metadata
+     Author: Asmaa Abdul-Amin <contact@blkpvnthr.com>
+     
+      ## Commit message ##
+    -    auto: .remember 10:51
+    +    auto: .remember 10:31
+     
+      ## .remember/now.md ##
+     @@
+    @@ .remember/now.md
+     -## 02:52 | feature/m8-autonomous-alpha-discovery
+     -P0 accounting audit + failure attribution complete (corrected capital-constrained DD 80.3%, shows momentum has no directional edge: MAE −69bps vs MFE +58bps); §5–8 research deployed: entry-quality ablation, multi-timeframe confirmation, regime decomposition, strategy-family comparison all confirm no positive net expectancy under −0.5% exit; supervised opportunity filter (§10) in-progress.
+      \ No newline at end of file
+    -+## 10:50 | feature/dynamic-universe-rotation
+    -+Shipped dynamic-universe-rotation (P1–P4): baseline registry, lifecycle tracker, rotation scheduler, manager, scanner integration, decision-event persistence; 50+ new tests, 1009 passed, zero regressions.
+    ++## 10:31 | feature/dynamic-universe-rotation
+    ++Created feature branch from M7 base, explored 80%-built existing dynamic-universe system, shipped Decision Core (BaselineRegistry, LifecycleTracker, UniverseRotationScheduler) with 26 tests (998 suite passing), discovered fail-closed entry gate safety constraint requiring manager→snapshot-producer refactor, next: integrate with scanner/publisher + ML/RL persistence + replay.
+      \ No newline at end of file
+     
+      ## .remember/tmp/last-ndc.ts ##
+     @@
+     -1795418829
+    -+1795448944
+    ++1795446772
+     
+      ## .remember/tmp/last-save-ts ##
+     @@
+     -1795422044
+    -+1795449058
+    ++1795447863
+     
+      ## .remember/tmp/last-save.json ##
+     @@
+     -{"session": "53fd7934-239d-401c-ba69-50a041e1f724", "line": 7532}
+      \ No newline at end of file
+    -+{"session": "2f64f52b-2665-40e1-b5b7-68aebfc9a031", "line": 961}
+    ++{"session": "2f64f52b-2665-40e1-b5b7-68aebfc9a031", "line": 568}
+      \ No newline at end of file
+     
+      ## .remember/tmp/save-session.pid ##
+     @@
+     -33146
+    -+83936
+    ++58557
+     
+      ## .remember/today-2026-11-23.md ##
+     @@
+    @@ .remember/today-2026-11-23.md
+     -Mapped dynamic-universe, Opportunity Finder, ML/RL, subscription, broker infra; ~80% spec built; gaps: baseline permanence, 20-10 slot split, decision journaling, observability
+      \ No newline at end of file
+     +Mapped dynamic-universe, Opportunity Finder, ML/RL, subscription, broker infra; ~80% spec built; gaps: baseline permanence, 20-10 slot split, decision journaling, observability
+    -+## 02:31 | feature/m8-autonomous-alpha-discovery + feature/dynamic-universe-rotation (parallel start)
+    -+M8: baseline from M7-merged (PR #11, 9b386a5); fixed M7 DD bug (per-trade compound→80.3% capital-constrained); built portfolio_replay.py+accounting_audit.py+failure_attribution.py; P0 audit findings (stop-out 46%, MAE−69bps>MFE+58bps, no directional edge); M8 tasks 33-37.
+    -+DUR: gap-analyzed spec vs infra (4 agents 80% built); locked design; created branch from M7+M6B (24c008f); designed baseline-aware rotation spec + P1.
+    ++## 02:31–02:52 | feature/m8-autonomous-alpha-discovery
+    ++02:31 established M7 baseline (PR#11, 9b386a5); P0 audit started
+    ++~02:35 fixed M7 bug (97%→80.3% DD per-trade); built portfolio_replay.py, accounting_audit.py, failure_attribution.py (cengine/alpha/)
+    ++02:38 audit: 80.3% DD confirmed; root cause 46% stop-out + MAE>MFE (no edge)
+    ++02:52 audit+attribution complete; §5–8 research deployed: entry-quality, multi-timeframe, regime, family ablations (all negative expectancy); §10 filter in-progress
+     +
+    -+## 02:36-02:50 | feature/dynamic-universe-rotation (single sprint)
+    -+Gap-analyzed 4 subsystems (80% pre-exists); impl Decision Core: baseline registry, 4-layer model, lifecycle, scheduler, residence-hysteresis; 26 tests ✓; P1 committed (spec-30 protected); 987/10 skipped; worktree editable-install resolved.
+    ++## 02:31–02:50 | feature/dynamic-universe-rotation
+    ++02:31 gap-analyzed spec (80% exists); design locked; branch 24c008f
+    ++02:36 design spec + gap: 80% infra (UniverseSubscriptionSync, ranking, ML); extend persist→M5→M6B contextual-bandit
+    ++02:41 baseline-aware rotation spec+plan; Decision Core (registry, 4-layer, lifecycle, scheduler)
+    ++02:45 impl ✓; 26 tests ✓
+    ++02:50 P1 committed: spec-30 baseline protected, config, layers, lifecycle, scheduler+hysteresis; worktree shadowing resolved
+     +
+    -+## 02:52-03:31 | feature/m8-autonomous-alpha-discovery (P0 completion)
+    -+P0 audit+failure attribution complete (DD 80.3%, momentum no directional edge: MAE−69bps vs MFE+58bps); §5–8 research deployed (entry-quality ablation, multi-timeframe, regime decomposition, strategy-family comparison confirm no positive net expectancy <−0.5% exit); began §5 entry-qual ablation; P0 committed (corrected DD artifact 97%→80.3% capital-constrained).
+    -+
+    -+## 10:30 | feature/m8-autonomous-alpha-discovery
+    -+M8 P0–P1 committed: capital-constrained replay (DD→80.3%), failure attribution (MAE>MFE, entry-quality root), entry/multi-timeframe/regime filters (all preserve negative expectancy); 7 modules+10 tests; §10 opportunity filter in-progress.
+    -+
+    -+## 11:48 | feature/m9-runtime-microstructure-execution-learning
+    -+Fixed P0.1 (trade.py persistence backpressure TDD+test); diagnosed P0.2 (.env never loads, SIP 30/IEX), P0.3 (PAPER_RESEARCH auth missing); selective push.
+    ++## 03:31–10:30 | feature/m8-autonomous-alpha-discovery
+    ++03:31 audit committed; entry-quality root cause (46% stop-out, MAE −69bps>MFE); §5 ablation started; M8 tasks 33–37
+    ++10:12 security review: portfolio_replay, entry_quality, family_research, validation, supervised_filter, regime, multi_timeframe, bandit, microstructure — no vulns; SQL/exec/eval/deser protected
+    ++10:30 M8 P0–P1: replay (80.3% DD), failure attr (entry-quality root), entry/multi-timeframe/regime filters; 7 modules + 10 tests
+      \ No newline at end of file
+10:  7f4e9d7 =  2:  c689437 P0.1: decouple HDF5 archival backpressure from the SIP market-data feed
+11:  d19c629 <  -:  ------- dynamic-universe: universe-selection decision persistence (P4, §9)
+13:  96b54d8 <  -:  ------- dynamic-universe: observability — dashboard block + coverage + logging (P5, §10)
+14:  cb67be3 <  -:  ------- dynamic-universe: architecture doc + mermaid (authority separation, data flow)
+15:  e0714ac <  -:  ------- dynamic-universe: shadow-only learned selection policy + pipeline (P6, §9)
+16:  d707366 <  -:  ------- dynamic-universe: autonomous universe-selection learning cycle (P6, §9 part 4)
+17:  7eac1e7 <  -:  ------- dynamic-universe: static-vs-dynamic replay comparison harness (P7, §12)
+18:  721ff6e <  -:  ------- dynamic-universe: engineering report + README section (honest, no perf claims)
+ -:  ------- >  3:  ce94889 auto: .remember 10:46
+ -:  ------- >  4:  7dcb61b auto: .remember 10:57
+19:  1447459 =  5:  6302679 P0.2: feed-aware market-wide SIP subscription coverage (uncap the 30-symbol limit)
+20:  4d662f7 =  6:  517eabf P0.3: add PAPER_RESEARCH authorization tier (restore the paper-order path)
+21:  d7bcfa9 =  7:  bb2ce0d P0.5: seed portfolio return series from already-warmed native bars
+22:  795569b =  8:  75b5ccf P0.3 follow-up: paper mode auto-enables PAPER_RESEARCH out-of-the-box
+23:  407b273 =  9:  6908c54 P0.9: dashboard execution-pipeline panel with the dominant blocker
+24:  0617d91 = 10:  094b42f P0: replace MongoDB journal sink with local Parquet; gate redundant HDF5 archive off
+25:  ddb1ae6 = 11:  58f8078 Fix no_strategy_candidates: complete the confirmation-feature pipeline (0 -> 2252 candidates)
+26:  f4a5c27 = 12:  3a23b13 Enable live order execution: warm pinned universe + stabilize fill/position handling
+27:  eb03b62 <  -:  ------- dynamic-universe: residence-hold is unconditional (commit the working-tree fix)
+ -:  ------- > 13:  9facecc auto: .remember 07:57
+ -:  ------- > 14:  af964eb SAFETY P0: never block a risk-reducing (protective) close on an unrelated missing quote
+28:  59bde08 = 15:  c4c9975 B1 (P0): decouple market-session gating from market-data processing (24/7 survival)
+ -:  ------- > 16:  8f8527b P0: emit per-fill delta + side so gold builds realized outcomes (unblocks ML/RL)
+ -:  ------- > 17:  c6af8eb §7: add first-class EvidenceProvenance taxonomy + GENUINE_LIVE-only profitability gate
+ -:  ------- > 18:  a16f961 test: reconcile target_universe_size fallback test with feed-aware default (P0.2)
+ -:  ------- > 19:  9330a5c docs: M9 execution-restoration reports + README milestone (measured, honest)
+ -:  ------- > 20:  025a27d auto: .remember 11:29
+ -:  ------- > 21:  3dc327d auto: .remember 12:01
+ -:  ------- > 22:  459a960 auto: .remember 12:23
+29:  f85141b = 23:  6151de6 fix(session): gate order routing on the NYSE holiday + early-close calendar
+ -:  ------- > 24:  2323359 M9.0: ATPI baseline & research-integrity audit + package scaffold
+ -:  ------- > 25:  5458e7f M9.1: deterministic OHLCV geometry + candlestick patterns (TDD)
+ -:  ------- > 26:  de00e84 M9.2 core: bars loader, ATPI features, temporal sequences, path/barrier labels
+ -:  ------- > 27:  7d10e05 M9.2 gold: ATPI dataset assembly + gold persistence (frozen splits + roles)
+ -:  ------- > 28:  3f70a13 M9.3/M9.4: statistical baselines + temporal autoencoder + research runner
+ -:  ------- > 29:  bc5cc71 M9.7/M9.9: economic backtest + walk-forward + Gate G + shadow inference
+ -:  ------- > 30:  7c6acea M9.9/M9.10: pre-market readiness + failure isolation + honest economic verdict
+ -:  ------- > 31:  560c44c M9.10: final ATPI report, session docs, README milestone (measured, honest)
+ -:  ------- > 32:  47d4e35 M9.11: integrate ATPI shadow subsystem into trade.py runtime (shadow-only)
+ -:  ------- > 33:  b42062a M9.11: local PR draft (not pushed) + acceptance wrap-up
+ -:  ------- > 34:  6278eff M9.12: exclusive brokerage-account ownership lease (preserved invariant)
