@@ -7,21 +7,32 @@
   "actual_restart": {
     "authorized_by": "operator (explicit: 'Restart now (I drive it)')",
     "old_pid": 72388,
-    "new_pid": 17177,
-    "merged_to_local_main": "0645509 (fast-forward; NOT pushed to origin)",
+    "merged_to_local_main": "0645509 then 031c5a1 (fast-forward; NOT pushed to origin)",
     "graceful_stop": "SIGINT; old engine exited cleanly after ~108s (flushing/subsystem teardown)",
     "pre_restart_baseline": {"equity": 10056.58, "positions": 9, "open_orders": 0,
       "note": "positions grew 6->9 (DIA/IWM/QQQ) between first audit and restart — the pre-correction bypass accumulating pre-market entries, which the restart stops"},
-    "post_restart_observed": {
-      "ownership": "runtime ownership acquired (fresh) account=cddb20db5a0e926e pid=17177; lock state/runtime-ownership-cddb20db5a0e926e.json (0600)",
-      "exclusive_runtime": "verified live — a second trade.py launch was REFUSED with 'DUPLICATE RUNTIME ... refusing' and exited without broker interaction",
-      "market_data_ingestion": "SIP connected/authenticated/subscribed (20 symbols)",
-      "candidate_generation": "regime pipeline active (recs=20/tick); primary candidates vary (no_strategy_candidates at snapshot = normal, not gated)",
-      "execution_eligibility": "gate wired on all elective paths; market open (RTH) so entries are eligible; pre-market blocking proven earlier + by tests",
+    "first_restart_pid_17177": {
+      "ownership": "acquired (fresh); exclusive-runtime refusal verified live (2nd launch refused)",
+      "ingestion": "SIP subscribed",
+      "outcome": "CRASHED ~4 min after start",
+      "crash": "a pre-existing latent bug (NOT introduced by this correction): QQQ breached -0.5% at the RTH open, the mandatory protective exit CORRECTLY closed QQQ (complete_fill @ 663.54), but reconcile_execution then called StrategyName('protective_exit') which raised ValueError -> kill_switch -> engine down. protective_exit is a routing id, not a StrategyName. This tore down the engine and its protection AFTER the protective action completed.",
+      "distinct_order_states_observed": "QQQ protective_exit order: reconciled -> filled (completed fill); not pending/partial/canceled"
+    },
+    "fix_applied": {
+      "commit": "031c5a1",
+      "change": "guard StrategyName(order.intent.strategy_id) in reconcile_execution; skip coordinator notification for non-legacy routing ids (the StrategyCoordinator already no-ops unmanaged strategies).",
+      "tests": "tests/test_reconcile_execution_strategy_id.py (reproduces crash RED; protective_exit no-crash/skip + turtle/regime still notify GREEN); full suite 1254 passed."
+    },
+    "second_restart_pid_97282": {
+      "ownership": "runtime ownership acquired (fresh) account=cddb20db5a0e926e pid=97282 (prior crash had released the lock via the composition-root finally block, so no stale lock remained)",
+      "ingestion": "SIP connected/authenticated/subscribed",
+      "candidate_generation": "regime pipeline active (recs=20/tick)",
+      "execution_eligibility": "canonical gate active on all elective paths (RTH -> entries eligible; pre-market blocking proven by tests + earlier live demo)",
       "native_risk_authorization": "loaded; no error",
-      "broker_reconciliation": "9 positions reconciled and intact; 0 open orders",
-      "position_protection": "protective-exit coordinator active threshold=-0.50% interval=5s (independent)",
-      "unintended_orders": "none — 0 new/erroneous orders from the restart; positions unchanged (9)"
+      "broker_reconciliation": "8 positions reconciled (DIA, IWM, SMH, SOXX, XLE, XLF x2, XLU, XLY), all positive; QQQ already protective-closed; 0 open orders",
+      "position_protection": "protective-exit coordinator active threshold=-0.50% interval=5s (independent); reconcile_execution now survives a protective_exit fill (unit-proven; no position currently breaching to exercise live)",
+      "unintended_orders": "none from the restart",
+      "status": "STABLE (alive, no crash)"
     }
   },
   "superseded_rationale": "Directive §12: 'Do not restart the engine from an unvalidated implementation' and 'Do not interrupt existing operational trading processes during development.' Honored: the restart happened only AFTER validation and only under explicit operator authorization.",
