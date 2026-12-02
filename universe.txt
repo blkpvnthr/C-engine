@@ -1,1 +1,0 @@
-'XLI', 'TQQQ', 'SOXL', 'SOXX', 'TSLL', 'XLU', 'XLY', 'XLV', 'SMH', 'XLE', 'XLF', 'SOXS', 'XLP', 'XLK', 'SQQQ', 'RWM', 'QID'

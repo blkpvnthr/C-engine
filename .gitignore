@@ -60,3 +60,6 @@ data/model_registry/
 
 # Runtime ownership state
 /state/runtime-ownership-*.json
+
+# Generated trading universe
+/universe.txt
