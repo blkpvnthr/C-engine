@@ -4161,6 +4161,16 @@ def main(argv: list[str] | None = None) -> int:
     # Load .env for every mode except where we explicitly want a pristine env.
     load_runtime_env()
 
+    # M10 §2: make read-only admin modes account-aware so `trade2.py --status` /
+    # `--validate` reflect the SECONDARY account (credentials + namespaces) rather
+    # than the primary. Best-effort and non-fatal here: offline --validate must run
+    # credential-free (CI), so a missing/ambiguous account config only warns.
+    if opts.mode in ("status", "validate"):
+        try:
+            apply_instance_selection()
+        except InstanceConfigError as exc:
+            logger.warning("account alignment skipped for %s mode: %s", opts.mode, exc)
+
     if opts.mode == "validate":
         return run_validate()
     if opts.mode == "validate-metal":
