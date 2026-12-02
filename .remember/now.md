@@ -7,3 +7,5 @@ Diagnosed regime_intelligence session-gate bypass (pre-market routing ungatted) 
 Completed M10 session-gate fix: diagnosed MarketSessionGate holiday-blind bug, TDD'd calendar support (safety.py, calendar.py, trade.py + tests), PR #14 merged; cancelled SPY+QQQ orders; C-engine running fix.
 ## 08:23 | main
 Fixed session-gate bypass in regime path: ExecutionEligibility contract (execution_eligibility.py), wired into CandidateRouter (trade.py), removed dupe checks; 17 tests passing; Finding B verified unrelated qq-trader.
+## 11:00 | m10-research
+Security review M10 research modules (crypto_acquire, sessions, snapshot): HTTP entry points safe, atomic file I/O, parameterized SQL queries; no attacker-reachable sinks; approved.
