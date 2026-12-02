@@ -1,13 +1,15 @@
 
-## 10:38 | worktree-account2
-M10.1 baseline audit complete (15-agent workflow, 14/15 dims returned): main already ships ExecutionEligibility + runtime_ownership foundations; BOATS endpoints real (v1beta1 SDK-documented) but need session-switching/heartbeat/aggregation impls; multi-account architecture seam identified as credential selector via CENGINE_ACCOUNT env.
-## 10:45 | worktree-M10
-M10 CASPI + DuckDB-persistence directives rcvd; recon found Mongo decomm'd→Parquet, DuckDB 28-mod backbone live, durability=JSONL+Parquet; identified additive migration (DuckDB sink w/existing), not replacement; reading concurrency seams.
-## 10:48 | worktree-account2
-M10 acct02: 15-auditor baseline audit (BOATS re-run OK), FF to main (execution_eligibility/runtime_ownership present), 1235-pass regression, M10.1/M10.2 arch + credential/ownership/isolation matrices delivered.
-## 10:53 | worktree-M10
-Persistence directive pivot (DuckDB canonical, MongoDB decommissioned, HDF5 optional); recon report + acct-scoped DB identity/manifest/fail-closed rejection (Phase A TDD, 10 tests green, regr pass, checkpoint).
-## 10:55 | worktree-account2
-Completed M10.1 baseline audit (14/15 dims, worktree FF→main @ 7c1f0da), wrote M10.1/M10.2 reports + 11 supporting docs (committed c0f04bd), baseline regression 1235 pass, Stage 1 TDD in progress (instance_config.py + 16 tests green).
-## 13:12 | worktree-M10
-Persistence reconnaissance (DuckDB canonical + MongoDB decommissioned confirmed) written to `reports/m10/persistence/`, Phase A account-scoped DB identity + bind + fail-closed manifest (TDD, 10 green tests, `cengine/persistence/account_db.py`) committed @ e622052/a090c7d, full regression 1281 pass, Phase B DuckDB journal sink tests (RED) written, authorized autonomous Phases A.2–E.
+## 13:14 | worktree-account2
+M10 audit (15 agents) + 11 docs + Stage 1/4/2 impl (InstanceConfig, cred inject, trade2.py, ownership by acct#); 1278 tests (+43); c0f04bd/b5c2dcf/7ee491f/7b94f15.
+## 15:35 | worktree-M10
+Phase A (account-scoped DuckDB identity + manifest, TDD 10 tests) + Phase B (DuckDB WAL journal sink, TDD 11 tests incl. crash recovery) + journal sync/authority spec; commits e622052/a090c7d + Phase B commit; 1292 passed (+11); checkpoint verified; task tracking; prep A.2 composition-root wiring (test-first).
+## 13:19 | worktree-account2
+M10.1 baseline audit (15-agent, BOATS feasibility), Stages 1/2/4 complete (instance_config.py, trade2.py entry-point, runtime_ownership hardening w/ account#-keying + legacy-compat), 11 arch docs, cred-leakage audit, DuckDB foundation cherry-picked; commits c0f04bd/b5c2dcf/7ee491f/7b94f15/dfa3fac/9976caa, 1235→1283 tests, all durable.
+## 13:22 | worktree-M10
+DuckDB persistence recon (Mongo decommissioned, HDF5 optional), Phase A: acct-keyed DB identity (cengine/persistence/account_db.py, 10 tests), Phase B: journal sink w/ WAL crash-recov (duckdb_journal.py, 11 tests), Phase A.2: runtime_identity module + trade.py wiring begun (14 tests); commits e622052/a090c7d, 1281→1292 tests, ruff clean.
+## 13:24 | worktree-account2
+M10 multi-acct audit+design; Stage 1/2/4: acct config (instance_config.py, 21t), ownership/identity (runtime_ownership.py, 30t), trade2.py (4t); DuckDB schema+sink (cherry a090c7d, 8t), .gitignore per-acct; commits c0f04bd/b5c2dcf/7b94f15/7ee491f/dfa3fac/9976caa/b00a112; 1235→1301 tests.
+## 13:26 | worktree-M10
+M10 persistence directive: recon (DuckDB canonical, Mongo decom, HDF5 opt) + Phase A (account_db.py, 10t), B (duckdb_journal.py, 11t), A.2 (runtime_identity.py→trade.py); 1281→1308 tests, 4c.
+## 13:28 | worktree-account2
+M10 acct02: M10.1 baseline audit+M10.1/2 docs (11 rpts), Stages 1/2/4 cred-isolation/ownership-hardening/trade2.py, DuckDB foundation+schema; 1235→1301t, 7c
