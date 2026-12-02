@@ -63,3 +63,10 @@ data/model_registry/
 
 # Generated trading universe
 /universe.txt
+
+# M10 per-account generated runtime state (account02+). Static configuration
+# templates live under config/<account>/ (tracked); ALL generated per-account runtime
+# state — journals, market_data, DuckDB files, runtime-ownership locks, universe.txt,
+# checkpoints — is account-namespaced here and never committed. account01 keeps its
+# existing top-level state/ paths (ignored above) unchanged.
+/state/account*/
