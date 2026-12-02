@@ -78,7 +78,7 @@ import sys
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Protocol
 
@@ -90,6 +90,13 @@ from cengine.execution_eligibility import (
     SessionAwareEligibility,
 )
 from cengine.execution_policy import ConfiguredExecutionPolicy, ExecutionPolicy
+from cengine.instance_config import (
+    ACCOUNT01,
+    InstanceConfig,
+    InstanceConfigError,
+    account_id_from_env,
+    resolve_instance_config,
+)
 from cengine.integrity import verify_source_integrity
 from cengine.journal import AuditJournal
 from cengine.metrics import PortfolioMetrics, PortfolioMetricsCollector
@@ -281,6 +288,11 @@ class EngineConfig:
     # Resolved feed name (e.g. "iex"/"sip") used for startup feed verification
     # and provenance logging. None leaves the stream's derived feed unchecked.
     alpaca_feed: Optional[str] = None
+    # M10: the immutable per-account instance config (credentials + endpoint +
+    # namespaces). None in legacy/test contexts (falls back to env resolution);
+    # populated by the composition root so credentials are injected EXPLICITLY into
+    # the venue, market-data stream, scanner and warm-up (no silent env fallback).
+    instance: Optional[InstanceConfig] = None
 
     def validate(self) -> None:
         if not self.symbols:
@@ -380,11 +392,19 @@ def _dominant_execution_blocker(
 
 def load_native_adapters(
     module_name: str,
+    *,
+    credentials: Optional[tuple[str, str]] = None,
+    base_url: Optional[str] = None,
 ) -> tuple[NativeRiskEngine, ExecutionVenue]:
     """Load explicit pybind11/native adapters.
 
     The module must intentionally expose both factories. There is no Python
     allow-all risk engine and no implicit simulator fallback.
+
+    ``credentials``/``base_url`` (M10 §2) are forwarded to ``build_execution_venue``
+    ONLY if that factory accepts them, so the venue binds the intended account's
+    credentials explicitly instead of resolving the process-global ALPACA_* names.
+    Legacy factories without those parameters are called unchanged.
     """
     try:
         module = importlib.import_module(module_name)
@@ -402,7 +422,13 @@ def load_native_adapters(
         raise EngineConfigurationError(f"{module_name!r} must expose build_execution_venue()")
 
     risk_engine = risk_factory()
-    venue = venue_factory()
+    _venue_params = inspect.signature(venue_factory).parameters
+    _venue_kwargs: dict[str, Any] = {}
+    if credentials is not None and "credentials" in _venue_params:
+        _venue_kwargs["credentials"] = credentials
+    if base_url is not None and "base_url" in _venue_params:
+        _venue_kwargs["base_url"] = base_url
+    venue = venue_factory(**_venue_kwargs)
 
     if risk_engine is None or venue is None:
         raise EngineConfigurationError("native adapter factories must return concrete objects")
@@ -614,6 +640,9 @@ class MarketEngine:
     ) -> None:
         config.validate()
         self.config = config
+        # M10: per-account instance config for EXPLICIT credential injection into
+        # the venue/stream/scanner/warm-up. None -> legacy env resolution (tests).
+        self._instance: Optional[InstanceConfig] = config.instance
         self.health = EngineHealth()
         self._stop = asyncio.Event()
         # Observe-only telemetry hooks. They never influence routing, sizing,
@@ -672,7 +701,19 @@ class MarketEngine:
             )
         self.strategy_state = StrategyStateBook()
 
-        risk_engine, venue = load_native_adapters(config.native_adapter_module)
+        # M10 §2: inject the account's credentials + endpoint EXPLICITLY into the
+        # execution venue (no silent ALPACA_API_KEY env fallback). None -> legacy env.
+        _venue_credentials = (
+            (self._instance.api_key, self._instance.secret_key)
+            if self._instance is not None
+            else None
+        )
+        _venue_base_url = self._instance.trading_base_url if self._instance is not None else None
+        risk_engine, venue = load_native_adapters(
+            config.native_adapter_module,
+            credentials=_venue_credentials,
+            base_url=_venue_base_url,
+        )
         self.venue = venue
         self._adapter_module = importlib.import_module(config.native_adapter_module)
         runtime_state = getattr(self._adapter_module, "STATE", None)
@@ -775,6 +816,11 @@ class MarketEngine:
         # Tracks whether the stream has reached SUBSCRIBED, so a later CONNECTING
         # transition is recognized as a reconnect (drives controller.on_reconnect).
         self._stream_was_live = False
+        # M10 §2: inject the account's market-data credentials EXPLICITLY so the
+        # stream never falls back to the process-global APCA_* names. None -> legacy.
+        if self._instance is not None:
+            stream_kwargs["api_key"] = self._instance.api_key
+            stream_kwargs["api_secret"] = self._instance.secret_key
         # An omitted URL leaves the stream on its IEX default (never SIP).
         if config.alpaca_url is not None:
             stream_kwargs["url"] = config.alpaca_url
@@ -891,10 +937,16 @@ class MarketEngine:
         self._scanner_host: _EngineScannerHost | None = None
         self._scanner_handle: Any = None
         self._scan_enabled = os.environ.get("MARKET_SCAN_ENABLED", "1") != "0"
-        scan_key = os.environ.get("ALPACA_API_KEY") or os.environ.get("APCA_API_KEY_ID", "")
-        scan_secret = (
-            os.environ.get("ALPACA_SECRET_KEY") or os.environ.get("APCA_API_SECRET_KEY", "")
-        )
+        # M10 §2: scanner uses the account's credentials EXPLICITLY when an instance
+        # is configured (no silent primary fallback); None -> legacy env resolution.
+        if self._instance is not None:
+            scan_key = self._instance.api_key
+            scan_secret = self._instance.secret_key
+        else:
+            scan_key = os.environ.get("ALPACA_API_KEY") or os.environ.get("APCA_API_KEY_ID", "")
+            scan_secret = (
+                os.environ.get("ALPACA_SECRET_KEY") or os.environ.get("APCA_API_SECRET_KEY", "")
+            )
         # Phase B.5 — native GPU opportunity discovery feeds the scanner's
         # feature_provider (DI/VWAP/BB/screen computed on Apple Metal, CPU
         # fallback). Default ON; CENGINE_GPU_DISCOVERY=0 disables it; any init
@@ -1039,10 +1091,16 @@ class MarketEngine:
                 from cengine.historical_warmup import HistoricalWarmup, make_sip_fetch_fn
                 from cengine.warmup_scheduler import ContinuousWarmupScheduler
 
-                _k = (os.environ.get("ALPACA_API_KEY")
-                      or os.environ.get("APCA_API_KEY_ID", ""))
-                _s = (os.environ.get("ALPACA_SECRET_KEY")
-                      or os.environ.get("APCA_API_SECRET_KEY", ""))
+                # M10 §2: warm-up fetch uses the account's credentials EXPLICITLY
+                # when an instance is configured (no silent primary fallback).
+                if self._instance is not None:
+                    _k = self._instance.api_key
+                    _s = self._instance.secret_key
+                else:
+                    _k = (os.environ.get("ALPACA_API_KEY")
+                          or os.environ.get("APCA_API_KEY_ID", ""))
+                    _s = (os.environ.get("ALPACA_SECRET_KEY")
+                          or os.environ.get("APCA_API_SECRET_KEY", ""))
                 if _k and _s:
                     self._historical_warmup = HistoricalWarmup(
                         self._gpu_discovery.provider, make_sip_fetch_fn(_k, _s),
@@ -3171,6 +3229,49 @@ def load_runtime_env() -> None:
     _mirror_env("MONGODB_URI", "CENGINE_MONGODB_URI")
 
 
+def apply_instance_selection() -> InstanceConfig:
+    """Resolve the active account (``CENGINE_ACCOUNT``) into an immutable
+    :class:`InstanceConfig` and make the process environment account-correct.
+
+    M10 §2 — the primary isolation mechanism is EXPLICIT credential injection
+    (the returned object is threaded into the venue/stream/scanner/warm-up via
+    ``EngineConfig.instance``). This function additionally force-aligns the
+    canonical env names for the SECONDARY account so any not-yet-threaded legacy
+    consumer is account-correct too — a compatibility bridge, never the sole guard.
+
+    account01 is left byte-for-byte on its legacy env (the bridge is a no-op) so
+    the live primary runtime is unaffected. account02 OVERWRITES the canonical
+    credential/endpoint/namespace env names with its own resolved values so a
+    primary credential loaded from the shared .env can never leak into it. Called
+    only on the paper/live/shadow execution path (where credentials are required
+    and :func:`resolve_instance_config` fails closed), never during offline
+    ``--validate``.
+    """
+    account_id = account_id_from_env()
+    instance = resolve_instance_config(account_id)
+    if account_id != ACCOUNT01:
+        # Secondary account: overwrite the canonical env names so legacy env
+        # readers resolve THIS account (and never the primary pair from the shared
+        # .env). Credentials are set under both the ALPACA_* and APCA_* spellings.
+        os.environ["ALPACA_API_KEY"] = instance.api_key
+        os.environ["ALPACA_SECRET_KEY"] = instance.secret_key
+        os.environ["APCA_API_KEY_ID"] = instance.api_key
+        os.environ["APCA_API_SECRET_KEY"] = instance.secret_key
+        os.environ["ALPACA_TRADING_BASE_URL"] = instance.trading_base_url
+        os.environ["CENGINE_JOURNAL_PATH"] = instance.journal_path
+        os.environ["CENGINE_MARKET_DATA_ROOT"] = instance.market_data_root
+        os.environ["CENGINE_LAKEHOUSE_ROOT"] = instance.lakehouse_root
+        os.environ["CENGINE_MONGODB_DATABASE"] = instance.mongodb_database
+        if instance.data_feed:
+            os.environ["CENGINE_ALPACA_FEED"] = instance.data_feed
+    LOGGER.info(
+        "instance selected account=%s key=%s endpoint=%s journal=%s",
+        instance.account_id, instance.masked_key(), instance.trading_base_url,
+        instance.journal_path,
+    )
+    return instance
+
+
 def _env_str(name: str, default: str) -> str:
     value = os.environ.get(name)
     return value if value is not None and value.strip() else default
@@ -3366,7 +3467,11 @@ def _engine_composition_root() -> None:
     # fails closed otherwise.
     verify_source_integrity(strict=_env_bool("CENGINE_STRICT_SOURCE_INTEGRITY"))
 
-    config = config_from_env()
+    # M10 §2: resolve the account identity + credentials ONCE (fail-closed), align
+    # the env for legacy consumers, and carry the immutable InstanceConfig on the
+    # config for EXPLICIT credential injection into the venue/stream/scanner/warm-up.
+    instance = apply_instance_selection()
+    config = replace(config_from_env(), instance=instance)
     config.validate()
 
     missing = [
@@ -3881,6 +3986,15 @@ def run_autonomous(mode: str) -> int:
     from canonical_universe import CanonicalUniverseManager
 
     paper = mode != "live"
+    # M10 §2: select the account FIRST so every pre-check (credentials, live
+    # endpoint) and the shadow ScannerHost use the correct account. Fail-closed for
+    # the secondary account (missing *2 credentials) with a friendly CLI error, not
+    # a traceback. The composition root re-resolves idempotently for injection.
+    try:
+        apply_instance_selection()
+    except InstanceConfigError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     # P0.3: paper mode is the zero-arg default; authorize PAPER_RESEARCH execution of
     # uncertified strategies so orders flow out-of-the-box. The technical entry
     # contract + native RiskEngine still gate every order and live stays disabled.

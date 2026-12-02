@@ -36,6 +36,12 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 markers = [
     "slow: heavy end-to-end checks (e.g. full lakehouse certification passes)",
+    "multi_account: M10 two-instance account-isolation tests",
+    "concurrency: M10 concurrent multi-instance / resource-contention tests",
+    "feed_transition: M10 SIP/BOATS/IEX session-aware feed-transition tests",
+    "fault_injection: M10 fault-injection / failure-isolation tests",
+    "native: requires the compiled _cengine_native extension",
+    "live: touches a real brokerage/network endpoint (opt-in; default-deselected)",
 ]
 # Keep the repo root on sys.path for tests regardless of invocation (`pytest` vs
 # `python -m pytest`), so top-level modules import live from the repo and never fall
