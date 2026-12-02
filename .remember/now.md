@@ -1,11 +1,9 @@
 
-## 08:02 | worktree-M10
-M10.0–M10.4 on c789c37: multi-asset types, crypto L2 reconstruction+streaming; 1264 tests; commits 06a5bdd/88c2914.
-## 08:08 | main
-Diagnosed regime_intelligence session-gate bypass (pre-market routing ungatted) and dual-runtime conflict (PIDs 48850/72388); received M10 amendments & session-aware execution-correction directives; systematic-debugging next.
-## 08:20 | main
-Completed M10 session-gate fix: diagnosed MarketSessionGate holiday-blind bug, TDD'd calendar support (safety.py, calendar.py, trade.py + tests), PR #14 merged; cancelled SPY+QQQ orders; C-engine running fix.
-## 08:23 | main
-Fixed session-gate bypass in regime path: ExecutionEligibility contract (execution_eligibility.py), wired into CandidateRouter (trade.py), removed dupe checks; 17 tests passing; Finding B verified unrelated qq-trader.
-## 11:00 | m10-research
-Security review M10 research modules (crypto_acquire, sessions, snapshot): HTTP entry points safe, atomic file I/O, parameterized SQL queries; no attacker-reachable sinks; approved.
+## 10:38 | worktree-account2
+M10.1 baseline audit complete (15-agent workflow, 14/15 dims returned): main already ships ExecutionEligibility + runtime_ownership foundations; BOATS endpoints real (v1beta1 SDK-documented) but need session-switching/heartbeat/aggregation impls; multi-account architecture seam identified as credential selector via CENGINE_ACCOUNT env.
+## 10:45 | worktree-M10
+M10 CASPI + DuckDB-persistence directives rcvd; recon found Mongo decomm'd→Parquet, DuckDB 28-mod backbone live, durability=JSONL+Parquet; identified additive migration (DuckDB sink w/existing), not replacement; reading concurrency seams.
+## 10:48 | worktree-account2
+M10 acct02: 15-auditor baseline audit (BOATS re-run OK), FF to main (execution_eligibility/runtime_ownership present), 1235-pass regression, M10.1/M10.2 arch + credential/ownership/isolation matrices delivered.
+## 10:53 | worktree-M10
+Persistence directive pivot (DuckDB canonical, MongoDB decommissioned, HDF5 optional); recon report + acct-scoped DB identity/manifest/fail-closed rejection (Phase A TDD, 10 tests green, regr pass, checkpoint).
