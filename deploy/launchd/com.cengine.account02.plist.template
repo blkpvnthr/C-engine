@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  C-Engine SECONDARY trading instance LaunchAgent (M10 Stage 9, section 12).
+  TEMPLATE: the REPO and PYTHON placeholders are substituted by
+  scripts/account02_service.sh install.
+
+  Runs trade2.py through the ONE shared canonical runtime, bound to account02 via
+  CENGINE_ACCOUNT. This is INERT until an operator explicitly activates it
+  (scripts/account02_service.sh activate, with the confirm flag); installing the plist
+  does NOT load or start it, and account02 never submits orders merely because this file
+  exists.
+
+  Credentials are NEVER stored here: the runtime loads the secondary API key and secret
+  from the protected .env in WorkingDirectory and selects them via CENGINE_ACCOUNT.
+
+  It is independent of com.cengine.runtime and every legacy quantumquant service (the live
+  account01 and legacy qq-trader services): distinct Label, WorkingDirectory-relative
+  per-account logs, and its own process lifecycle. Stopping it never stops those.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.cengine.account02</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>__PYTHON__</string>
+        <string>trade2.py</string>
+        <string>--paper</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__REPO__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONUNBUFFERED</key>
+        <string>1</string>
+        <!-- Immutable secondary-account identity; selects the secondary credentials
+             from the .env in WorkingDirectory. No secret material in this plist. -->
+        <key>CENGINE_ACCOUNT</key>
+        <string>account02</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Restart on crash only (not on clean exit); throttle to prevent crash-storms. -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>Crashed</key>
+        <true/>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>60</integer>
+
+    <!-- Give trade2.py's SIGTERM handler time to flush, reconcile and release the
+         ownership lease before SIGKILL (graceful shutdown). -->
+    <key>ExitTimeOut</key>
+    <integer>30</integer>
+
+    <key>StandardOutPath</key>
+    <string>__REPO__/logs/account02/account02.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>__REPO__/logs/account02/account02.err.log</string>
+
+    <!-- Trader (foreground-class), not a Background research job. -->
+    <key>ProcessType</key>
+    <string>Standard</string>
+</dict>
+</plist>
