@@ -57,3 +57,6 @@ data/lakehouse/
 models/
 data/model_registry/
 .claude/
+
+# Runtime ownership state
+/state/runtime-ownership-*.json
