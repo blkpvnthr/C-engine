@@ -3440,6 +3440,35 @@ def _print_gpu_startup_section() -> None:
     print(f"GPU health                : {'READY' if backend.available else 'CPU-FALLBACK'}")
 
 
+def _resolve_account_number_best_effort(config: EngineConfig) -> Optional[str]:
+    """Verify the brokerage account number via a read-only GET /v2/account (M10 §1).
+
+    This is authorized by the OPERATOR starting the runtime; it submits no order and
+    performs no mutation. Best-effort: any failure (no network, missing entitlement,
+    timeout, live-gate) returns None so runtime ownership falls back to the legacy
+    key-id key and NEVER blocks trading. Requires an explicit per-instance config
+    (credentials injected, not env-resolved).
+    """
+    inst = config.instance
+    if inst is None:
+        return None
+    try:
+        from cengine.execution import AlpacaExecutionVenue
+
+        venue = AlpacaExecutionVenue(
+            api_key=inst.api_key,
+            secret_key=inst.secret_key,
+            base_url=inst.trading_base_url,
+        )
+        identity = asyncio.run(venue.fetch_account_identity())
+        return identity.account_number or None
+    except Exception as exc:  # noqa: BLE001 - identity verification must never block
+        LOGGER.warning(
+            "brokerage account-number verification unavailable (%s); runtime "
+            "ownership will use the legacy key-id key", exc)
+        return None
+
+
 def _engine_composition_root() -> None:
     """Engine composition root: run the paper engine and stream live.
 
@@ -3533,42 +3562,59 @@ def _engine_composition_root() -> None:
             fallback_shares,
         )
 
-    # Account-scoped runtime ownership (§9): detect a competing C-Engine runtime on
-    # the SAME account + journal BEFORE initiating financial operations. The lock is
-    # keyed by (endpoint, key-id), so running a DIFFERENT account concurrently is
-    # fine. Identity is (account, pid, process-start token) — never PID alone — so a
-    # recycled PID or a wedged (stale-heartbeat) owner is correctly reclaimed. A
-    # genuine live conflict refuses to start; any lock-infrastructure error degrades
-    # to a warning and never blocks trading. Opt out with CENGINE_RUNTIME_OWNERSHIP=0.
+    # Account-scoped runtime ownership (M10 §1): detect a competing C-Engine runtime
+    # on the SAME brokerage account BEFORE initiating financial operations. The lock
+    # is keyed on the VERIFIED brokerage account number + canonical environment (not
+    # the API key), so two DIFFERENT keys for the SAME account cannot both run and an
+    # endpoint alias cannot bypass it; a DIFFERENT account runs concurrently. Identity
+    # is (account, pid, process-start token) — never PID alone — so a recycled PID or
+    # a wedged (stale-heartbeat) owner is correctly reclaimed. A legacy (key-id-based)
+    # lock held by an active owner (e.g. the live account01 runtime) is RESPECTED and
+    # never rewritten. If the account number cannot be verified, ownership falls back
+    # to the legacy key-id key (warned). A genuine conflict or an account-identity
+    # mismatch refuses to start; any lock-infrastructure error degrades to a warning
+    # and never blocks trading. Opt out with CENGINE_RUNTIME_OWNERSHIP=0.
     ownership = None
     ownership_stop = None
     if _env_bool("CENGINE_RUNTIME_OWNERSHIP", True):
         try:
-            from cengine.runtime_ownership import RuntimeOwnershipGuard, account_key
+            from cengine.runtime_ownership import RuntimeOwnershipGuard, plan_ownership
 
             _endpoint = os.environ.get("ALPACA_TRADING_BASE_URL", "")
             _key_id = (os.environ.get("ALPACA_API_KEY")
                        or os.environ.get("APCA_API_KEY_ID", ""))
-            _acct = account_key(_endpoint, _key_id)
-            _lock_path = Path(config.journal_path).resolve().parent / (
-                f"runtime-ownership-{_acct}.json")
+            _lock_dir = Path(config.journal_path).resolve().parent
+            _acct_number = _resolve_account_number_best_effort(config)
+            _expected = (config.instance.expected_account_number
+                         if config.instance is not None else None)
+            _plan = plan_ownership(
+                lock_dir=_lock_dir, endpoint=_endpoint, key_id=_key_id,
+                account_number=_acct_number, expected_account_number=_expected)
+            if _plan.mismatch:
+                LOGGER.error(
+                    "ACCOUNT IDENTITY MISMATCH: %s; refusing to start. The configured "
+                    "expected account does not match the account these credentials "
+                    "resolve to. Fix CENGINE_EXPECTED_ACCOUNT_NUMBER[2] or the "
+                    "credentials.", _plan.mismatch)
+                return
             ownership = RuntimeOwnershipGuard(
-                lock_path=_lock_path, account_key=_acct,
+                lock_path=_plan.lock_path, account_key=_plan.account_key,
                 journal_path=config.journal_path,
-                stale_after_ns=_env_int("CENGINE_OWNERSHIP_STALE_NS", 30_000_000_000))
+                stale_after_ns=_env_int("CENGINE_OWNERSHIP_STALE_NS", 30_000_000_000),
+                legacy_lock_paths=_plan.legacy_lock_paths)
             _res = ownership.acquire()
             if not _res.acquired:
                 _ex = _res.existing
                 LOGGER.error(
-                    "DUPLICATE RUNTIME: another C-Engine already owns this account "
+                    "DUPLICATE RUNTIME (%s): another C-Engine already owns this account "
                     "(pid=%s host=%s journal=%s); refusing to start a second financial "
                     "runtime. Stop the other instance, or set CENGINE_RUNTIME_OWNERSHIP=0 "
                     "to override.",
-                    getattr(_ex, "owner_pid", "?"), getattr(_ex, "hostname", "?"),
-                    getattr(_ex, "journal_path", "?"))
+                    _res.reason, getattr(_ex, "owner_pid", "?"),
+                    getattr(_ex, "hostname", "?"), getattr(_ex, "journal_path", "?"))
                 return
-            LOGGER.info("runtime ownership acquired (%s) account=%s pid=%d",
-                        _res.reason, _acct, os.getpid())
+            LOGGER.info("runtime ownership acquired (%s, keyed_by=%s) pid=%d",
+                        _res.reason, _plan.keyed_by, os.getpid())
 
             _hb_stop = threading.Event()
 
