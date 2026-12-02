@@ -2136,11 +2136,26 @@ class MarketEngine:
         if self.portfolio is not None:
             self.portfolio.apply_execution(order, update)
         self.strategy_state.reconcile(order, update)
-        self.strategies.on_position(
-            StrategyName(order.intent.strategy_id),
-            order.intent.symbol,
-            self.strategy_state.quantity(order.intent.strategy_id, order.intent.symbol),
-        )
+        # Notify the owning legacy strategy of its new position. Orders whose
+        # strategy_id is a routing identity rather than a StrategyName — notably the
+        # protective exit ('protective_exit'), whose positions are tracked by the
+        # native state + protective exit, not the coordinator — are intentionally
+        # skipped. The coordinator already no-ops strategies it does not manage; the
+        # id→StrategyName conversion must likewise not raise, or a single
+        # protective-exit (or other non-legacy) fill would crash the reconciliation
+        # loop and tear down the engine and its independent protection.
+        try:
+            strategy_name = StrategyName(order.intent.strategy_id)
+        except ValueError:
+            strategy_name = None
+        if strategy_name is not None:
+            self.strategies.on_position(
+                strategy_name,
+                order.intent.symbol,
+                self.strategy_state.quantity(
+                    order.intent.strategy_id, order.intent.symbol
+                ),
+            )
         self.journal.append("execution_update", update.event_ns, update)
 
     async def _reconciliation_loop(self) -> None:
