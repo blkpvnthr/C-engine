@@ -17,6 +17,7 @@ from typing import Any, Iterable, Sequence
 import duckdb
 
 from cengine.persistence.account_db import AccountDatabase, DatabaseIdentity
+from cengine.persistence.resources import ResourceLimits, apply_resource_limits
 from cengine.persistence.schema import (
     SCHEMA_META_DDL,
     SCHEMA_META_TABLE,
@@ -47,6 +48,9 @@ class TradingDatabase:
         """Bind the account identity (fail-closed) and open the versioned schema."""
         identity = account_db.bind(now_ns=now_ns)  # verifies/creates the identity manifest
         con = duckdb.connect(str(account_db.path))
+        # Resource governance (directive §3): bound memory/threads/temp from env so an
+        # account database cannot starve execution-critical processing. No-op by default.
+        apply_resource_limits(con, ResourceLimits.from_env())
         try:
             cls._ensure_schema(con, identity, now_ns)
         except BaseException:
