@@ -27,7 +27,13 @@
     "no unintended orders submitted at startup"
   ],
   "open_dependencies": [
-    "Permanent duplicate-runtime ownership (§9) should land before the authorized restart so exclusive-ownership verification is meaningful.",
+    "Permanent duplicate-runtime ownership (§9): IMPLEMENTED (cengine/runtime_ownership.py + composition-root wiring + 12 tests). On restart, the corrected engine will acquire account-scoped ownership before financial operations.",
     "Operator authorization required to restart PID 72388 (per §12 controlled activation)."
+  ],
+  "restart_sequence_when_authorized": [
+    "1. Confirm corrected code present: git branch fix/session-aware-execution-eligibility checked out; cengine/execution_eligibility.py + cengine/runtime_ownership.py present.",
+    "2. Gracefully stop PID 72388 (SIGINT) — it holds no ownership lock (pre-correction code), so no stale lock is left; the independent protective exit stops with it.",
+    "3. Relaunch ./.venv/bin/python trade.py — expect 'runtime ownership acquired (fresh)' and the eligibility gate active.",
+    "4. Verify post-restart checks below; confirm no unintended orders at startup (the pre-market IWM NEW order from the old run remains at the broker and will fill at the open independent of the restart)."
   ]
 }

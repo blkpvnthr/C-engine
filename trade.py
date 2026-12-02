@@ -3413,6 +3413,61 @@ def _engine_composition_root() -> None:
             fallback_shares,
         )
 
+    # Account-scoped runtime ownership (§9): detect a competing C-Engine runtime on
+    # the SAME account + journal BEFORE initiating financial operations. The lock is
+    # keyed by (endpoint, key-id), so running a DIFFERENT account concurrently is
+    # fine. Identity is (account, pid, process-start token) — never PID alone — so a
+    # recycled PID or a wedged (stale-heartbeat) owner is correctly reclaimed. A
+    # genuine live conflict refuses to start; any lock-infrastructure error degrades
+    # to a warning and never blocks trading. Opt out with CENGINE_RUNTIME_OWNERSHIP=0.
+    ownership = None
+    ownership_stop = None
+    if _env_bool("CENGINE_RUNTIME_OWNERSHIP", True):
+        try:
+            from cengine.runtime_ownership import RuntimeOwnershipGuard, account_key
+
+            _endpoint = os.environ.get("ALPACA_TRADING_BASE_URL", "")
+            _key_id = (os.environ.get("ALPACA_API_KEY")
+                       or os.environ.get("APCA_API_KEY_ID", ""))
+            _acct = account_key(_endpoint, _key_id)
+            _lock_path = Path(config.journal_path).resolve().parent / (
+                f"runtime-ownership-{_acct}.json")
+            ownership = RuntimeOwnershipGuard(
+                lock_path=_lock_path, account_key=_acct,
+                journal_path=config.journal_path,
+                stale_after_ns=_env_int("CENGINE_OWNERSHIP_STALE_NS", 30_000_000_000))
+            _res = ownership.acquire()
+            if not _res.acquired:
+                _ex = _res.existing
+                LOGGER.error(
+                    "DUPLICATE RUNTIME: another C-Engine already owns this account "
+                    "(pid=%s host=%s journal=%s); refusing to start a second financial "
+                    "runtime. Stop the other instance, or set CENGINE_RUNTIME_OWNERSHIP=0 "
+                    "to override.",
+                    getattr(_ex, "owner_pid", "?"), getattr(_ex, "hostname", "?"),
+                    getattr(_ex, "journal_path", "?"))
+                return
+            LOGGER.info("runtime ownership acquired (%s) account=%s pid=%d",
+                        _res.reason, _acct, os.getpid())
+
+            _hb_stop = threading.Event()
+
+            def _ownership_heartbeat() -> None:
+                interval = float(os.environ.get("CENGINE_OWNERSHIP_HEARTBEAT_S", "10"))
+                while not _hb_stop.wait(interval):
+                    try:
+                        ownership.heartbeat()
+                    except Exception:  # noqa: BLE001 - heartbeat must never crash
+                        pass
+
+            threading.Thread(target=_ownership_heartbeat,
+                             name="runtime-ownership-heartbeat", daemon=True).start()
+            ownership_stop = _hb_stop
+        except Exception as exc:  # noqa: BLE001 - lock infra must never block trading
+            LOGGER.warning("runtime ownership guard unavailable (%s); continuing", exc)
+            ownership = None
+            ownership_stop = None
+
     try:
         asyncio.run(
             run_engine(
@@ -3429,6 +3484,15 @@ def _engine_composition_root() -> None:
         )
     except KeyboardInterrupt:
         LOGGER.info("interrupted; shutting down")
+    finally:
+        if ownership_stop is not None:
+            ownership_stop.set()
+        if ownership is not None:
+            try:
+                released = ownership.release()
+                LOGGER.info("runtime ownership released=%s", released)
+            except Exception:  # noqa: BLE001
+                pass
 
 
 # ============================================================================

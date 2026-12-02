@@ -22,8 +22,19 @@
     "result": "exactly one C-Engine trade.py (pid 72388)"
   },
   "residual_actions": [
-    "Implement permanent account-scoped runtime-ownership prevention (§9) so a genuine future duplicate C-Engine instance is detected before financial operations - tracked separately.",
     "No qq-trader process was touched. No launchd job was modified."
   ],
+  "prevention_implemented_s9": {
+    "module": "cengine/runtime_ownership.py",
+    "mechanism": "account-scoped cooperative ownership lock (one JSON record per account), keyed by sha256(endpoint|key_id) so different accounts never collide and no credential is written.",
+    "identity": "(account, pid, process-start token) - never PID alone; a recycled PID carries a different start token and is treated as not-the-owner.",
+    "stale_recovery": "an owner that stops heartbeating within CENGINE_OWNERSHIP_STALE_NS (default 30s) is reclaimable even if its PID is still alive (wedged-process protection).",
+    "atomic_write": "tmp + fsync + os.replace; torn/corrupt record treated as absent (reclaimable).",
+    "wired_into": "trade.py _engine_composition_root: acquire BEFORE financial operations; a live conflict refuses to start the second runtime; heartbeat thread; graceful release on shutdown. Fail-safe (lock-infra errors degrade to a warning, never block trading). Opt out: CENGINE_RUNTIME_OWNERSHIP=0.",
+    "journal_writer_ownership": "the lock record carries the journal_path; the single owner is the authoritative journal writer for that account.",
+    "not_claimed": "exclusivity against external/uncooperative applications (e.g. qq-trader) is NOT claimed - this is a cooperative local guard for C-Engine instances.",
+    "tests": "tests/test_runtime_ownership.py (12 tests): fresh acquire, live conflict, dead reclaim, PID-reuse reclaim, stale-heartbeat reclaim, owner-only heartbeat/release, account-key scoping, real-process guard + liveness.",
+    "effective_from": "next authorized engine restart onto the corrected code (inert on the running pre-correction PID 72388)."
+  },
   "finding_b_status": "RESOLVED - no duplicate C-Engine runtime; unrelated qq-trader process preserved."
 }
