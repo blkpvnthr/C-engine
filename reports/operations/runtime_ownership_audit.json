@@ -1,0 +1,54 @@
+{
+  "report": "runtime_ownership_audit",
+  "generated_utc": "2026-12-02",
+  "directive": "Session-Aware Execution Correction §7 (independently reverify process identities)",
+  "method": "ps -ww (cmdline/ppid/start), lsof -d cwd (working dir), lsof -d txt (executable), lsof (open files), launchctl list. No credentials read or printed.",
+  "processes": [
+    {
+      "pid": 72388,
+      "role": "C-Engine paper trading engine (current)",
+      "executable": "/Users/blkpvnthr/.pyenv/versions/3.11.8/bin/python3.11",
+      "cmdline": "python trade.py",
+      "cwd": "/Users/blkpvnthr/C-engine",
+      "ppid": 70790,
+      "parent_kind": "interactive shell (not launchd)",
+      "started": "2026-12-02 07:49:16 local",
+      "brokerage_env": "paper (ALPACA_TRADING_BASE_URL=https://paper-api.alpaca.markets)",
+      "journal": "/Users/blkpvnthr/C-engine/state/audit.jsonl (owner)",
+      "protective_processing": "owns the independent ProtectiveExitCoordinator + OrderManager",
+      "is_cengine": true
+    },
+    {
+      "pid": 48850,
+      "role": "qq-trader process (UNRELATED application)",
+      "executable": "/Users/blkpvnthr/.pyenv/versions/3.11.8/bin/python3.11",
+      "cmdline": ".venv/bin/python -u trade.py --enforce-exits",
+      "cwd": "/Users/blkpvnthr/qq-trader/.claude/worktrees/market-scanner",
+      "ppid": 1,
+      "parent_kind": "launchd (daemon)",
+      "launchd_label": "com.quantumquant.trader925",
+      "started": "2026-11-28 02:05:20 local",
+      "cengine_files_open": "NONE (lsof shows zero files under /Users/blkpvnthr/C-engine/)",
+      "shares_cengine_journal": false,
+      "shares_cengine_env": false,
+      "distinguishing_evidence": "cwd in qq-trader repo; launchd-managed; runs qq-trader's own trade.py which accepts a --enforce-exits flag that does NOT exist in C-Engine's argparser (parse_args has no such flag).",
+      "is_cengine": false
+    }
+  ],
+  "related_launchd_jobs": [
+    "com.quantumquant.trader925 (pid 48850, running)",
+    "com.quantumquant.tradebot (not running)",
+    "com.quantumquant.scanner-monitor (pid 1201, running)",
+    "trade.quantumquant.localdash"
+  ],
+  "cengine_runtime_instances_running": 1,
+  "prior_assessment_correction": "An earlier same-session assessment described PID 48850 as a 'stale C-Engine trade.py sharing the account + journal'. That was an unverified inference from the shared 'trade.py' token in the command line. Forensic evidence conclusively identifies 48850 as an unrelated qq-trader (quantumquant) launchd process with a distinct repo, distinct config, and zero shared C-Engine files. The earlier assessment is RETRACTED.",
+  "kill_switch_in_cengine_journal": {
+    "observed": true,
+    "timestamp_ns": 1795904533122353000,
+    "age_at_audit": "~3.6 days before audit",
+    "reason": "runtime reconciliation failed: <urlopen error [Errno 8] nodename nor servname provided, or not known> (DNS failure)",
+    "attribution": "a PRIOR C-Engine run that died ~2026-11-28; NOT PID 48850 (which writes only qq-trader files).",
+    "current_engine_affected": false
+  }
+}

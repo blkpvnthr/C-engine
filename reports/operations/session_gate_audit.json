@@ -1,0 +1,73 @@
+{
+  "report": "session_gate_audit",
+  "generated_utc": "2026-12-02",
+  "directive": "Session-Aware Execution Correction §2 (centralized session-aware execution eligibility)",
+  "scope": "Audit of every order-submission path for session + ordering_enabled eligibility, before correction.",
+  "method": "Static enumeration of all order_manager.submit() / router.route() call sites in the live C-Engine tree (excluding tests and .claude/worktrees), plus live-journal confirmation of an observed bypass.",
+  "order_submission_surfaces": [
+    {
+      "path": "primary_strategy_routing",
+      "call_site": "trade.py: MarketEngine._handle_bar_event -> self.router.route(batch.candidates)",
+      "router": "CandidateRouter (self.router)",
+      "pre_correction_gating": "GATED",
+      "mechanism_pre": "inline bar-handler checks: state.ordering_enabled + session_gate.is_open(event.timestamp_ns)",
+      "notes": "Only this path was gated. The check was inline and duplicable."
+    },
+    {
+      "path": "regime_intelligence_routing",
+      "call_site": "trade.py: _regime_intelligence_tick -> _exec_bridge.route_recommendations -> strategy_execution_bridge.py:192 -> self._router.route((candidate,))",
+      "router": "CandidateRouter (self.router, same instance as primary)",
+      "pre_correction_gating": "BYPASS",
+      "mechanism_pre": "none - routed on a timer task with no session/ordering check",
+      "live_evidence": "state/audit.jsonl: strategy_id=regime_intelligence IWM orders created->risk_pending->risk_rejected at 07:50-07:58 ET (pre-market) on 2026-12-02; one IWM BUY MARKET reached the broker (status NEW, submitted 12:59 UTC / 07:59 ET pre-market). Nov-27 QQQ/SPY BUY MARKET submitted 15:41-15:45 ET AFTER the Thanksgiving half-day 13:00 close -> accepted-but-unfilled -> CANCELED."
+    },
+    {
+      "path": "portfolio_optimizer_replacement_routing",
+      "call_site": "cengine/portfolio_pipeline.py:234 -> self._router.route((candidate,))",
+      "router": "CandidateRouter (pf_router, separate instance)",
+      "pre_correction_gating": "BYPASS",
+      "mechanism_pre": "none - routed on the regime timer tick with no session/ordering check",
+      "notes": "Default authorization NONE (advisory) in normal runs, but the routing path itself was ungated."
+    },
+    {
+      "path": "protective_exit",
+      "call_site": "protective_exit.py:155 -> order_manager.submit(intent) (direct)",
+      "router": "NONE - bypasses CandidateRouter entirely",
+      "pre_correction_gating": "N/A - mandatory risk-reducing path, intentionally independent",
+      "notes": "Must never be gated by elective-entry eligibility (directive §6). Independent of the router correction by construction."
+    },
+    {
+      "path": "atpi_recommendations",
+      "call_site": "none",
+      "pre_correction_gating": "N/A",
+      "notes": "Shadow-only; no order/broker surface."
+    },
+    {
+      "path": "adaptive_learning_recommendations",
+      "call_site": "none",
+      "pre_correction_gating": "N/A",
+      "notes": "Recommendation-only; no order/broker surface."
+    },
+    {
+      "path": "rebalancing",
+      "call_site": "subsumed by portfolio_optimizer_replacement_routing (pf_router)",
+      "pre_correction_gating": "BYPASS (via pf_router)",
+      "notes": "No separate submit surface."
+    },
+    {
+      "path": "cryptocurrency_routing",
+      "call_site": "not yet implemented (M10 future)",
+      "pre_correction_gating": "N/A",
+      "notes": "Will route through the same CandidateRouter and therefore inherit the canonical gate."
+    },
+    {
+      "path": "recovery_retry_processing",
+      "call_site": "order_manager internal (retry of already-submitted orders)",
+      "pre_correction_gating": "N/A",
+      "notes": "Not a new elective entry surface."
+    }
+  ],
+  "root_cause": "Only two code locations call order_manager.submit(): CandidateRouter.route() (all elective entries + strategy exits) and ProtectiveExitCoordinator (direct, independent). The session/ordering check lived OUTSIDE the router (in the bar handler), so the two other elective paths that call route() directly (regime, portfolio) bypassed it.",
+  "correction": "Enforce one canonical ExecutionEligibility contract INSIDE CandidateRouter.route() (the single elective convergence point), consulted by every CandidateRouter instance (self.router + pf_router). Removed the duplicated inline bar-handler check. Protective exits remain independent.",
+  "finding_a_status": "CORRECTED"
+}

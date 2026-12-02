@@ -1,0 +1,40 @@
+{
+  "report": "execution_eligibility_validation",
+  "generated_utc": "2026-12-02",
+  "directive": "Session-Aware Execution Correction §2, §3, §5, §11",
+  "contract": {
+    "module": "cengine/execution_eligibility.py",
+    "interface": "ExecutionEligibility.evaluate(symbol, side, now_ns) -> EligibilityDecision(allowed, reason)",
+    "interim_impl": "SessionAwareEligibility",
+    "enforcement_point": "trade.py CandidateRouter.route() — the single elective-order convergence point",
+    "wired_into": [
+      "self.router (primary strategy routing + regime-intelligence routing)",
+      "pf_router (portfolio optimizer / replacement routing)"
+    ],
+    "rules": {
+      "exit_or_risk_reducing_close": "ALWAYS eligible (never gated) — directive §6",
+      "elective_entry_ordering_disabled": "blocked, reason=ordering_disabled",
+      "elective_entry_equity_session_closed": "blocked, reason=equity_session_closed (holiday/early-close aware via injected session gate)",
+      "elective_entry_crypto": "eligible 24/7 unless crypto_available_fn reports a venue/asset restriction (reason=crypto_unavailable) — equity closure never blocks crypto (§3)",
+      "extended_hours_contracts": "NOT enabled in the interim (directive §5) — equity outside RTH is blocked, not staged as an unsupported market order"
+    },
+    "m10_extension_seam": "asset_classifier + crypto_available_fn are injectable; order-type/TIF/extended-hours/halt/account-permission/data-freshness inputs plug into evaluate() without new call sites or duplicated gating."
+  },
+  "validation": {
+    "method": "pytest (unit + integration), mock broker only — no real-capital orders (directive §11, §17)",
+    "suites": [
+      {"file": "tests/test_execution_eligibility.py", "tests": 14, "passed": 14, "covers": "contract rules + router enforcement + backward compatibility"},
+      {"file": "tests/test_session_aware_execution_regression.py", "tests": 3, "passed": 3, "covers": "regime/exec-bridge path gated end-to-end: routes during RTH, blocked when session closed, blocked when ordering disabled"},
+      {"file": "tests/test_session_decoupling.py", "tests": 4, "passed": 4, "covers": "B1: closed session processes bar + flows data but submits no elective order and does not crash; open session submits"}
+    ],
+    "key_results": {
+      "regime_entry_routes_during_regular_session": "PASS (mock broker submitted=1)",
+      "regime_entry_blocked_when_session_closed": "PASS (submitted=0, reason=equity_session_closed) — the Finding A bypass is corrected",
+      "regime_entry_blocked_when_ordering_disabled": "PASS (submitted=0, reason=ordering_disabled)",
+      "crypto_entry_allowed_when_equity_session_closed": "PASS (equity closure does not block crypto)",
+      "exit_never_gated": "PASS (risk-reducing close routes even when closed + ordering disabled)"
+    }
+  },
+  "behavior_change_note": "The duplicated inline session/ordering check was removed from the primary bar path; all elective paths now share the one canonical gate. Strategy exits via the router are no longer blocked by session closure (consistent with §6 'do not disable risk-reducing closes'); in practice equity exit signals only arise from bars, which do not occur during a fully closed equity session. M10 will add session-compatible exit order construction (§4).",
+  "finding_a_status": "CORRECTED + VALIDATED"
+}

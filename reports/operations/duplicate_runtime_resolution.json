@@ -1,0 +1,29 @@
+{
+  "report": "duplicate_runtime_resolution",
+  "generated_utc": "2026-12-02",
+  "directive": "Session-Aware Execution Correction §7, §8 (controlled stale-process retirement)",
+  "premise_tested": "Is there a redundant, halted C-Engine process sharing the current engine's brokerage account and journal that should be retired?",
+  "conclusion": "NO DUPLICATE C-ENGINE RUNTIME EXISTS. No termination performed.",
+  "evidence_summary": {
+    "cengine_instances_running": 1,
+    "cengine_pid": 72388,
+    "candidate_for_retirement_pid": 48850,
+    "candidate_identity": "qq-trader (launchd com.quantumquant.trader925), unrelated application",
+    "shares_account_or_journal_with_cengine": false,
+    "cengine_files_open_by_candidate": 0
+  },
+  "decision_gate_8": {
+    "conclusively_redundant_halted_cengine_process_sharing_account_and_journal": false,
+    "action": "DO NOT TERMINATE",
+    "directive_basis": "§8: 'Do not terminate an unrelated qq-trader process.' and 'If process ownership or protection responsibility remains ambiguous, document the blocker rather than terminating an unidentified process.' Here ownership is NOT ambiguous - it is conclusively qq-trader - so termination is affirmatively prohibited."
+  },
+  "cengine_single_runtime_verification": {
+    "ps_filter": "ps -ax | grep trade.py (excluding qq-trader)",
+    "result": "exactly one C-Engine trade.py (pid 72388)"
+  },
+  "residual_actions": [
+    "Implement permanent account-scoped runtime-ownership prevention (§9) so a genuine future duplicate C-Engine instance is detected before financial operations - tracked separately.",
+    "No qq-trader process was touched. No launchd job was modified."
+  ],
+  "finding_b_status": "RESOLVED - no duplicate C-Engine runtime; unrelated qq-trader process preserved."
+}

@@ -1,0 +1,33 @@
+{
+  "report": "runtime_restart_validation",
+  "generated_utc": "2026-12-02",
+  "directive": "Session-Aware Execution Correction §12 (controlled operational activation)",
+  "status": "PREPARED — RESTART NOT YET PERFORMED",
+  "rationale": "Directive §12: 'Do not restart the engine from an unvalidated implementation' and global constraint 'Do not interrupt existing operational trading processes during development.' The running engine (PID 72388) still carries the pre-correction code; a restart onto the corrected code is a deliberate, authorized step to be taken after validation sign-off, not during development.",
+  "code_validation_before_restart": {
+    "unit_integration_tests": "see execution_eligibility_validation.json + protective_path_validation.json",
+    "full_suite": "pending final green re-run after test updates (session-decoupling B1 tests updated to the canonical architecture)"
+  },
+  "pre_restart_checklist": {
+    "reconcile_positions": "observed 6 paper positions (SMH, SOXX, XLE, XLF, XLU, XLY), all reconciled with broker at audit time",
+    "reconcile_pending_orders": "observed open_order_count=0 in engine metrics; 1 broker order IWM BUY MARKET in NEW (pre-market, pending open) submitted by the RUNNING (pre-correction) engine",
+    "verify_protection_responsibilities": "PID 72388 owns the independent ProtectiveExitCoordinator",
+    "preserve_runtime_state": "state/audit.jsonl is append-only + checksummed; Parquet replica intact",
+    "rollback_procedure": "git checkpoint commit created on a dedicated branch; revert = checkout prior commit + relaunch; the correction is inert until a restart, so rollback is a no-op on the running process",
+    "confirm_corrected_implementation_launched": "to be verified at restart via ENGINE git SHA + presence of cengine/execution_eligibility.py"
+  },
+  "post_restart_checks_to_execute": [
+    "exclusive runtime ownership (after §9 ownership mechanism lands)",
+    "market-data ingestion resumes",
+    "strategy candidate generation resumes",
+    "centralized execution eligibility enforced (regime entries gated when closed)",
+    "native RiskEngine authorization intact",
+    "broker reconciliation intact",
+    "continued position protection",
+    "no unintended orders submitted at startup"
+  ],
+  "open_dependencies": [
+    "Permanent duplicate-runtime ownership (§9) should land before the authorized restart so exclusive-ownership verification is meaningful.",
+    "Operator authorization required to restart PID 72388 (per §12 controlled activation)."
+  ]
+}

@@ -85,6 +85,10 @@ from typing import Any, Awaitable, Callable, Optional, Protocol
 from canonical_universe import CanonicalUniverseManager
 from cengine.engine_state import EngineState, EngineStateMachine
 from cengine.event_bus import MarketEventBus
+from cengine.execution_eligibility import (
+    ExecutionEligibility,
+    SessionAwareEligibility,
+)
 from cengine.execution_policy import ConfiguredExecutionPolicy, ExecutionPolicy
 from cengine.integrity import verify_source_integrity
 from cengine.journal import AuditJournal
@@ -431,6 +435,8 @@ class CandidateRouter:
         execution_policy: ExecutionPolicy,
         strategy_state: StrategyStateBook,
         exposure_authorizer: Optional[Callable[[str], tuple[bool, str]]] = None,
+        eligibility: Optional[ExecutionEligibility] = None,
+        on_ineligible: Optional[Callable[[str], None]] = None,
     ) -> None:
         self._orders = order_manager
         self._entry_quantity = entry_quantity_policy
@@ -441,13 +447,23 @@ class CandidateRouter:
         # unclassified products that are not execution-authorized. Exits are never
         # gated. None -> no gating (conventional-equity-only deployments).
         self._exposure_authorizer = exposure_authorizer
+        # Canonical execution-eligibility contract (session-aware correction §2/§5):
+        # the single gate every elective ENTRY path is held to. None -> no gating
+        # (backward compatible). ``on_ineligible`` receives the stable reason code
+        # for each blocked elective entry so the engine can update health counters.
+        self._eligibility = eligibility
+        self._on_ineligible = on_ineligible
 
     async def route(
         self,
         candidates: tuple[TradeCandidate, ...],
+        *,
+        now_ns: Optional[int] = None,
     ) -> tuple[int, bool]:
         if not candidates:
             return 0, False
+        if now_ns is None:
+            now_ns = time.time_ns()
 
         candidates = tuple(
             candidate
@@ -484,6 +500,31 @@ class CandidateRouter:
                         continue
                 allowed.append(candidate)
             candidates = tuple(allowed)
+            if not candidates:
+                return 0, False
+
+        # Canonical execution-eligibility gate (§2/§5): every elective ENTRY must
+        # satisfy the one eligibility contract (ordering_enabled + asset-aware
+        # session). Exits (isolated above) are NEVER gated — risk reduction always
+        # proceeds (§6). Enforced here, at the single routing convergence point, so
+        # no elective path (primary / regime-intelligence / portfolio) can bypass it.
+        if self._eligibility is not None and not exits:
+            eligible = []
+            for candidate in candidates:
+                decision = self._eligibility.evaluate(
+                    symbol=candidate.symbol, side=candidate.side, now_ns=now_ns
+                )
+                if not decision.allowed:
+                    LOGGER.info(
+                        "execution eligibility blocked entry symbol=%s strategy=%s "
+                        "reason=%s",
+                        candidate.symbol, candidate.strategy.value, decision.reason,
+                    )
+                    if self._on_ineligible is not None:
+                        self._on_ineligible(decision.reason)
+                    continue
+                eligible.append(candidate)
+            candidates = tuple(eligible)
             if not candidates:
                 return 0, False
 
@@ -797,6 +838,19 @@ class MarketEngine:
         elif _pinned:
             LOGGER.info("CENGINE_SYMBOLS pinned; membership discovery disabled (diagnostic)")
 
+        # Canonical execution-eligibility contract (session-aware correction §2/§5):
+        # ONE gate, consulted at the single routing convergence point
+        # (CandidateRouter.route), held across every elective entry path — primary,
+        # regime-intelligence and portfolio. Equity is gated by the holiday/early-
+        # close-aware session gate; cryptocurrency is continuously eligible (24/7
+        # seam for M10 so equity closure never blocks crypto); exits/risk-reducing
+        # closes are NEVER gated. ordering_enabled ties it to the engine state
+        # machine (RUNNING). Both CandidateRouter instances (self.router and the
+        # portfolio pf_router) share this one contract — no per-path duplication.
+        self.execution_eligibility = SessionAwareEligibility(
+            ordering_enabled_fn=lambda: self.state.ordering_enabled,
+            equity_session_open_fn=self.session_gate.is_open,
+        )
         self.router = CandidateRouter(
             order_manager=self.order_manager,
             entry_quantity_policy=quantity_policy,
@@ -804,6 +858,8 @@ class MarketEngine:
             execution_policy=execution_policy,
             strategy_state=self.strategy_state,
             exposure_authorizer=exposure_authorizer,
+            eligibility=self.execution_eligibility,
+            on_ineligible=self._note_ineligible_entry,
         )
 
         # Independent, authoritative protective-exit coordinator (mandatory
@@ -1255,7 +1311,11 @@ class MarketEngine:
                         strategy_state=self.strategy_state,
                         exposure_authorizer=(
                             self._exposure_registry.authorize_entry
-                            if self._exposure_registry is not None else None))
+                            if self._exposure_registry is not None else None),
+                        # Same canonical eligibility contract as the primary/regime
+                        # router — portfolio routing is gated identically (§2).
+                        eligibility=self.execution_eligibility,
+                        on_ineligible=self._note_ineligible_entry)
                     ledger = CapitalReservationLedger(risk_reservations=rstate.reservations)
                     self._portfolio_pipeline = PortfolioPipeline(
                         router=pf_router, quantity_policy=pf_qpol,
@@ -2487,19 +2547,19 @@ class MarketEngine:
         if not batch.candidates:
             return
 
-        # Elective order-authorization boundary (nonfatal). An ordinary closed session
-        # or a non-RUNNING engine is a research-only condition, NOT an error: record the
-        # reason and skip routing instead of raising (which previously escaped the
-        # consumer and tore down the whole engine, including protection, outside RTH).
-        if not self.state.ordering_enabled:
-            self.health.routing_blocked += 1
-            return
-        if not self.session_gate.is_open(event.timestamp_ns):
-            self.health.session_blocked += 1
-            return
-
+        # Elective order-authorization boundary (nonfatal). ordering_enabled + asset-
+        # aware session eligibility are enforced canonically inside router.route() via
+        # the shared execution-eligibility contract — ONE gate for every path (§2),
+        # not duplicated here. Blocked elective entries bump routing_blocked/
+        # session_blocked through the on_ineligible callback; risk-reducing closes are
+        # never gated (§6). A closed session / non-RUNNING engine is a research-only
+        # condition, never an error — nothing elective routes and the engine (incl. the
+        # independent protective exit) stays alive. The bar's market-event time is the
+        # session reference, preserving the primary path's prior session semantics.
         try:
-            submitted, conflicted = await self.router.route(batch.candidates)
+            submitted, conflicted = await self.router.route(
+                batch.candidates, now_ns=event.timestamp_ns
+            )
         except Exception:
             # A per-bar routing failure (a risk rejection or transient broker error) is
             # recoverable — the next bar retries and the independent protective exit is
@@ -2527,6 +2587,16 @@ class MarketEngine:
                     conflicted=conflicted,
                 )
             )
+
+    def _note_ineligible_entry(self, reason: str) -> None:
+        """Update health counters when the canonical eligibility gate blocks an
+        elective entry. Called from CandidateRouter for every ordering path, so the
+        dashboard's blocked-routing gauges reflect regime/portfolio routing too, not
+        just the primary bar path. Ordinary (nonfatal) research-only conditions."""
+        if reason == "ordering_disabled":
+            self.health.routing_blocked += 1
+        else:  # equity_session_closed / crypto_unavailable / future reasons
+            self.health.session_blocked += 1
 
     async def _audit_order(
         self,
