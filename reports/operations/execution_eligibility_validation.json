@@ -35,6 +35,17 @@
       "exit_never_gated": "PASS (risk-reducing close routes even when closed + ordering disabled)"
     }
   },
+  "live_gate_demonstration": {
+    "observed_utc": "2026-12-02",
+    "observed_et": "2026-12-02 08:38 Wed (pre-market)",
+    "session_gate": "holiday/early-close aware overlay active; equity_session_open=false",
+    "results": {
+      "IWM/long (the entry that bypassed the gate this morning)": "allowed=false reason=equity_session_closed",
+      "IWM/exit_long (risk-reducing close)": "allowed=true (never gated)",
+      "BTC/USD/long (crypto)": "allowed=true (equity closure does not block crypto)"
+    },
+    "interpretation": "The corrected contract, evaluated against the real session gate at the real current time, now blocks exactly the pre-market regime entry that reached the broker this morning, while preserving risk-reducing closes and crypto eligibility."
+  },
   "behavior_change_note": "The duplicated inline session/ordering check was removed from the primary bar path; all elective paths now share the one canonical gate. Strategy exits via the router are no longer blocked by session closure (consistent with §6 'do not disable risk-reducing closes'); in practice equity exit signals only arise from bars, which do not occur during a fully closed equity session. M10 will add session-compatible exit order construction (§4).",
   "finding_a_status": "CORRECTED + VALIDATED"
 }
