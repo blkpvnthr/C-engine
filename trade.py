@@ -80,7 +80,10 @@ import time
 from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Optional, Protocol
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Protocol
+
+if TYPE_CHECKING:  # annotations only; avoids importing the DuckDB layer at runtime
+    from cengine.persistence.account_db import DatabaseIdentity
 
 from canonical_universe import CanonicalUniverseManager
 from cengine.engine_state import EngineState, EngineStateMachine
@@ -637,9 +640,18 @@ class MarketEngine:
         on_metrics: Optional[Callable[[PortfolioMetrics], None]] = None,
         on_order_event: Optional[Callable[[str, ManagedOrder], None]] = None,
         on_portfolio: Optional[Callable[[object, dict], None]] = None,
+        persistence_identity: "Optional[DatabaseIdentity]" = None,
+        persistence_root: Optional[str] = None,
+        duckdb_persistence: bool = False,
     ) -> None:
         config.validate()
         self.config = config
+        # M10 DuckDB (§3): account-scoped canonical persistence. None/False -> legacy
+        # (JSONL journal + Parquet replica only), so account01 is byte-for-byte
+        # unaffected until an authorized migration.
+        self._persistence_identity = persistence_identity
+        self._persistence_root = persistence_root
+        self._duckdb_persistence = duckdb_persistence
         # M10: per-account instance config for EXPLICIT credential injection into
         # the venue/stream/scanner/warm-up. None -> legacy env resolution (tests).
         self._instance: Optional[InstanceConfig] = config.instance
@@ -661,7 +673,29 @@ class MarketEngine:
         # engine (reuses the lakehouse ParquetWriter: atomic, idempotent, non-fatal).
         from cengine.lakehouse.config import LakehouseConfig
         self.journal_replica = ParquetJournalStore(LakehouseConfig.from_env())
-        self.journal = AuditJournal(config.journal_path, sinks=(self.journal_replica,))
+        # M10 DuckDB (§3): additively mirror the authoritative audit journal into the
+        # account's canonical DuckDB (JSONL stays authoritative, §5). Default OFF ->
+        # the sinks tuple is exactly (journal_replica,), identical to the legacy path.
+        _journal_sinks: list[Any] = [self.journal_replica]
+        self._trading_db = None
+        if (self._duckdb_persistence and self._persistence_identity is not None
+                and self._persistence_root):
+            try:
+                from cengine.persistence.account_db import AccountDatabase
+                from cengine.persistence.duckdb_journal import DuckDBJournalSink
+                from cengine.persistence.trading_db import TradingDatabase
+
+                _adb = AccountDatabase(
+                    root=Path(self._persistence_root), expected=self._persistence_identity)
+                self._trading_db = TradingDatabase.open(_adb, now_ns=time.time_ns())
+                _journal_sinks.append(DuckDBJournalSink(self._trading_db))
+                LOGGER.info("DuckDB persistence enabled (canonical) at %s",
+                            self._trading_db.path)
+            except Exception as exc:  # noqa: BLE001 - additive sink must never block startup
+                LOGGER.warning(
+                    "DuckDB persistence unavailable (%s); JSONL+Parquet journal only", exc)
+                self._trading_db = None
+        self.journal = AuditJournal(config.journal_path, sinks=tuple(_journal_sinks))
         self.market_gate = MarketSafetyGate(
             MarketGateConfig(config.max_feed_age_ns, config.max_bar_gap_ns)
         )
@@ -2149,6 +2183,10 @@ class MarketEngine:
             if self.archive is not None:
                 self.archive.close(drain=True)
             self.journal.close()
+            # M10 DuckDB (§3): close the account's canonical DB after the authoritative
+            # journal is durably closed above (the engine owns its lifecycle).
+            if getattr(self, "_trading_db", None) is not None:
+                self._trading_db.close()
 
             # Final out-of-band lakehouse flush so the session's last buffered
             # observations + decision events are captured. Analytical only — after the
@@ -3359,6 +3397,9 @@ async def run_engine(
     on_metrics: Optional[Callable[[PortfolioMetrics], None]] = None,
     on_order_event: Optional[Callable[[str, ManagedOrder], None]] = None,
     on_portfolio: Optional[Callable[[object, dict], None]] = None,
+    persistence_identity: "Optional[DatabaseIdentity]" = None,
+    persistence_root: Optional[str] = None,
+    duckdb_persistence: bool = False,
 ) -> None:
     """Programmatic activation entry point.
 
@@ -3377,6 +3418,9 @@ async def run_engine(
         on_metrics=on_metrics,
         on_order_event=on_order_event,
         on_portfolio=on_portfolio,
+        persistence_identity=persistence_identity,
+        persistence_root=persistence_root,
+        duckdb_persistence=duckdb_persistence,
     )
 
     loop = asyncio.get_running_loop()
@@ -3467,6 +3511,27 @@ def _resolve_account_number_best_effort(config: EngineConfig) -> Optional[str]:
             "brokerage account-number verification unavailable (%s); runtime "
             "ownership will use the legacy key-id key", exc)
         return None
+
+
+def _build_database_identity(
+    instance: InstanceConfig, account_number: str, endpoint: str
+) -> "DatabaseIdentity":
+    """Build the account's DuckDB identity from the verified account number (M10 §3).
+
+    Keyed on the same non-secret account_ownership_key as the runtime-ownership lease
+    so database identity and exclusive ownership agree on who owns the account. Holds
+    no credentials.
+    """
+    from cengine.persistence.account_db import DatabaseIdentity
+    from cengine.runtime_ownership import account_ownership_key, canonical_environment
+
+    env = canonical_environment(endpoint)
+    return DatabaseIdentity(
+        account_key=account_ownership_key(account_number, env),
+        brokerage_account_id=account_number,
+        environment=env,
+        owner=f"{instance.account_id}:{os.getpid()}",
+    )
 
 
 def _engine_composition_root() -> None:
@@ -3574,17 +3639,20 @@ def _engine_composition_root() -> None:
     # to the legacy key-id key (warned). A genuine conflict or an account-identity
     # mismatch refuses to start; any lock-infrastructure error degrades to a warning
     # and never blocks trading. Opt out with CENGINE_RUNTIME_OWNERSHIP=0.
+    # Verify the brokerage account number ONCE (read-only, operator-authorized,
+    # best-effort). Reused for runtime-ownership keying AND DuckDB persistence
+    # identity. None -> ownership falls back to the legacy key; DuckDB stays off.
+    _endpoint = os.environ.get("ALPACA_TRADING_BASE_URL", "")
+    _acct_number = _resolve_account_number_best_effort(config)
     ownership = None
     ownership_stop = None
     if _env_bool("CENGINE_RUNTIME_OWNERSHIP", True):
         try:
             from cengine.runtime_ownership import RuntimeOwnershipGuard, plan_ownership
 
-            _endpoint = os.environ.get("ALPACA_TRADING_BASE_URL", "")
             _key_id = (os.environ.get("ALPACA_API_KEY")
                        or os.environ.get("APCA_API_KEY_ID", ""))
             _lock_dir = Path(config.journal_path).resolve().parent
-            _acct_number = _resolve_account_number_best_effort(config)
             _expected = (config.instance.expected_account_number
                          if config.instance is not None else None)
             _plan = plan_ownership(
@@ -3634,6 +3702,25 @@ def _engine_composition_root() -> None:
             ownership = None
             ownership_stop = None
 
+    # M10 DuckDB (§3): canonical per-account persistence. Default ON for account02+,
+    # OFF for account01 (preserve the live primary persistence until an authorized
+    # migration); overridable with CENGINE_DUCKDB_PERSISTENCE. Requires a verified
+    # brokerage account number for the DB identity — if unverified, defer (JSONL +
+    # Parquet remain authoritative) rather than bind an unidentified database.
+    _persistence_identity = None
+    _duckdb_persistence = _env_bool(
+        "CENGINE_DUCKDB_PERSISTENCE",
+        config.instance is not None and config.instance.account_id != ACCOUNT01,
+    )
+    if _duckdb_persistence and config.instance is not None and _acct_number:
+        _persistence_identity = _build_database_identity(
+            config.instance, _acct_number, _endpoint)
+    elif _duckdb_persistence and not _acct_number:
+        LOGGER.warning(
+            "DuckDB persistence requested but the brokerage account number is "
+            "unverified; deferring (JSONL + Parquet journal remain authoritative)")
+        _duckdb_persistence = False
+
     try:
         asyncio.run(
             run_engine(
@@ -3646,6 +3733,10 @@ def _engine_composition_root() -> None:
                 on_metrics=stream.on_metrics,
                 on_order_event=stream.on_order_event,
                 on_portfolio=stream.on_portfolio,
+                persistence_identity=_persistence_identity,
+                persistence_root=(
+                    config.instance.state_dir if config.instance is not None else None),
+                duckdb_persistence=_duckdb_persistence and _persistence_identity is not None,
             )
         )
     except KeyboardInterrupt:
