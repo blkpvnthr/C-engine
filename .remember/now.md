@@ -13,3 +13,9 @@ M10 multi-acct audit+design; Stage 1/2/4: acct config (instance_config.py, 21t),
 M10 persistence directive: recon (DuckDB canonical, Mongo decom, HDF5 opt) + Phase A (account_db.py, 10t), B (duckdb_journal.py, 11t), A.2 (runtime_identity.py→trade.py); 1281→1308 tests, 4c.
 ## 13:28 | worktree-account2
 M10 acct02: M10.1 baseline audit+M10.1/2 docs (11 rpts), Stages 1/2/4 cred-isolation/ownership-hardening/trade2.py, DuckDB foundation+schema; 1235→1301t, 7c
+## 14:15 | worktree-M10
+M10 DuckDB persistence: recon complete (MongoDB decomm'd, HDF5 optional) + Phases A–B.2 (account-scoped DB identity, journal sink+WAL recovery, comp-root integration, order-lifecycle store); 1308 tests pass, 4 recovery checkpoints, authorized for C–E.
+## 13:33 | worktree-account2
+M10.1 audit complete (15-agent recon, BOATS re-audit) + arch docs + Stages 1–2, 4 (cred isol, ownership, trade2.py) + DuckDB A–C (acct_db reuse, schema, engine wire); 1304 tests pass; c0f04bd–8d6a583.
+## 18:00 | worktree-M10
+Persistence recon complete (Mongo decommissioned, HDF5 optional), Phases A–B.2 TDD'd (acct DB identity, xactional journal, comp-root wiring, order recovery), 1315 pass (+44 tests), cross-branch audit dispatched, C–E pending; pre-duckdb-canonicalization checkpoint.
