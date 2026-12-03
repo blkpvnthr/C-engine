@@ -91,7 +91,12 @@ def test_flag_on_builds_orchestrator_and_transition_gate(tmp_path, monkeypatch):
 def test_engine_exposes_g11_g14_hooks(tmp_path, monkeypatch):
     engine = _engine(tmp_path, monkeypatch, session_aware=True)
     assert callable(engine._await_feed_fresh)
+    # _feed_indicators_ready is evidence-backed (M10-F §7): fail-closed until a reseed has
+    # reconstructed indicator state for the transition, then ready once (consumed).
+    assert engine._feed_indicators_ready("boats") is False
+    engine._on_feed_suspended("transition_to:boats")   # drops prior-feed indicator state
     assert engine._feed_indicators_ready("boats") is True
+    assert engine._feed_indicators_ready("boats") is False  # consumed; next transition reseeds
     # _on_feed_resumed populates session_id (previously always None)
     engine._on_feed_resumed("boats")
     assert engine.session_id and "boats" in engine.session_id

@@ -5,24 +5,28 @@ canonical codebase, session-aware SIP/BOATS/IEX market data, DuckDB-canonical pe
 Alpaca 24/5 protocol conformance.
 
 **Honest status:** the independently-executable engineering is **complete**, tested and green —
-including the previously-deferred G11/G14 live-loop wiring (now auto-invoked in the real
-`MarketEngine` run loop + real-engine tested). The only remaining ENGINEERING item is one
-documented, safe continuity OPTIMIZATION (VWAP/DMI (feed,session)-keying). All operational
-items (live SIP/BOATS connectivity, account distinctness, service activation, overnight
-execution) remain **operator-gated**. This is **engineering** acceptance, NOT operational
-acceptance.
+including the previously-deferred G11/G14 live-loop wiring (auto-invoked in the real
+`MarketEngine` run loop + real-engine tested) AND the previously-residual continuity
+OPTIMIZATION, now **delivered** in the M10-F indicator-hardening tranche (session-aware
+VWAP + ATR/strategy reseed on transition + account-neutral indicator context + evidence-backed
+readiness). **There is no remaining independently-executable engineering item.** All
+operational items (live SIP/BOATS connectivity, account distinctness, service activation,
+overnight execution) remain **operator-gated**. This is **engineering** acceptance, NOT
+operational acceptance.
 
 **Branch:** `worktree-account2` · **Baseline:** `7c1f0da` (`m10-acct02-baseline`) ·
 **Pre-market-data:** `e3d23e1` (`m10-pre-marketdata`) · **Pre-runtime-wiring:** `6c6372c`
-(`m10-pre-runtime-wiring`) · **~31 commits since baseline.**
-**Regression:** `1446 passed / 19 skipped / 0 failed`; focused M10 suites `182 passed`. **Lint:** all new/changed files
-ruff-clean (the 85 repo-wide `E501`s are pre-existing, e.g. `cengine/runtime/continuous.py`
-had 7 at baseline). **Skips:** 19, unchanged from baseline — all data-absent self-skips (no
+(`m10-pre-runtime-wiring`) · **Indicator-hardened:** `m10-acct02-indicator-hardened-local` ·
+**~33 commits since baseline.**
+**Regression:** `1483 passed / 19 skipped / 0 failed`; focused `tests/multi_account` +
+`tests/market_data` suites `219 passed`. **Lint:** all new/changed files ruff-clean (the only
+`E501`s in touched files are 4 pre-existing ATPI docstrings at `trade.py:2626-2684`, commit
+`83688a6d`, not mine). **Skips:** 19, unchanged from baseline — all data-absent self-skips (no
 local `data/lakehouse` corpus / membership cache in the worktree). **Security:** no `.env`/
-credential files tracked; no secret-like literals in new source; generated artifacts
-(`state/`, `universe.txt`, runtime-ownership locks, `*.duckdb`) untracked. Nothing
-pushed/merged; live PIDs 17177 (account01) + 48850 (qq-trader) untouched; account01
-byte-identical.
+credential files tracked; no secret-like literals in new source (only dummy `PKTEST`/`sTEST`
+test creds); generated artifacts (`state/`, `universe.txt`, runtime-ownership locks, `*.duckdb`)
+untracked. Nothing pushed/merged; live PIDs 17177 (account01) + 48850 (qq-trader) untouched;
+account01 byte-identical.
 
 Provider docs incorporated (retrieved 2026-12-02): Alpaca 24/5 trading; real-time stock
 pricing data; streaming market data.
@@ -37,11 +41,16 @@ reconciliation · `6d66bcc` S6c aggregation · `4bd5f21` S6e provenance · `df85
 `a281828` interim report · `c43347a` S6f transition SM · `9fbfb68` S6b stream feed-swap ·
 `3fc7c53` S6d historical backfill · `f843424` §6 capacity · `5eafadf` addendum D/E/F ·
 `4ca9c92` S5 recovery+migration · `6dcbfb4` G18 emergency · `b712072` S8 concurrency/soak ·
-`dd89f91` M10.7 HDF5 · `76b1fe8` §14 clean-install · (+ this final report).
+`dd89f91` M10.7 HDF5 · `76b1fe8` §14 clean-install · `6c6372c` §15 final report + HDF5 scope fix
+· `98e415c` G11 orchestrator runtime + async driver · `621588b` G11/G14 live-loop wiring ·
+`50b70bd` G11/G14 acceptance + continuity doc · `235914c` M10-F continuity capabilities ·
+(+ M10-F live reseed wiring + this report update).
 
 ## 2. Recovery tags
 `m10-acct02-baseline` (`7c1f0da`), `m10-pre-marketdata` (`e3d23e1`), `m10-acct02-progress`,
-`m10-acct02-engineering` (this report). Rollback: `git reset --hard <tag>`.
+`m10-acct02-engineering`, `m10-acct02-engineering-complete-local`,
+`m10-acct02-indicator-hardened-local` (M10-F, this report update). Rollback:
+`git reset --hard <tag>`.
 
 ---
 
@@ -61,43 +70,69 @@ O = operational requirement (operator-gated).
 | **G8** SIP integration | **E:PASS / O:BLOCKED** | feed registry + policy + selection + stream feed-swap + transition SM (`feed_registry`,`session_feed`,`feed_transition`,`alpaca_stream` · `a38ebcc`,`39272f7`,`c43347a`,`9fbfb68`). O: live SIP entitlement/connectivity |
 | **G9** BOATS integration | **E:PASS / O:BLOCKED(G12)** | registry (real-time vs derived), routing, deterministic trade→bar aggregation, delayed-historical backfill (`feed=boats`), feed-swap, transition, provenance · `6d66bcc`,`3fc7c53`,`9fbfb68`. O: real-time connectivity |
 | **G10** IEX fallback | **E:PASS / O:BLOCKED** | SIP-session-only fallback policy + selection + stream switch (`session_feed` · `39272f7`). Never an overnight substitute |
-| **G11** automated feed transitions | **E:PASS / O:BLOCKED** | controller+hysteresis+fail-closed transition SM+stream `switch_feed` + **`SessionFeedOrchestrator` auto-invoked in the live `MarketEngine` run loop** (clock-driven; connection replacement+resubscribe+stale-rejection; elective entries gated fail-closed during a transition; account01 off) — real-engine wiring tests (`feed_transition`,`session_feed`,`session_orchestrator`,`test_marketengine_g11_wiring` · `c43347a`,`9fbfb68`,`98e415c`,`621588b`). O: live SIP↔BOATS switching with real feeds |
+| **G11** automated feed transitions | **E:PASS / O:BLOCKED** | controller+hysteresis+fail-closed transition SM+stream `switch_feed` + **`SessionFeedOrchestrator` auto-invoked in the live `MarketEngine` run loop** (clock-driven; connection replacement+resubscribe+stale-rejection; elective entries gated fail-closed during a transition; **indicator state reseeded at transition start** so no prior-feed smoothing survives; account01 off) — real-engine wiring + **end-to-end runtime transition** tests (`feed_transition`,`session_feed`,`session_orchestrator`,`test_marketengine_g11_wiring`,`test_marketengine_feed_transition_runtime` · `c43347a`,`9fbfb68`,`98e415c`,`621588b`,M10-F). O: live SIP↔BOATS switching with real feeds |
 | **G12** actual BOATS ingestion | **BLOCKED** | real-time entitlement + live auth (operator) |
 | **G13** concurrent multi-account MD | **E:PASS(mocked) / O:BLOCKED** | independent-connection design + concurrency/fault/soak suite (`test_stage8_concurrency` · `b712072`). O: live two-process + real feeds |
-| **G14** provenance + indicator continuity | **E:PASS / O:BLOCKED** | account-neutral provenance contract + aggregation status + warm-up readiness + trade-date + connection-generation; `session_id` populated in the live engine on resume (`_on_feed_resumed`); provenance survives persistence/replay via the lakehouse envelope (source_feed+session_id+timestamps); indicator-continuity behavior documented + readiness-gated (`indicator_continuity.md`, `_feed_indicators_ready`) — `market_provenance`,`trade_aggregation`,`historical_backfill`,`overnight`,`621588b`. Documented optimization: VWAP/DMI (feed,session)-keying (safe — strategies stay ineligible until valid). O: live verification |
+| **G14** provenance + indicator continuity | **E:PASS / O:BLOCKED** | account-neutral provenance contract + aggregation status + warm-up readiness + trade-date + connection-generation; `session_id` populated in the live engine on resume (`_on_feed_resumed`); provenance survives persistence/replay via the lakehouse envelope (source_feed+session_id+timestamps). **Indicator continuity HARDENED (M10-F):** session-aware VWAP keyed by `(feed,session,trade-date)`; ATR + strategy bar-window + VWAP reseeded on every transition (`_on_feed_suspended`→`atr_reseeder`/`strategies.reseed`, positions preserved, counters dropped with state); account-neutral `IndicatorContext`/`ContinuityGuard`; evidence-backed `IndicatorReadiness` + fail-closed `_feed_indicators_ready` (delayed/derived data never execution-grade) — `indicator_context`,`indicators.SessionVWAP`,`ATRTracker.reseed`,`indicator_continuity.md`. Tests: `test_session_vwap_continuity`,`test_indicator_context`,`test_atr_reseed`,`test_marketengine_feed_transition_runtime` (end-to-end reconstruction + no cross-feed contamination). No residual optimization. O: live verification |
 | **G15** HDF5 archival integrity | **PASS (archival) / runtime-enable O-gated** | real writer round-trip validated: integrity, provenance, deterministic replay, account-neutral (`hdf5_validation` · `test_hdf5_validation` · `dd89f91`). Off by default in runtime |
-| **G16** overnight eligibility enforcement | **PASS** | composable gates + overnight module + 24/5 order rules; BOATS≠auto-enable; native RiskEngine authoritative (`execution_eligibility`,`overnight` · `e3d23e1`,`5eafadf`) |
+| **G16** overnight eligibility enforcement | **PASS** | composable gates + overnight module + 24/5 order rules; BOATS≠auto-enable; native RiskEngine authoritative (`execution_eligibility`,`overnight` · `e3d23e1`,`5eafadf`). Reinforced (M10-F): non-execution-grade (derived/delayed-overnight) data can reconstruct indicator state but never establishes execution-grade readiness (`IndicatorReadiness`→`non_execution_grade_data`) |
 | **G17** independent launchd service | **PASS (inert)** | template + confirm-guarded scripts, validated; not installed/activated (`deploy/launchd`,`scripts/account02_service.sh` · `df8566d`) |
 | **G18** independent emergency controls | **PASS** | per-account suspend/disable preserving protective exits; account-independent (`emergency_controls` · `6dcbfb4`) |
-| **G19** regression + concurrency | **E:PASS / O:live-soak BLOCKED** | 1430 regression + mocked concurrency/fault/soak (`b712072`). O: live two-process soak + Metal contention |
+| **G19** regression + concurrency | **E:PASS / O:live-soak BLOCKED** | 1483 regression + mocked concurrency/fault/soak (`b712072` + M10-F runtime-transition suite). O: live two-process soak + Metal contention |
 | **G20** acceptance report | **PASS** | this report + 13 supporting docs in `reports/m10/account02/` |
 
 **Summary:** PASS — G1,G2,G4,G5,G6,G16,G17,G18,G20 · engineering-PASS with operator-gated
 operational sub-reqs — G3,G7,G8,G9,G10,**G11**,**G13**,**G14**,G15,G19 · BLOCKED — G12.
 **No gate retains an unmet independently-executable engineering requirement** (G11/G14
-live-loop wiring is now complete and real-engine-tested).
+live-loop wiring complete + real-engine-tested; G14 indicator continuity hardened in M10-F —
+no residual optimization).
 
-## 4. Engineering closure (G11/G14 — previously deferred, now complete)
-The sole deferred item — auto-invoking the transition controller + `stream.switch_feed`
+## 4. Engineering closure (G11/G14 — complete)
+The previously-deferred item — auto-invoking the transition controller + `stream.switch_feed`
 inside the live `MarketEngine` run loop with provenance — is **done** (`98e415c`,`621588b`):
 `SessionFeedOrchestrator` is created + started as a clock-driven detached task behind the
 `session_aware_feed` flag (account01 off → byte-identical), the fail-closed transition gate is
-in the canonical eligibility contract, and real-`MarketEngine`-construction tests verify the
-wiring (flag on/off + fail-closed tick). G14 provenance survives via the populated `session_id`
-+ lakehouse envelope + the account-neutral contract; indicator continuity is documented +
-readiness-gated (`indicator_continuity.md`). **Residual engineering = one documented, safe
-OPTIMIZATION** (key `SessionVWAP`/DMI state by (feed, session) + reseed on transition — strategies
-already stay ineligible until valid, so it is a continuity-quality improvement, not a safety
-gap). Everything else remaining is OPERATIONAL/operator-gated (§6).
+in the canonical eligibility contract, and real-`MarketEngine` tests verify the wiring (flag
+on/off + fail-closed tick). G14 provenance survives via the populated `session_id` + lakehouse
+envelope + the account-neutral contract.
 
-## 5. Cross-branch convergence plan (§9)
-See `persistence_overlap_and_integration.md`. `worktree-M10` has a parallel DuckDB line
-(`DuckDBJournalStore`/`runtime_identity`/`order_store`) with a file conflict on
-`cengine/persistence/duckdb_journal.py` + trade.py wiring. Recommended merge-time convergence:
-adopt worktree-M10's `DuckDBJournalStore` (more robust journal replica) + `order_store`; keep
-this branch's 14-table operational schema + `TradingDatabase` (addendum §3) + migration util;
-unify on one composition-root entry. **Operator-owned at main-merge; not performed here (no
-cross-branch integration without authorization).**
+**The previously-residual continuity OPTIMIZATION is now DELIVERED (M10-F indicator-hardening
+tranche):** `SessionVWAP` takes a pluggable session key (`session_aware_vwap_key` →
+`(feed,trading_session,trade_date)`; legacy UTC-day default preserved → account01 byte-identical);
+`ATRTracker.reseed` + `DIBBStrategy.reseed` + `StrategyCoordinator.reseed` drop feed-contaminable
+recursive/window state while preserving positions; the engine reseeds ALL indicators at
+transition start (`_on_feed_suspended`, before the connection is touched), so the directive's
+"retain smoothing merely because the counter hit its threshold" failure mode cannot occur
+(counter and state are dropped together); `cengine.indicator_context` adds the account-neutral
+`IndicatorContext`/`ContinuityGuard` and the evidence-backed `IndicatorReadiness`; and
+`_feed_indicators_ready` is now fail-closed (resumes only after a reconstruction ran). Verified
+end-to-end on a real `MarketEngine` (`test_marketengine_feed_transition_runtime.py`, 20 scenarios)
+plus 17 capability tests. **No residual engineering remains**; everything else is
+OPERATIONAL/operator-gated (§6).
+
+## 5. Cross-branch convergence plan (§9/§10)
+See `persistence_overlap_and_integration.md` for the persistence line. **M10-F runtime-wiring +
+indicator-hardening inventory (not yet on the integration branch):** the G11/G14 live-loop
+wiring and the M10-F indicator continuity live ONLY on `worktree-account2`. Relative to
+`integration/m10-persistence-on-account2` (merge-base `6c6372c`), these commits are ahead and
+must be cherry-picked/merged at integration time:
+- `98e415c` — session-feed orchestrator runtime component + async transition driver.
+- `621588b` — wire session-aware orchestration into the live `MarketEngine` run loop (G11/G14).
+- `50b70bd` — close G11/G14 acceptance + indicator-continuity doc (§8).
+- `235914c` — M10-F indicator-continuity capabilities (session-aware VWAP, context, ATR reseed).
+- `<this tag commit>` — M10-F live reseed wiring (`_on_feed_suspended` + `atr_reseeder`
+  threaded through `run_engine`→`MarketEngine`; strengthened `_feed_indicators_ready`;
+  end-to-end runtime transition test) → tag `m10-acct02-indicator-hardened-local`.
+
+The integration branch is 14 commits ahead on its own DuckDB-persistence + CASPI line (merge-base
+`6c6372c`); those are disjoint from the files above except `trade.py` (expect a merge-time
+`trade.py` reconciliation — the orchestrator wiring block, the DIBB `vwap_session_key_fn`
+construction, and `run_engine`/`MarketEngine` `atr_reseeder` plumbing). `worktree-M10` also has a
+parallel DuckDB line (`DuckDBJournalStore`/`runtime_identity`/`order_store`). Recommended
+merge-time convergence: adopt worktree-M10's `DuckDBJournalStore` + `order_store`; keep this
+branch's 14-table operational schema + `TradingDatabase` (addendum §3) + migration util; graft
+the M10-F wiring commits above; unify on one composition-root entry. **Operator-owned at
+main-merge; not performed here (no cross-branch integration without authorization).**
 
 ## 6. Operator-gated blockers
 Real-time BOATS + SIP entitlements (G8/G9/G12); one-time read-only `/v2/account` distinctness
@@ -112,8 +147,9 @@ overnight order submission; live endpoint; push/merge; subscription purchase.
 4. `… status`; confirm `state/account02/` DuckDB + ownership lock created.
 5. Keep overnight execution DISABLED until account-specific overnight risk limits are approved
    and `overnight_authorized_fn` is explicitly enabled (BOATS connectivity never auto-enables it).
-6. (When ready) complete the G11/G14 live-loop wiring; validate feed transitions on paper before
-   relying on automated SIP↔BOATS switching.
+6. The G11/G14 live-loop wiring + indicator reseed-on-transition are complete and real-engine
+   tested; validate feed transitions on PAPER with live SIP/BOATS feeds before relying on
+   automated SIP↔BOATS switching in production.
 
 ## 8. Rollback
 `scripts/account02_service.sh rollback --confirm` (service); `git reset --hard m10-acct02-baseline`

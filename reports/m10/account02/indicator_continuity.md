@@ -14,33 +14,56 @@ overnight/execution-grade eligibility checks — **not** by assuming indicator s
 |---|---|---|---|
 | **SMA** (`indicators.sma`) | pure function of a bar window | reconstructs from the window; no cross-session state | needs ≥period bars on the new feed |
 | **Momentum / ROC** | pure over a lookback | reconstructs from lookback bars | needs ≥lookback bars |
-| **Wilder DMI / ADX** (`indicators.wilder_dmi`) | recursive (deques `maxlen=need+5`) | state spans the deque; a feed change should seed a fresh window to avoid blending feeds | yes — treat as new warm-up on a feed change |
-| **ATR** (`ATRTracker`) | recursive (Wilder smoothing) | same as DMI — reseed on feed change | yes |
-| **Bollinger Bands** | SMA + rolling stddev over a window | reconstructs from the window | needs ≥period bars |
-| **VWAP** (`SessionVWAP`) | cumulative, keyed by UTC-day | **current limitation:** resets on the UTC-day boundary (19:00 ET), mid-overnight; it does not key by (feed, trading-session) | documented optimization below |
+| **Wilder DMI / ADX** (`indicators.wilder_dmi`) | pure over the strategy's bar deque (`maxlen=need+5`) | **reseed delivered:** `DIBBStrategy.reseed` drops the bar window on a transition, so DMI/ADX recompute from the new feed only | yes — treated as new warm-up on a feed change |
+| **ATR** (`ATRTracker`) | recursive (Wilder smoothing) | **reseed delivered:** `ATRTracker.reseed(symbol=None)` drops `_prev_close/_window/_atr`; invoked by the engine on every transition (`_on_feed_suspended` → `atr_reseeder`) | yes |
+| **Bollinger Bands** | SMA + rolling stddev over a window | reconstructs from the window (reset with the strategy bar window on transition) | needs ≥period bars |
+| **VWAP** (`SessionVWAP`) | cumulative, pluggable session key | **session-aware delivered:** when the orchestration flag is on, DIBB uses `session_aware_vwap_key` → `(feed, trading_session, trade_date)`, so SIP/BOATS/IEX/derived-overnight VWAPs stay distinct and never span a true session boundary; account01 keeps the legacy UTC-day key (byte-identical) | reset on transition; accumulates within one feed+session |
 | **Candlestick recognition** | per-bar / short window | reconstructs | minimal |
 | **Regime (amps/regime_engine)** | hysteresis state | advisory only (routes nothing to execution); reconstructs over observations | n/a (advisory) |
-| **DIBB strategy** | per-symbol bars/VWAP/positions | inherits VWAP + DMI behavior above | yes on a feed change |
+| **DIBB strategy** | per-symbol bars/VWAP/positions | `reseed(symbol=None)` clears bar windows + session VWAP, **preserves positions**; inherits the DMI/BB/VWAP behavior above | yes on a feed change |
 
 ## Continuity mechanisms delivered
-- **Readiness gating:** `_feed_indicators_ready(feed)` is invoked inside the fail-closed
-  transition lifecycle; execution resumes only when it (and freshness + reconcile) pass.
+- **Transition reseed (M10-F §5/§8):** at transition START (coordinator step 1, while
+  execution eligibility is already suspended) the engine's `_on_feed_suspended` drops the
+  feed-contaminable recursive state — `StrategyCoordinator.reseed()` clears every strategy's
+  bar window + session VWAP (positions preserved), and `atr_reseeder(None)` clears all ATR
+  smoothing. This clears the observation **counters** too, so the directive's failure mode
+  ("retain previous-feed smoothing merely because the target-feed counter reached its
+  threshold") cannot occur: the counter and the recursive state are dropped together.
+- **Account-neutral indicator context (§3):** `cengine.indicator_context.IndicatorContext`
+  describes WHICH market data a computation is over (symbol, feed, timeframe, trading session,
+  trade date, connection generation, data quality) — never which account consumes it.
+  `ContinuityGuard` flags when the continuity epoch changes (feed/timeframe/session/trade-date)
+  and recursive state must reseed.
+- **Evidence-backed readiness (§7):** `_feed_indicators_ready(feed)` is fail-closed — it
+  resumes only after a reconstruction has actually run for the transition (not an unconditional
+  `True`); the per-indicator contract (`IndicatorReadiness`: compatible feed/timeframe,
+  sufficient compatible observations, recursive initialization, current connection generation,
+  execution-grade data quality) is realized downstream as each strategy's window-fill + the
+  None-ATR volatility-sizing fallback. Delayed/derived data can reconstruct state but can never
+  establish execution-grade readiness (`non_execution_grade_data`).
 - **Warm-up isolation:** `WarmupTracker` (per `(account, symbol)`) + delayed-historical BOATS
   backfill (`feed=boats`) reconstruct history before a feed is relied upon; a symbol stays
   ineligible until it has enough valid observations (no IEX substitution for overnight).
 - **No feed blending:** the trade→bar aggregator is per-feed; `assert_feed_consistency`
-  (archive) refuses to combine feeds; provenance records the source feed per observation.
+  (archive) refuses to combine feeds; the connection-generation guard (`accept_event`) rejects
+  obsolete-connection events so a torn-down feed cannot keep contaminating state after a switch.
 - **Provenance:** `MarketDataProvenance` + the populated `session_id` (`_on_feed_resumed`) +
   the lakehouse envelope's `source_feed`/`session_id`/timestamps carry feed/session/origin
   through persistence and replay (account-neutral).
 
-## Documented optimization (safe, not a safety gap)
-`SessionVWAP` currently resets on the UTC calendar day, not on true regular/overnight session
-boundaries, and DMI/ATR deques can span a feed change. This is a **continuity-quality**
-improvement, not a safety hole: on a feed transition the engine suspends elective execution
-and the readiness/warm-up gates hold strategies ineligible until valid data accrues on the new
-feed, so a mid-session VWAP reset or a spanning DMI window cannot authorize a trade on blended
-state. The recommended refinement is to key `SessionVWAP._state` and the DMI/ATR deques by
-`(symbol, feed, trading_session_id)` and reseed on transition — a focused indicators change,
-deferred as it touches the shared signal path and is an optimization beyond the §8 safety +
-documentation requirement.
+## Validation (M10-F §9)
+- `tests/market_data/test_session_vwap_continuity.py` — legacy UTC-day default preserved;
+  session-aware key separates feeds, resets on session boundary, accumulates within a
+  feed+session, overnight legs share the trade-date key.
+- `tests/market_data/test_indicator_context.py` — context is account-neutral; VWAP key distinct
+  per feed+session; continuity guard detects epoch/timeframe change; readiness requires ALL
+  conditions with the correct reason codes.
+- `tests/multi_account/test_atr_reseed.py` — reseed clears recursive state; reference-
+  equivalence (no cross-feed contamination); symbol-scoped; legacy no-reseed unchanged.
+- `tests/multi_account/test_marketengine_feed_transition_runtime.py` — **end-to-end** on a REAL
+  MarketEngine: a driven transition reseeds the real engine-wired ATR + strategy windows + VWAP,
+  preserves positions, clears the monotonic guard, reconstructs ATR with no cross-feed
+  contamination, increments the connection generation + rejects stale events, restores
+  eligibility only after the full lifecycle, keeps exits ungated, drives the clock tick
+  (regular→SIP, closed→suspend), and leaves account01 (flag-off) byte-identical.

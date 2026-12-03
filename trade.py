@@ -647,9 +647,19 @@ class MarketEngine:
         persistence_identity: "Optional[DatabaseIdentity]" = None,
         persistence_root: Optional[str] = None,
         duckdb_persistence: bool = False,
+        atr_reseeder: Optional[Callable[[Optional[str]], None]] = None,
     ) -> None:
         config.validate()
         self.config = config
+        # M10-F §5/§8: reseed the (engine-owned) recursive ATR state on a feed transition so
+        # previous-feed Wilder smoothing never contaminates the new feed. The ATRTracker lives
+        # in the composition root (it is also the bar_observer); this is its reseed handle.
+        # None -> legacy (account01): no transition reseed, ATR accumulates exactly as before.
+        self._atr_reseeder = atr_reseeder
+        # True after _on_feed_suspended has dropped indicator state for an in-flight
+        # transition; the resume gate (_feed_indicators_ready) consumes it as evidence the
+        # reconstruction actually ran before execution resumes (fail-closed otherwise).
+        self._indicators_reseeded = False
         # M10 DuckDB (§3): account-scoped canonical persistence. None/False -> legacy
         # (JSONL journal + Parquet replica only), so account01 is byte-for-byte
         # unaffected until an authorized migration.
@@ -773,6 +783,18 @@ class MarketEngine:
             on_audit=self._audit_order,
         )
 
+        # M10-F §4: when session-aware orchestration is enabled, DIBB's VWAP uses a
+        # feed+session+trade-date key (SIP/BOATS/IEX/overnight stay distinct); account01
+        # (flag off) keeps the legacy UTC-day VWAP -> None.
+        _dibb_vwap_key = None
+        if getattr(config, "session_aware_feed", False):
+            try:
+                from cengine.indicator_context import (
+                    session_aware_vwap_key as _dibb_vwap_key,
+                )
+            except Exception:  # noqa: BLE001 - never block startup
+                _dibb_vwap_key = None
+
         strategy_config = StrategySetConfig(
             turtle=TurtleConfig(
                 entry_lookback=config.turtle_entry_lookback,
@@ -803,6 +825,7 @@ class MarketEngine:
                     require_momentum=(
                         os.environ.get("CENGINE_DIBB_REQUIRE_MOMENTUM", "1") != "0"
                     ),
+                    vwap_session_key_fn=_dibb_vwap_key,
                 )
                 if os.environ.get("CENGINE_DIBB_ENABLED", "0") != "0"
                 else None
@@ -960,6 +983,7 @@ class MarketEngine:
                     current_feed_fn=lambda: getattr(self.stream, "_feed", None),
                     await_fresh=self._await_feed_fresh,
                     indicators_ready_fn=self._feed_indicators_ready,
+                    on_suspend=self._on_feed_suspended,
                     on_resume=self._on_feed_resumed,
                     interval_s=_env_float("CENGINE_SESSION_ORCH_INTERVAL_S", 30.0),
                 )
@@ -2793,13 +2817,47 @@ class MarketEngine:
             await asyncio.sleep(min(1.0, timeout / 10.0))
         return False
 
-    def _feed_indicators_ready(self, feed: str) -> bool:
-        """Indicator-readiness gate for a feed transition (G11/§8 hook).
+    def _on_feed_suspended(self, reason: str) -> None:
+        """Transition START (coordinator step 1, fail-closed): execution eligibility is
+        already suspended, so now DROP the feed-contaminable recursive indicator state —
+        DMI/ADX/ATR Wilder smoothing and session VWAP — so they rebuild from the TARGET feed
+        only (M10-F §5/§8). This clears the observation counters too, so the directive's
+        failure mode ("retain previous-feed smoothing merely because the target-feed counter
+        reached its threshold") cannot occur. Positions and protective orders are NOT touched;
+        each strategy stays window-gated and volatility sizing falls back to configured shares
+        until the new feed re-warms the indicators. Records that a reconstruction ran so the
+        resume gate (_feed_indicators_ready) has evidence before execution resumes. Never
+        raises into the transition driver."""
+        try:
+            self.strategies.reseed()
+        except Exception as exc:  # noqa: BLE001 - reseed must never crash the transition
+            LOGGER.warning("strategy indicator reseed failed on '%s': %s", reason, exc)
+        if self._atr_reseeder is not None:
+            try:
+                self._atr_reseeder(None)  # reseed ALL symbols (whole-feed transition)
+            except Exception as exc:  # noqa: BLE001
+                LOGGER.warning("ATR reseed failed on '%s': %s", reason, exc)
+        self._indicators_reseeded = True
+        LOGGER.info("indicators reseeded for feed transition (%s)", reason)
 
-        Default True (indicators warm from the resumed live feed). This is the explicit
-        hook for feed/session-keyed indicator-continuity + warm-up readiness; a strategy
-        remains execution-ineligible through the normal eligibility gates until its data is
-        valid. Full per-indicator session-keyed continuity is a documented refinement."""
+    def _feed_indicators_ready(self, feed: str) -> bool:
+        """Resume gate for a feed transition (coordinator step 9; G11/§7/§8 hook).
+
+        Confirms indicator state was RECONSTRUCTED for the target feed before execution
+        resumes: returns True iff a reseed has run for this transition (clean recursive state
+        on the new feed; prior-feed smoothing dropped). After a reseed the indicators are empty
+        or partial, so a strategy CANNOT emit a signal (DIBB needs its full bar window; ATR
+        returns None -> volatility sizing falls back) — resuming the feed is therefore safe,
+        and each strategy independently stays execution-ineligible until it re-warms on the new
+        feed. The evidence-backed per-indicator readiness contract (compatible feed/timeframe,
+        sufficient compatible observations, recursive initialization, current connection
+        generation, execution-grade data quality) is `cengine.indicator_context.IndicatorReadiness`,
+        realized downstream as each strategy's window-fill + the None-ATR fallback. Returns
+        False (fail-closed) if no reconstruction has been recorded — never resume on possibly
+        contaminated prior-feed state."""
+        if not self._indicators_reseeded:
+            return False
+        self._indicators_reseeded = False  # consume; the next transition must reseed again
         return True
 
     def _on_feed_resumed(self, feed: str) -> None:
@@ -2962,12 +3020,18 @@ class ATRTracker:
             return None
         return max(1, int(value))
 
-    def reseed(self, symbol: str) -> None:
-        """Drop a symbol's recursive ATR state so it re-initializes from fresh bars after a
-        feed transition — previous-feed Wilder smoothing never contaminates the new feed
-        (M10-F §5/§8). Until the window refills, ``atr_ticks`` returns None, so volatility-
-        scaled sizing falls back to its configured shares and the strategy stays
-        eligibility-gated; existing protective orders are untouched."""
+    def reseed(self, symbol: Optional[str] = None) -> None:
+        """Drop recursive ATR state so it re-initializes from fresh bars after a feed
+        transition — previous-feed Wilder smoothing never contaminates the new feed
+        (M10-F §5/§8). ``symbol=None`` reseeds ALL symbols (whole-feed transition). Until the
+        window refills, ``atr_ticks`` returns None, so volatility-scaled sizing falls back to
+        its configured shares and the strategy stays eligibility-gated; existing protective
+        orders are untouched."""
+        if symbol is None:
+            self._prev_close.clear()
+            self._window.clear()
+            self._atr.clear()
+            return
         sym = symbol.strip().upper()
         self._prev_close.pop(sym, None)
         self._window.pop(sym, None)
@@ -3515,6 +3579,7 @@ async def run_engine(
     persistence_identity: "Optional[DatabaseIdentity]" = None,
     persistence_root: Optional[str] = None,
     duckdb_persistence: bool = False,
+    atr_reseeder: Optional[Callable[[Optional[str]], None]] = None,
 ) -> None:
     """Programmatic activation entry point.
 
@@ -3536,6 +3601,7 @@ async def run_engine(
         persistence_identity=persistence_identity,
         persistence_root=persistence_root,
         duckdb_persistence=duckdb_persistence,
+        atr_reseeder=atr_reseeder,
     )
 
     loop = asyncio.get_running_loop()
@@ -3852,6 +3918,9 @@ def _engine_composition_root() -> None:
                 persistence_root=(
                     config.instance.state_dir if config.instance is not None else None),
                 duckdb_persistence=_duckdb_persistence and _persistence_identity is not None,
+                # M10-F §5/§8: the composition-root ATRTracker is also the bar_observer;
+                # hand the engine its reseed so a feed transition drops prior-feed smoothing.
+                atr_reseeder=atr.reseed,
             )
         )
     except KeyboardInterrupt:
