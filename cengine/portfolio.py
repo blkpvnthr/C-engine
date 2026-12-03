@@ -86,6 +86,11 @@ class PositionBook:
         self._fills: list[Fill] = []
         self._open_orders: dict[str, ManagedOrder] = {}
         self._broker_orders: dict[str, BrokerOrder] = {}
+        # Pre-existing broker holdings that no C-Engine strategy owns (e.g. positions
+        # established before C-Engine assumed execution authority). Keyed by symbol and
+        # captured the first time the broker reports the symbol, then held fixed so that
+        # later unexplained broker changes are detected.
+        self._unattributed: dict[str, int] = {}
         self._broker_revision_ns = 0
         self._lock = RLock()
 
@@ -144,13 +149,34 @@ class PositionBook:
                 return position.quantity
             return position.strategy_quantities.get(strategy_id, 0)
 
+    def unattributed_quantity(self, symbol: str) -> int:
+        """Pre-existing broker-held quantity for ``symbol`` that no strategy owns."""
+        with self._lock:
+            return self._unattributed.get(symbol.strip().upper(), 0)
+
     def replace_from_broker(
         self,
         positions: tuple[BrokerPosition, ...],
         orders: tuple[BrokerOrder, ...],
         observed_ns: int,
     ) -> None:
-        """Replace broker-owned totals; strategy ownership is never fabricated."""
+        """Replace broker-owned totals; strategy ownership is never fabricated.
+
+        The broker is authoritative for *total* exposure, which may include pre-existing
+        holdings that no C-Engine strategy owns. These are tracked explicitly as
+        *unattributed* quantity, and the reconciliation invariant is::
+
+            attributed (verified strategy ownership) + unattributed == broker total
+
+        The unattributed baseline for a symbol is captured the first time the broker
+        reports it and then held fixed; any later broker total that cannot be explained
+        by (fixed unattributed baseline + current strategy ownership) is a genuine
+        unexplained discrepancy and is rejected.
+
+        Validation runs entirely against local state and only commits once every symbol
+        passes, so a rejected reconciliation leaves the book exactly as it was (no partial
+        mutation).
+        """
         if observed_ns <= 0:
             raise ValueError("broker observation timestamp must be positive")
         with self._lock:
@@ -158,23 +184,42 @@ class PositionBook:
                 raise ValueError("stale broker portfolio snapshot")
             internal_symbols = set(self._positions)
             broker_symbols = {position.symbol for position in positions}
+
+            # --- validate everything into local state before committing (atomic) ---
+            next_positions: dict[str, Position] = {}
+            next_unattributed: dict[str, int] = {}
             for position in positions:
                 existing = self._positions.get(position.symbol)
                 ownership = {} if existing is None else dict(existing.strategy_quantities)
-                if ownership and sum(ownership.values()) != position.quantity:
+                attributed = sum(ownership.values())
+                if position.symbol in self._unattributed:
+                    # Baseline already established: it is fixed, so the broker total must
+                    # equal attributed + baseline. Anything else is unexplained.
+                    unattributed = self._unattributed[position.symbol]
+                else:
+                    # First broker observation: any exposure beyond verified strategy
+                    # ownership is a pre-existing, unattributed holding.
+                    unattributed = position.quantity - attributed
+                if attributed + unattributed != position.quantity:
                     raise RuntimeError(
                         f"strategy ownership diverged from broker for {position.symbol}"
                     )
-                self._positions[position.symbol] = Position(
+                next_unattributed[position.symbol] = unattributed
+                next_positions[position.symbol] = Position(
                     symbol=position.symbol,
                     quantity=position.quantity,
                     cost_ticks=position.quantity * position.average_entry_price_ticks,
                     strategy_quantities=ownership,
                 )
             for symbol in internal_symbols - broker_symbols:
+                # A nonzero internal position the broker no longer reports is a genuine
+                # discrepancy; a zero-quantity position simply drops (not carried over).
                 if self._positions[symbol].quantity != 0:
                     raise RuntimeError(f"broker is missing internal position {symbol}")
-                self._positions.pop(symbol)
+
+            # --- commit (no exceptions past this point) ---
+            self._positions = next_positions
+            self._unattributed = next_unattributed
             self._broker_orders = {order.client_order_id: order for order in orders}
             self._broker_revision_ns = observed_ns
 
