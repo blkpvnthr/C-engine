@@ -1,40 +1,40 @@
-# Handoff — M10-O.2 broker-resilience correction + authenticated observation
+# Handoff — M10-O.3 Tranche II operational observation (read-only)
 
-**Status: resilience correction DONE + validated; authenticated Stages 2/B done; live observation +
-G12 pending RTH/overnight.** Tag `m10-canonical-resilience-validated-local` @ `311002c` on
-`m10-canonical-integration`. Frozen release `m10-canonical-release-frozen-local` @ `9b1703d` UNMOVED.
-Combined regression **1755 passed / 19 skipped / 0 failed**. `.env` never printed; nothing pushed.
+**Status: time-independent observation done; full 24h session is operator-supervised (pending).**
+Evidence commit `f5d0d18` on `m10-canonical-integration`. Observation release
+`m10-canonical-resilience-validated-local` @ `311002c` (immutable); frozen `9b1703d` preserved.
+`.env` never printed; nothing pushed; account01 not restarted; qq-trader untouched.
 
-## Broker-connectivity resilience (the main deliverable)
-Fixes the DNS-blip fatal-shutdown weakness that killed account01.
-- `cengine/broker_resilience.py`: `classify_failure` (transient DNS/timeout/reset/429/5xx vs
-  authoritative 4xx/identity/state/unknown—fail-closed); `RetryPolicy` (bounded expo backoff + jitter
-  + deadline; honors Retry-After; injectable clock/jitter); `ReconciliationRecovery` fail-closed FSM
-  HEALTHY→DEGRADED→RECOVERING→RECONCILING→HEALTHY / →FAILED_SAFE.
-- Wired into `trade.py._reconciliation_loop` + an appended `_connectivity_gate` eligibility check
-  (no-op in HEALTHY → account01 normal op unchanged; exits never gated → protective orders preserved;
-  execution restored only after successful AUTHENTICATED reconcile). Native RiskEngine still mandatory.
-- 22 fault-injection tests (all 20 §10 scenarios) + engine-integration degrade→recover.
-- Report: `reports/m10/operational/tranche1/BROKER_RESILIENCE.md`.
+## Why the full session wasn't completed
+A continuous 24h pre-market→regular→after-hours→overnight observation exceeds a single agent turn,
+and a live-account full-runtime run is operator-supervised. Documented honestly (§3/§17) — no
+fabricated transitions/events/fills.
 
-## Authenticated observation (read-only, masked)
-- **G3 PASS** (account01 PAPER `****48E3`, account02 LIVE `****5963`, distinct in-process).
-- **G8 PASS** — account02 LIVE SIP received **439 real-time SPY events** in 12s pre-market
-  (entitlement + reception confirmed).
-- **Stage 2 identity-pin PASS** (wrong expected-number refuses startup).
-- **G12 BLOCKED** (overnight BOATS window closed at probe time); IEX RTH events + live
-  execution-disabled observation (G10/G11/G13/G14) pending regular hours.
-- Probe: `reports/m10/operational/tranche1/readonly_probe.py` (`--env-file`, `--compare`, DataFeed enum).
+## Completed now (read-only, masked)
+- §4 mutation boundary: 23/23 revalidated; **0 mutations transmitted** to any brokerage endpoint.
+- §5 identity pinning: PASS. §6 **SIP reception PASS** (439 real SPY events pre-market); IEX/delayed
+  access OK (RTH pending).
+- §10 protective-order recovery: SOUND (ambiguous reconciled-before-replacement, `is_known` dedup,
+  single `OrderManager.submit` path; resilience adds suspend-while-degraded + exits-never-gated). No
+  defect.
+- §12 persistence/archival: 36 tests.
+- §13 integration drift inventory (read-only).
 
-## Tags (all preserved)
-frozen `9b1703d` → precorrection `af7327b` → resilience-validated `311002c`.
+## ⚠ Integration drift (§13) — DO NOT MERGE; needs reconciliation
+Integration `112a44a` is **13 commits ahead** of our `311002c` (merge-base `5b1cd4f`): CASPI CAPOE/
+optimizer/covariance/proposal-store, options+news WS clients, MSIE sentiment wiring, and **Workstream A
+= decomposition of `MarketEngine.run()` + DI container**. **`trade.py` (+396/−89), `schema.py` (+22),
+`test_trading_db.py` overlap the resilience changes → future-merge conflict.** A semantic three-way
+reconciliation is required (ensure the resilience FSM + `_connectivity_gate` survive the run()
+decomposition). Operator-owned synchronization; keep the observation release immutable.
 
-## Important coordination note
-The integration branch `integration/m10-persistence-on-account2` is **still actively advancing** (it
-moved to `112a44a` during this session). All canonical work stays in the isolated `m10-canonical`
-worktree; never operate on the integration worktree/ref directly. Adopting the canonical line onto
-integration is an operator re-merge.
+## Operational matrix (§14)
+G3/G8/G18 PASS · G7/G15 PASS(isolated) · G9/G12 BLOCKED(overnight timing) · G10 PARTIAL(RTH pending) ·
+G11/G13/G14/G19 NOT EXECUTED(live). Reports: `reports/m10/operational/tranche2/`.
 
-## Next
-RTH: IEX/SIP event reception (G10) + live execution-disabled observation via `ReadOnlyExecutionVenue`
-(G11/G13/G14). Overnight (20:00–04:00 ET): BOATS probe (G12). Stages F–L need separate authorization.
+## Next (operator)
+1. Full-session live observation: run the canonical runtime (account02 LIVE) with its venue wrapped by
+   `ReadOnlyExecutionVenue` + a transmitted-mutation counter asserted == 0; capture the §8 metrics
+   across the session → G11/G13/G14/G19 live.
+2. RTH IEX/SIP reception (G10); overnight 20:00–04:00 ET BOATS probe (G12) via `readonly_probe.py`.
+3. Integration-drift reconciliation proposal (above). Stages F–L + activation need separate auth.
