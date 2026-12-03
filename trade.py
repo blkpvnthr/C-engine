@@ -296,6 +296,10 @@ class EngineConfig:
     # populated by the composition root so credentials are injected EXPLICITLY into
     # the venue, market-data stream, scanner and warm-up (no silent env fallback).
     instance: Optional[InstanceConfig] = None
+    # M10 G11: enable session-aware feed orchestration (SIP day / BOATS overnight / IEX
+    # fallback auto-transitions). Default False -> account01's legacy single-feed runtime
+    # is byte-for-byte unchanged; account02 opts in via CENGINE_SESSION_AWARE_FEED.
+    session_aware_feed: bool = False
 
     def validate(self) -> None:
         if not self.symbols:
@@ -927,9 +931,57 @@ class MarketEngine:
         # closes are NEVER gated. ordering_enabled ties it to the engine state
         # machine (RUNNING). Both CandidateRouter instances (self.router and the
         # portfolio pf_router) share this one contract — no per-path duplication.
+        # M10 G11: session-aware feed orchestration (optional; default OFF -> account01's
+        # single-feed legacy path is unchanged). When enabled, a clock-driven orchestrator
+        # auto-transitions SIP/BOATS/IEX by session; elective entries are gated fail-closed
+        # while a transition is in progress. Build it here (the stream exists) but start its
+        # task in run(). Any failure degrades to the legacy single-feed path, never blocks.
+        self._session_aware_feed = bool(getattr(config, "session_aware_feed", False))
+        self._feed_orchestrator: Any = None
+        self._active_feed_session: Optional[str] = None
+        _extra_eligibility_checks: tuple = ()
+        if self._session_aware_feed:
+            try:
+                from cengine.session_feed import (
+                    SessionFeedController,
+                    classify_feed_session,
+                )
+                from cengine.session_orchestrator import SessionFeedOrchestrator
+                from market_data.feed import build_url as _build_feed_url
+
+                _sandbox = _env_bool("CENGINE_ALPACA_SANDBOX", False)
+                self._feed_orchestrator = SessionFeedOrchestrator(
+                    controller=SessionFeedController(
+                        switch_confirmations=_env_int(
+                            "CENGINE_FEED_SWITCH_CONFIRMATIONS", 2)),
+                    feed_session_fn=classify_feed_session,
+                    url_for_feed=lambda f: _build_feed_url(f, sandbox=_sandbox),
+                    switch_feed=self.stream.switch_feed,
+                    current_feed_fn=lambda: getattr(self.stream, "_feed", None),
+                    await_fresh=self._await_feed_fresh,
+                    indicators_ready_fn=self._feed_indicators_ready,
+                    on_resume=self._on_feed_resumed,
+                    interval_s=_env_float("CENGINE_SESSION_ORCH_INTERVAL_S", 30.0),
+                )
+
+                def _transition_gate(symbol, side, now_ns):
+                    orch = self._feed_orchestrator
+                    return "" if (orch is None or orch.execution_ready) \
+                        else "feed_transition_in_progress"
+
+                _extra_eligibility_checks = (_transition_gate,)
+                LOGGER.info("session-aware feed orchestration ENABLED (account=%s)",
+                            getattr(self._instance, "account_id", "?"))
+            except Exception as exc:  # noqa: BLE001 - never block startup
+                LOGGER.warning("session-aware feed orchestration unavailable (%s); "
+                               "using legacy single-feed path", exc)
+                self._feed_orchestrator = None
+                _extra_eligibility_checks = ()
+
         self.execution_eligibility = SessionAwareEligibility(
             ordering_enabled_fn=lambda: self.state.ordering_enabled,
             equity_session_open_fn=self.session_gate.is_open,
+            extra_checks=_extra_eligibility_checks,
         )
         self.router = CandidateRouter(
             order_manager=self.order_manager,
@@ -2091,6 +2143,17 @@ class MarketEngine:
             self._atpi_research_task = asyncio.create_task(
                 self._run_atpi_research(self._stop), name="atpi-research")
 
+        # Session-aware feed orchestration (DETACHED, stop-driven, CLOCK-driven). Auto-
+        # transitions SIP/BOATS/IEX by session even with no incoming events. NOT in the
+        # FIRST_COMPLETED set — it can neither trigger nor block shutdown. Only when enabled
+        # (default off -> account01 never starts it). It gates elective entries fail-closed
+        # during a transition via the eligibility contract; protective exits + reconciliation
+        # run independently and are never affected by a transition.
+        self._feed_orch_task: Optional[asyncio.Task[None]] = None
+        if self._feed_orchestrator is not None:
+            self._feed_orch_task = asyncio.create_task(
+                self._feed_orchestrator.run(self._stop), name="session-feed-orchestration")
+
         factor_task: Optional[asyncio.Task[None]] = None
         if self.factor_source is not None:
             factor_task = asyncio.create_task(
@@ -2167,6 +2230,9 @@ class MarketEngine:
             atpi_research_task = getattr(self, "_atpi_research_task", None)
             if atpi_research_task is not None and not atpi_research_task.done():
                 atpi_research_task.cancel()
+            feed_orch_task = getattr(self, "_feed_orch_task", None)
+            if feed_orch_task is not None and not feed_orch_task.done():
+                feed_orch_task.cancel()
 
             await asyncio.gather(
                 *tasks,
@@ -2177,6 +2243,7 @@ class MarketEngine:
                 *( [learning_task] if learning_task is not None else [] ),
                 *( [atpi_task] if atpi_task is not None else [] ),
                 *( [atpi_research_task] if atpi_research_task is not None else [] ),
+                *( [feed_orch_task] if feed_orch_task is not None else [] ),
                 return_exceptions=True,
             )
 
@@ -2708,6 +2775,42 @@ class MarketEngine:
             self.health.routing_blocked += 1
         else:  # equity_session_closed / crypto_unavailable / future reasons
             self.health.session_blocked += 1
+
+    # ------------------------------------------------------------------ G11/G14 hooks
+    async def _await_feed_fresh(self, feed: str) -> bool:
+        """Transition freshness gate: wait (bounded) for the new feed to deliver data
+        within the configured max feed age. Returns False on timeout (fail-closed)."""
+        timeout = _env_float("CENGINE_FEED_FRESH_TIMEOUT_S", 20.0)
+        max_age_ns = self.config.max_feed_age_ns
+        deadline = time.monotonic() + max(0.001, timeout)
+        while time.monotonic() < deadline:
+            try:
+                age = self.stream.health().data_age_ns(time.time_ns())
+            except Exception:  # noqa: BLE001
+                age = None
+            if age is not None and age <= max_age_ns:
+                return True
+            await asyncio.sleep(min(1.0, timeout / 10.0))
+        return False
+
+    def _feed_indicators_ready(self, feed: str) -> bool:
+        """Indicator-readiness gate for a feed transition (G11/§8 hook).
+
+        Default True (indicators warm from the resumed live feed). This is the explicit
+        hook for feed/session-keyed indicator-continuity + warm-up readiness; a strategy
+        remains execution-ineligible through the normal eligibility gates until its data is
+        valid. Full per-indicator session-keyed continuity is a documented refinement."""
+        return True
+
+    def _on_feed_resumed(self, feed: str) -> None:
+        """Called when a transition reaches STEADY: record the active feed session so the
+        lakehouse envelope + provenance carry a real session id (not None)."""
+        try:
+            from cengine.session_feed import classify_feed_session
+            self._active_feed_session = classify_feed_session(time.time_ns()).value
+            self.session_id = f"{feed}:{self._active_feed_session}"
+        except Exception:  # noqa: BLE001
+            self.session_id = feed
 
     async def _audit_order(
         self,
@@ -3382,6 +3485,7 @@ def config_from_env() -> EngineConfig:
         mongodb_timeout_ms=_env_int("CENGINE_MONGODB_TIMEOUT_MS", 5000),
         alpaca_url=feed.url,
         alpaca_feed=feed.name,
+        session_aware_feed=_env_bool("CENGINE_SESSION_AWARE_FEED", False),
     )
 
 
