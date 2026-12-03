@@ -88,6 +88,10 @@ if TYPE_CHECKING:  # annotations only; avoids importing the DuckDB layer at runt
 from canonical_universe import CanonicalUniverseManager
 from cengine.engine_state import EngineState, EngineStateMachine
 from cengine.event_bus import MarketEventBus
+from cengine.execution_acceptance import (
+    ExecutionAcceptanceLedger,
+    classify_acceptance,
+)
 from cengine.execution_eligibility import (
     ExecutionEligibility,
     SessionAwareEligibility,
@@ -138,6 +142,7 @@ from order_manager import (
     OrderManager,
     OrderStatus,
     OrderType,
+    ReconciliationError,
     Side,
     TimeInForce,
 )
@@ -765,6 +770,11 @@ class MarketEngine:
                 )
             )
         self.strategy_state = StrategyStateBook()
+        # M11.3: the authoritative execution-acceptance ledger. Account-scoped so identical
+        # order/execution identifiers in PAPER vs LIVE never collide; it enforces idempotency so a
+        # duplicate/stale/replayed execution update cannot double-apply an economic effect.
+        self._acceptance_ledger = ExecutionAcceptanceLedger()
+        self._acceptance_account_key = getattr(self._instance, "account_id", None) or "account01"
 
         # M10 §2: inject the account's credentials + endpoint EXPLICITLY into the
         # execution venue (no silent ALPACA_API_KEY env fallback). None -> legacy env.
@@ -2366,31 +2376,66 @@ class MarketEngine:
         self,
         update: ExecutionUpdate,
     ) -> None:
-        """Entry point for authoritative broker/order-book execution updates."""
-        order = await self.order_manager.reconcile(update)
-        if self.portfolio is not None:
-            self.portfolio.apply_execution(order, update)
-        self.strategy_state.reconcile(order, update)
-        # Notify the owning legacy strategy of its new position. Orders whose
-        # strategy_id is a routing identity rather than a StrategyName — notably the
-        # protective exit ('protective_exit'), whose positions are tracked by the
-        # native state + protective exit, not the coordinator — are intentionally
-        # skipped. The coordinator already no-ops strategies it does not manage; the
-        # id→StrategyName conversion must likewise not raise, or a single
-        # protective-exit (or other non-legacy) fill would crash the reconciliation
-        # loop and tear down the engine and its independent protection.
+        """Authoritative execution-update entry point (M11.3). Every update is validated, classified
+        and accepted BEFORE any economic state changes: the canonical OrderManager reconcile
+        computes the authoritative cumulative-fill state; the typed acceptance derives the
+        incremental economic delta; and ONLY an ACCEPTED_FILL applies that incremental to the
+        downstream economic consumers (PositionBook / StrategyState / strategy notification).
+        Duplicate / stale / status-only updates advance order lifecycle but never re-apply an
+        economic effect; a malformed update is REJECTED + quarantined, never crashing the engine."""
+        account_key = self._acceptance_account_key
+        # Prior accepted cumulative + status for this order (account/order-scoped).
         try:
-            strategy_name = StrategyName(order.intent.strategy_id)
-        except ValueError:
-            strategy_name = None
-        if strategy_name is not None:
-            self.strategies.on_position(
-                strategy_name,
-                order.intent.symbol,
-                self.strategy_state.quantity(
-                    order.intent.strategy_id, order.intent.symbol
-                ),
-            )
+            prior = self.order_manager.snapshot(update.client_order_id)
+        except Exception:  # noqa: BLE001 - unknown order -> prior is nothing
+            prior = None
+        prior_cum = prior.cumulative_filled_quantity if prior is not None else 0
+        prior_status = prior.status if prior is not None else None
+
+        try:
+            order = await self.order_manager.reconcile(update)
+        except ReconciliationError as exc:
+            acceptance = classify_acceptance(
+                account_key=account_key, update=update, prior_cumulative=prior_cum,
+                order_after=None, prior_status=prior_status, error=exc)
+            self._acceptance_ledger.register(acceptance)
+            self.journal.append("execution_acceptance", update.event_ns, acceptance.as_record())
+            LOGGER.warning("execution update REJECTED + quarantined: coid=%s reason=%s",
+                           update.client_order_id, exc)
+            return  # quarantine: no economic effect; the engine is NOT torn down by a bad update
+
+        acceptance = classify_acceptance(
+            account_key=account_key, update=update, prior_cumulative=prior_cum,
+            order_after=order, prior_status=prior_status, error=None)
+        self._acceptance_ledger.register(acceptance)
+
+        if acceptance.is_economic_fill:
+            # Apply ONLY the canonical incremental economic delta (never the raw provider
+            # last-fill), so a duplicate/stale delivery cannot double-apply to positions/inventory.
+            if self.portfolio is not None:
+                self.portfolio.apply_accepted_fill(
+                    order, acceptance.incremental_quantity, acceptance.fill_price_ticks,
+                    acceptance.event_ns)
+            self.strategy_state.reconcile_accepted(order, acceptance.incremental_quantity)
+            # Notify the owning legacy strategy of its new position. A routing identity that is not
+            # a StrategyName (notably 'protective_exit') is intentionally skipped; the conversion
+            # must not raise, or a single non-legacy fill would crash reconciliation + the engine.
+            try:
+                strategy_name = StrategyName(order.intent.strategy_id)
+            except ValueError:
+                strategy_name = None
+            if strategy_name is not None:
+                self.strategies.on_position(
+                    strategy_name, order.intent.symbol,
+                    self.strategy_state.quantity(order.intent.strategy_id, order.intent.symbol))
+        else:
+            # Status-only / duplicate / stale: keep order lifecycle tracked; no economic effect.
+            if self.portfolio is not None:
+                self.portfolio.track_order(order)
+            if order.status in {OrderStatus.REJECTED, OrderStatus.RISK_REJECTED}:
+                self.strategy_state.record_rejection(order)
+
+        self.journal.append("execution_acceptance", update.event_ns, acceptance.as_record())
         self.journal.append("execution_update", update.event_ns, update)
 
     async def _reconciliation_loop(self) -> None:

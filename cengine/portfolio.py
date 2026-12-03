@@ -171,7 +171,28 @@ class PositionBook:
             else:
                 self._open_orders[order.client_order_id] = replace(order)
 
+    def _apply_signed(self, order: ManagedOrder, signed: int, price_ticks: int,
+                      event_ns: int, venue_order_id: str) -> None:
+        """Apply a signed economic delta: allocate ownership against the PRE-fill net (M11.5 —
+        reduction reduces existing exposure, extension attributes to the routing strategy), then
+        update totals + record the fill. Shared by the raw (apply_execution) and accepted
+        (apply_accepted_fill) paths so there is exactly one economic-application code path."""
+        strategy = order.intent.strategy_id
+        symbol = order.intent.symbol
+        fill = Fill(order.client_order_id, venue_order_id, strategy, symbol,
+                    order.intent.side, abs(signed), price_ticks, event_ns)
+        with self._lock:
+            position = self._positions.setdefault(symbol, Position(symbol))
+            _allocate_fill(position, strategy, signed)
+            position.quantity += signed
+            position.cost_ticks += signed * price_ticks
+            self._fills.append(fill)
+            self.track_order(order)
+
     def apply_execution(self, order: ManagedOrder, update: ExecutionUpdate) -> None:
+        """Raw per-update application (direct-test / legacy path). The engine economic path uses
+        apply_accepted_fill with the canonical incremental delta (M11.3) so duplicates/stale updates
+        cannot double-apply."""
         if update.last_fill_quantity == 0:
             self.track_order(order)
             return
@@ -182,27 +203,23 @@ class PositionBook:
             if order.intent.side is Side.BUY
             else -update.last_fill_quantity
         )
-        strategy = order.intent.strategy_id
-        symbol = order.intent.symbol
-        fill = Fill(
-            order.client_order_id,
-            update.venue_order_id,
-            strategy,
-            symbol,
-            order.intent.side,
-            update.last_fill_quantity,
-            update.last_fill_price_ticks,
-            update.event_ns,
-        )
-        with self._lock:
-            position = self._positions.setdefault(symbol, Position(symbol))
-            # M11.5: allocate ownership against the PRE-fill net (reduction reduces existing
-            # exposure; extension attributes to the routing strategy) BEFORE updating the totals.
-            _allocate_fill(position, strategy, signed)
-            position.quantity += signed
-            position.cost_ticks += signed * update.last_fill_price_ticks
-            self._fills.append(fill)
+        self._apply_signed(order, signed, update.last_fill_price_ticks, update.event_ns,
+                           update.venue_order_id)
+
+    def apply_accepted_fill(self, order: ManagedOrder, incremental_quantity: int,
+                            price_ticks: Optional[int], event_ns: int) -> None:
+        """Apply ONLY the authoritative incremental economic delta of an ACCEPTED execution (M11.3).
+        ``incremental_quantity`` is a magnitude; the sign comes from the order side. Idempotency /
+        duplicate-/stale-rejection is enforced upstream by the acceptance ledger + the OrderManager
+        cumulative authority, so this method is only ever called for a genuine new economic fill."""
+        if incremental_quantity <= 0:
             self.track_order(order)
+            return
+        if price_ticks is None:
+            raise ValueError("priced fill required")
+        signed = incremental_quantity if order.intent.side is Side.BUY else -incremental_quantity
+        self._apply_signed(order, signed, price_ticks, event_ns,
+                           order.venue_order_id or "")
 
     def quantity(self, symbol: str, strategy_id: Optional[str] = None) -> int:
         with self._lock:
