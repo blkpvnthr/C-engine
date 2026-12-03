@@ -39,6 +39,8 @@ class AnalyticalResult:
     sentiment_available: bool
     n_observations_used: int
     degraded: tuple[str, ...]
+    sentiment_feature_used: bool = False
+    sentiment_missing: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -49,6 +51,8 @@ class AnalyticalResult:
             "sentiment_available": self.sentiment_available,
             "n_observations_used": self.n_observations_used,
             "degraded": list(self.degraded),
+            "sentiment_feature_used": self.sentiment_feature_used,
+            "sentiment_missing": self.sentiment_missing,
         }
 
     @classmethod
@@ -61,6 +65,8 @@ class AnalyticalResult:
             sentiment_available=bool(d["sentiment_available"]),
             n_observations_used=int(d["n_observations_used"]),
             degraded=tuple(d.get("degraded", [])),
+            sentiment_feature_used=bool(d.get("sentiment_feature_used", False)),
+            sentiment_missing=bool(d.get("sentiment_missing", False)),
         )
 
 
@@ -92,10 +98,27 @@ class AnalyticalPipeline:
 
         arr = np.asarray(prices, dtype=float)
         rets = np.diff(np.log(arr)) if arr.size >= 2 else np.array([])
-        feature_matrix = (np.column_stack([rets, np.abs(rets)]) if rets.size
-                          else np.empty((0, 2)))
-        latest = ((float(rets[-1]), float(abs(rets[-1]))) if rets.size else ())
-        features = FeatureVector(meta=meta, names=("log_return", "abs_log_return"),
+        n_feat = int(self.hmm.n_features)
+
+        # Feature assembly: log-return + abs, plus a point-in-time sentiment column when the
+        # fitted model expects it. The sentiment join is causal per row (a later/revised
+        # sentiment observation cannot affect an earlier row), and missing sentiment is
+        # imputed-to-0 but FLAGGED (never silently treated as a neutral observation).
+        all_cols = [rets, np.abs(rets)]
+        all_names = ["log_return", "abs_log_return"]
+        sentiment_feature_used = False
+        sentiment_missing = False
+        if n_feat >= 3 and rets.size:
+            scol, smask = self._sentiment_column(visible, vis_sent)
+            all_cols.append(scol)
+            all_names.append("sentiment")
+            sentiment_feature_used = True
+            sentiment_missing = bool(smask[-1]) if smask.size else True
+
+        cols = all_cols[:n_feat] if rets.size else []
+        feature_matrix = np.column_stack(cols) if cols else np.empty((0, n_feat))
+        latest = tuple(float(c[-1]) for c in cols) if rets.size else ()
+        features = FeatureVector(meta=meta, names=tuple(all_names[:len(cols)] or all_names[:2]),
                                  values=latest, kind=QuantityKind.DETERMINISTIC)
 
         regime: Optional[RegimePosterior] = None
@@ -121,7 +144,33 @@ class AnalyticalPipeline:
             meta=meta, features=features, regime=regime, scenario=scenario,
             sentiment_available=bool(vis_sent), n_observations_used=len(visible),
             degraded=tuple(degraded),
+            sentiment_feature_used=sentiment_feature_used, sentiment_missing=sentiment_missing,
         )
+
+    def _sentiment_column(self, visible, vis_sent):
+        """Per-return-row causal point-in-time sentiment + missing mask.
+
+        Row j (the return between visible[j] and visible[j+1]) sees only sentiment available
+        at or before visible[j+1]'s availability time. Among eligible observations the most
+        recently available wins (contradictory same-time observations resolve to the latest).
+        Rows with no eligible/None-scored sentiment are imputed to 0.0 and flagged missing.
+        """
+        row_times = [visible[j + 1].meta.available_ts_ns for j in range(len(visible) - 1)]
+        ordered = sorted(vis_sent, key=lambda s: s.meta.available_ts_ns)
+        col = np.zeros(len(row_times))
+        mask = np.zeros(len(row_times), dtype=bool)
+        for i, rt in enumerate(row_times):
+            latest = None
+            for s in ordered:
+                if s.meta.available_ts_ns <= rt:
+                    latest = s
+                else:
+                    break
+            if latest is not None and latest.score is not None:
+                col[i] = float(latest.score)
+            else:
+                mask[i] = True
+        return col, mask
 
     # -- persistence via the canonical account database -----------------------
     @staticmethod

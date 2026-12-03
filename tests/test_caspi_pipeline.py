@@ -120,9 +120,11 @@ def test_persist_and_reconstruct(tmp_path):
 def test_failure_isolation_degrades_not_crashes():
     prices = _prices()
     obs = _market_obs(prices)
-    # HMM expects 3 features but the pipeline builds 2 -> regime stage fails, isolated.
-    bad = AnalyticalPipeline(_fitted_hmm(prices, n_features=3), MonteCarloEngine(seed=1),
-                             model_version="v")
+    # HMM expects 4 features but the pipeline builds at most 3 -> regime stage fails, isolated.
+    rets = np.diff(np.log(prices))
+    x4 = np.column_stack([rets, np.abs(rets), np.square(rets), np.cbrt(np.abs(rets))])
+    hmm4 = GaussianHMM(n_states=2, n_features=4, seed=0).fit(x4, n_iter=30)
+    bad = AnalyticalPipeline(hmm4, MonteCarloEngine(seed=1), model_version="v")
     result = bad.run(obs, as_of_ns=obs[-1].meta.available_ts_ns)
     assert "regime" in result.degraded
     assert result.regime is None
@@ -133,3 +135,85 @@ def test_zero_execution_surface():
     # Structural: the analytical pipeline exposes no order/venue/execution attributes.
     p = _pipeline(_prices())
     assert not any(hasattr(p, a) for a in ("order_manager", "venue", "submit", "execute"))
+
+
+# ---- sentiment-connected vertical slice (directive §2) -----------------------
+def _sent(score, available_ts, event_ts=None, label=""):
+    return SentimentObservation(
+        meta=ObservationMeta(event_ts_ns=event_ts or available_ts, available_ts_ns=available_ts,
+                             instrument_id="AAPL"),
+        score=score, label=label)
+
+
+def _sentiment_hmm(prices):
+    """3-feature HMM whose third column is a (noisy) sentiment feature."""
+    rng = np.random.default_rng(1)
+    rets = np.diff(np.log(prices))
+    X = np.column_stack([rets, np.abs(rets), rng.normal(0.0, 0.1, rets.size)])
+    return GaussianHMM(n_states=2, n_features=3, seed=0).fit(X, n_iter=40)
+
+
+def _spipeline(prices):
+    return AnalyticalPipeline(_sentiment_hmm(prices), MonteCarloEngine(seed=1),
+                              model_version="sv-1.0.0")
+
+
+def test_sentiment_is_consumed_into_feature_vector():
+    prices = _prices()
+    obs = _market_obs(prices)
+    as_of = obs[-1].meta.available_ts_ns
+    t = obs[5].meta.available_ts_ns
+    r_lo = _spipeline(prices).run(obs, as_of_ns=as_of, sentiment_obs=[_sent(-0.9, t)])
+    r_hi = _spipeline(prices).run(obs, as_of_ns=as_of, sentiment_obs=[_sent(0.9, t)])
+    assert r_lo.sentiment_feature_used and r_hi.sentiment_feature_used
+    # changing the eligible sentiment changes the assembled feature vector + HMM input
+    assert r_lo.features.values != r_hi.features.values
+    assert r_lo.features.values[-1] < 0 < r_hi.features.values[-1]
+    assert r_lo.regime is not None and r_hi.regime is not None  # flows into inference
+
+
+def test_missing_sentiment_flagged_not_neutral():
+    prices = _prices()
+    obs = _market_obs(prices)
+    as_of = obs[-1].meta.available_ts_ns
+    r = _spipeline(prices).run(obs, as_of_ns=as_of, sentiment_obs=None)
+    assert r.sentiment_available is False
+    assert r.sentiment_missing is True      # explicitly missing, not a neutral observation
+    assert r.regime is not None             # imputed-and-flagged; still runs
+
+
+def test_contradictory_sentiment_latest_available_wins():
+    prices = _prices()
+    obs = _market_obs(prices)
+    as_of = obs[-1].meta.available_ts_ns
+    t = obs[5].meta.available_ts_ns
+    sents = [_sent(-0.8, t), _sent(0.8, t + 1)]
+    r = _spipeline(prices).run(obs, as_of_ns=as_of, sentiment_obs=sents)
+    assert r.features.values[-1] > 0        # most-recently-available sentiment dominates
+
+
+def test_revised_article_sentiment_does_not_leak_backwards():
+    prices = _prices()
+    obs = _market_obs(prices)
+    early = obs[10].meta.available_ts_ns
+    revised = [_sent(0.9, available_ts=obs[50].meta.available_ts_ns)]  # available only later
+    r = _spipeline(prices).run(obs, as_of_ns=early, sentiment_obs=revised)
+    assert r.sentiment_available is False   # future revision invisible at the earlier decision
+
+
+def test_sentiment_slice_deterministic_and_persists(tmp_path):
+    prices = _prices()
+    obs = _market_obs(prices)
+    as_of = obs[-1].meta.available_ts_ns
+    s = [_sent(0.5, obs[5].meta.available_ts_ns)]
+    r1 = _spipeline(prices).run(obs, as_of_ns=as_of, sentiment_obs=s)
+    r2 = _spipeline(prices).run(obs, as_of_ns=as_of, sentiment_obs=s)
+    assert r1.features.values == r2.features.values
+    identity = DatabaseIdentity(account_key="PKOF", brokerage_account_id="A1",
+                               environment="paper", owner="o")
+    db = TradingDatabase.open(AccountDatabase(root=tmp_path, expected=identity), now_ns=1)
+    AnalyticalPipeline.persist(r1, db, key="sv-AAPL")
+    loaded = AnalyticalPipeline.load(db, account_key="PKOF", key="sv-AAPL")
+    db.close()
+    assert loaded.sentiment_feature_used is True
+    assert loaded.features.values == r1.features.values
