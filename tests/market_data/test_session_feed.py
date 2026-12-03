@@ -53,7 +53,9 @@ def test_policy_maps_sessions_to_mandatory_feeds():
     assert DEFAULT_SESSION_FEEDS[FeedSession.CLOSED][0] is None
     # IEX is a fallback for SIP sessions only, NEVER for overnight
     assert "iex" in DEFAULT_SESSION_FEEDS[FeedSession.REGULAR][1]
-    assert DEFAULT_SESSION_FEEDS[FeedSession.OVERNIGHT][1] == ()
+    # OVERNIGHT's only alternative is the DERIVED overnight feed (never iex) — addendum §B
+    assert DEFAULT_SESSION_FEEDS[FeedSession.OVERNIGHT][1] == ("overnight",)
+    assert "iex" not in DEFAULT_SESSION_FEEDS[FeedSession.OVERNIGHT][1]
 
 
 def test_select_preferred_and_closed():
@@ -75,11 +77,36 @@ def test_select_suspends_when_no_valid_feed():
     assert d.feed is None and d.reason == "no_valid_feed"
 
 
-def test_overnight_has_no_iex_substitute():
-    # BOATS unavailable overnight -> suspend, never silently fall to IEX.
+def test_select_overnight_preferred_is_execution_grade_boats():
+    d = select_feed(FeedSession.OVERNIGHT)
+    assert d.feed == "boats"
+    assert d.execution_grade is True  # real-time BOATS is execution-grade (when entitled)
+
+
+def test_overnight_falls_back_to_derived_overnight_not_iex():
+    # BOATS unavailable overnight -> the DERIVED overnight feed (data-only), NEVER IEX.
     d = select_feed(FeedSession.OVERNIGHT, available=lambda f: f != "boats")
+    assert d.feed == "overnight"
+    assert d.degraded is True
+    assert d.execution_grade is False  # derived -> not execution-grade (addendum §B)
+
+
+def test_overnight_suspends_when_boats_and_overnight_both_unavailable():
+    d = select_feed(FeedSession.OVERNIGHT, available=lambda f: f not in ("boats", "overnight"))
     assert d.feed is None
     assert d.reason == "no_valid_feed"
+    # IEX must never be selected for the overnight session
+    d2 = select_feed(FeedSession.OVERNIGHT, entitled=lambda f: f == "iex")
+    assert d2.feed != "iex"
+
+
+def test_delayed_sip_fallback_is_not_execution_grade():
+    # If SIP is unentitled and only delayed_sip were allowed, it would be data-only.
+    reg = select_feed(FeedSession.REGULAR)
+    assert reg.feed == "sip" and reg.execution_grade is True
+    # IEX fallback is still real-time execution-grade.
+    iexd = select_feed(FeedSession.REGULAR, entitled=lambda f: f != "sip")
+    assert iexd.feed == "iex" and iexd.execution_grade is True
 
 
 def test_controller_initial_applies_immediately():

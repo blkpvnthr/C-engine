@@ -23,6 +23,7 @@ from enum import Enum
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo
 
+from cengine.feed_registry import is_execution_grade
 from cengine.runtime.calendar import SessionPhase, is_trading_day, session_phase
 
 _ET = ZoneInfo("America/New_York")
@@ -83,21 +84,29 @@ def classify_feed_session(
 
 @dataclass(frozen=True, slots=True)
 class FeedDecision:
-    """The selected feed for a session. ``feed`` None means suspend new equity exposure."""
+    """The selected feed for a session. ``feed`` None means suspend new equity exposure.
+
+    ``execution_grade`` reflects the registry: delayed/indicative/derived feeds (e.g. the
+    derived ``overnight`` feed, ``delayed_sip``) are False, so a degraded data feed keeps
+    DATA flowing for monitoring/research while the eligibility layer still blocks
+    execution-grade actions on it (addendum §B).
+    """
 
     feed: Optional[str]
     reason: str
     degraded: bool = False  # using a fallback rather than the session's preferred feed
+    execution_grade: bool = False
 
 
-# Session -> (preferred feed, ordered fallbacks). The mandatory policy (M10.5.1):
-# SIP daytime, BOATS overnight, IEX fallback for the SIP sessions only. IEX is NEVER a
-# BOATS overnight substitute (directive), so OVERNIGHT has no equity fallback.
+# Session -> (preferred feed, ordered fallbacks). Mandatory policy (M10.5.1 + addendum §B):
+# SIP daytime (IEX fallback), BOATS overnight with the DERIVED overnight feed as a
+# data-only alternative. IEX is NEVER an overnight substitute; the derived overnight feed
+# is NOT execution-grade (enforced via FeedDecision.execution_grade + the eligibility layer).
 DEFAULT_SESSION_FEEDS: dict[FeedSession, tuple[Optional[str], tuple[str, ...]]] = {
     FeedSession.REGULAR: ("sip", ("iex",)),
     FeedSession.PRE_MARKET: ("sip", ("iex",)),
     FeedSession.AFTER_HOURS: ("sip", ("iex",)),
-    FeedSession.OVERNIGHT: ("boats", ()),
+    FeedSession.OVERNIGHT: ("boats", ("overnight",)),
     FeedSession.CLOSED: (None, ()),
 }
 
@@ -125,6 +134,7 @@ def select_feed(
                 candidate,
                 "preferred" if index == 0 else "fallback",
                 degraded=index != 0,
+                execution_grade=is_execution_grade(candidate),
             )
     return FeedDecision(None, "no_valid_feed", degraded=True)
 
@@ -200,4 +210,7 @@ class SessionFeedController:
             self._pending_count = 0
             return replace(decision, reason=f"switched_from_{previous}")
         # Holding the current feed while the new target is being confirmed.
-        return FeedDecision(self._current, "holding", degraded=decision.degraded)
+        return FeedDecision(
+            self._current, "holding", degraded=decision.degraded,
+            execution_grade=is_execution_grade(self._current) if self._current else False,
+        )
