@@ -67,3 +67,10 @@ overnight/execution-grade eligibility checks — **not** by assuming indicator s
   contamination, increments the connection generation + rejects stale events, restores
   eligibility only after the full lifecycle, keeps exits ungated, drives the clock tick
   (regular→SIP, closed→suspend), and leaves account01 (flag-off) byte-identical.
+- `tests/multi_account/test_marketengine_run_loop_integration.py` — drives the ACTUAL
+  `MarketEngine.run()` loop (real consumer + orchestrator + ingestion boundary) with an isolated
+  in-memory feed: a bar arriving mid-transition is **shed from the execution path**
+  (`health.transition_shed_bars`) while archival continues, and after resume bars rebuild the
+  indicators on the new feed; account-neutral provenance (feed/session/connection-generation/
+  data-quality) is derived at ingestion and carried into the persisted bronze `source_feed`;
+  delayed/derived (`overnight`) data is classified non-execution-grade.

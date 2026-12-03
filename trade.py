@@ -102,6 +102,12 @@ from cengine.instance_config import (
 )
 from cengine.integrity import verify_source_integrity
 from cengine.journal import AuditJournal
+from cengine.market_provenance import (
+    AggregationStatus,
+    DataQuality,
+    EventOrigin,
+    MarketDataProvenance,
+)
 from cengine.metrics import PortfolioMetrics, PortfolioMetricsCollector
 from cengine.parquet_journal import ParquetJournalStore
 from cengine.portfolio import AccountState, PositionBook
@@ -366,6 +372,11 @@ class EngineHealth:
     # §8: recoverable per-event market-data errors isolated by the consumer so a
     # single bad event can never terminate the engine (protection stays alive).
     market_data_errors: int = 0
+    # M10-F §6: bars shed from the EXECUTION-grade path (indicator/strategy updates +
+    # order routing) while a session-aware feed transition is in progress — stale/obsolete
+    # observations never contaminate recursive indicator state mid-switch. Data still
+    # archives/journals independently on the publish side. Zero on account01 (no orchestrator).
+    transition_shed_bars: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -660,6 +671,12 @@ class MarketEngine:
         # transition; the resume gate (_feed_indicators_ready) consumes it as evidence the
         # reconstruction actually ran before execution resumes (fail-closed otherwise).
         self._indicators_reseeded = False
+        # M10-F §7: the account-NEUTRAL provenance derived for the most recently ingested
+        # observation (feed/session/generation/origin/data-quality). Exposed for runtime
+        # health + persisted (bronze source_feed reflects the live feed during session-aware
+        # operation). None until the first event. Never carries consuming-account identity.
+        self._last_provenance: Any = None
+        self.session_id: Optional[str] = None
         # M10 DuckDB (§3): account-scoped canonical persistence. None/False -> legacy
         # (JSONL journal + Parquet replica only), so account01 is byte-for-byte
         # unaffected until an authorized migration.
@@ -2411,6 +2428,14 @@ class MarketEngine:
             channel = "trade"
         else:
             channel = "index"
+        # M10-F §7 (G14): derive account-neutral provenance for this observation at the
+        # normalization boundary so feed/session/connection-generation/origin/data-quality
+        # travel with it into persistence (the bronze source_feed below reflects the LIVE feed)
+        # and runtime health. Only under session-aware operation (account02) — account01's hot
+        # path is byte-identical. Never raises into ingestion. getattr-guarded so partial-
+        # construction test harnesses are unaffected.
+        if getattr(self, "_session_aware_feed", False):
+            self._last_provenance = self.current_provenance(event, channel=channel)
         self.market_gate.observe(event.symbol, event.timestamp_ns, channel=channel)
         # High-frequency quote/trade ticks persist to HDF5 (the archive) and
         # drive the gate/strategies, but are NOT written to the audit journal:
@@ -2475,7 +2500,16 @@ class MarketEngine:
         native 10000-tick scale; availability time = receipt time (point-in-time)."""
         ts = int(getattr(event, "timestamp_ns", 0))
         recv = int(getattr(event, "received_ns", ts) or ts)
-        feed = self._lakehouse.source_feed if self._lakehouse is not None else "internal"
+        # M10-F §7: prefer the LIVE per-event provenance feed (SIP/BOATS/IEX/overnight) during
+        # session-aware operation so the persisted bronze source_feed reflects the actual feed
+        # the observation came from, not a static session-start label. account01 (no provenance)
+        # keeps the lakehouse's configured source_feed — byte-identical. getattr-guarded for
+        # partial-construction test harnesses.
+        prov = getattr(self, "_last_provenance", None)
+        if prov is not None:
+            feed = prov.feed
+        else:
+            feed = self._lakehouse.source_feed if self._lakehouse is not None else "internal"
         base = {"symbol_id": event.symbol, "event_timestamp_ns": ts,
                 "receipt_timestamp_ns": recv, "availability_timestamp_ns": max(ts, recv),
                 "source_feed": feed, "sequence": int(getattr(event, "sequence", 0) or 0),
@@ -2725,6 +2759,23 @@ class MarketEngine:
         # feature/discovery) runs UNCONDITIONALLY. A closed session or a paused engine
         # must NEVER drop data or terminate the consumer — the engine runs 24/7 and only
         # ELECTIVE order routing is session-gated, as a nonfatal decision below (B1).
+        #
+        # M10-F §5/§6: the ONE exception is an in-flight session-aware feed transition. While
+        # the orchestrator is replacing/verifying a feed (not yet STEADY) this bar may be a
+        # stale/obsolete observation from the connection being torn down; feeding it into the
+        # recursive indicators (ATR/DMI/VWAP via _bar_observer + strategies.on_bar) would
+        # contaminate the state that was just reseeded for the target feed, and routing on it
+        # would act on unverified data. So shed it from the EXECUTION-grade path (counted, not
+        # silent). Independent ingestion continues: _publish_market_event already archived/
+        # journaled this event + derived its provenance on the publish side, and the freshness
+        # gate reads raw stream health, so VERIFYING still completes. After the transition
+        # resumes, bars rebuild the indicators on the new feed. account01 (no orchestrator) is
+        # unaffected — byte-identical. getattr-guarded so partial-construction test harnesses
+        # (which never build the orchestrator) are unaffected.
+        orch = getattr(self, "_feed_orchestrator", None)
+        if orch is not None and not orch.execution_ready:
+            self.health.transition_shed_bars += 1
+            return
         self.market_gate.require_fresh(event.symbol, event.received_ns)
         bar = Bar(
             symbol=event.symbol,
@@ -2869,6 +2920,72 @@ class MarketEngine:
             self.session_id = f"{feed}:{self._active_feed_session}"
         except Exception:  # noqa: BLE001
             self.session_id = feed
+
+    def current_provenance(self, event: "MarketEvent", *, channel: str) -> MarketDataProvenance:
+        """Derive the account-NEUTRAL provenance of a live observation at the ingestion
+        boundary (G14/§7). Carries feed/session/connection-generation/origin/data-quality so
+        provenance survives normalization, aggregation and persistence; it NEVER carries a
+        consuming-account id (strategy/risk/order/execution records are stamped with the
+        verified account separately — §6e). Data quality is execution-grade only for a real-time
+        streaming, registry-execution-grade feed; the derived ``overnight`` feed / delayed feeds
+        are classified non-execution-grade so the eligibility layer blocks execution-grade action
+        on them. Never raises into ingestion."""
+        try:
+            from cengine.feed_registry import is_execution_grade
+            from cengine.session_feed import classify_feed_session
+            feed = (self.stream.feed or self.config.alpaca_feed or "internal")
+            ts = int(getattr(event, "timestamp_ns", 0) or 0)
+            recv = int(getattr(event, "received_ns", ts) or ts)
+            session = classify_feed_session(ts).value if ts > 0 else ""
+            execution_grade = is_execution_grade(feed)
+            quality = (DataQuality.REALTIME_EXECUTABLE if execution_grade
+                       else DataQuality.DERIVED)
+            if channel == "bar":
+                agg = AggregationStatus.NATIVE
+            else:
+                agg = AggregationStatus.NOT_APPLICABLE
+            gen = 0
+            if self._feed_orchestrator is not None:
+                gen = int(getattr(self._feed_orchestrator, "connection_generation", 0) or 0)
+            else:
+                gen = int(getattr(self.stream, "connection_generation", 0) or 0)
+            eid = getattr(event, "trade_id", None)
+            return MarketDataProvenance(
+                symbol=event.symbol, provider="alpaca", feed=feed, session=session,
+                exchange_timestamp_ns=ts, ingestion_timestamp_ns=recv,
+                origin=EventOrigin.STREAMING, data_quality=quality,
+                aggregation_status=agg, connection_generation=gen,
+                event_id=str(eid) if eid is not None else None,
+                trade_conditions=tuple(getattr(event, "conditions", ()) or ()),
+            )
+        except Exception:  # noqa: BLE001 - provenance derivation must never block ingestion
+            return MarketDataProvenance(
+                symbol=getattr(event, "symbol", ""), provider="alpaca",
+                feed=(self.config.alpaca_feed or "internal"), session="",
+                exchange_timestamp_ns=int(getattr(event, "timestamp_ns", 0) or 0),
+                ingestion_timestamp_ns=int(getattr(event, "received_ns", 0) or 0),
+                origin=EventOrigin.STREAMING, data_quality=DataQuality.DERIVED)
+
+    def runtime_feed_status(self) -> dict:
+        """Account-neutral runtime feed/transition health (G11/§6 reporting). Exposes the
+        orchestrator transition state, active feed/session, connection generation, execution
+        readiness and the transition-shed counter so the transition is observable through health
+        reporting. account01 (no orchestrator) reports session_aware=False + legacy feed."""
+        orch = self._feed_orchestrator
+        prov = self._last_provenance
+        return {
+            "session_aware": bool(self._session_aware_feed),
+            "feed": (self.stream.feed if self.stream is not None else None),
+            "session_id": getattr(self, "session_id", None),
+            "transition_state": (orch.state.value if orch is not None else "steady"),
+            "execution_ready": (orch.execution_ready if orch is not None else True),
+            "connection_generation": (
+                int(getattr(orch, "connection_generation", 0)) if orch is not None else 0),
+            "transition_shed_bars": self.health.transition_shed_bars,
+            "last_provenance_feed": (prov.feed if prov is not None else None),
+            "last_provenance_execution_grade": (
+                prov.is_execution_grade() if prov is not None else None),
+        }
 
     async def _audit_order(
         self,
