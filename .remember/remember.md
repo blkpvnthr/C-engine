@@ -1,40 +1,40 @@
-# Handoff — M10-O.3 Tranche II operational observation (read-only)
+# Handoff — M10-C.2 convergence analysis (unified release NOT yet created)
 
-**Status: time-independent observation done; full 24h session is operator-supervised (pending).**
-Evidence commit `f5d0d18` on `m10-canonical-integration`. Observation release
-`m10-canonical-resilience-validated-local` @ `311002c` (immutable); frozen `9b1703d` preserved.
-`.env` never printed; nothing pushed; account01 not restarted; qq-trader untouched.
+**Status: convergence analyzed; additive merge verified clean; trade.py graft is a focused
+follow-up tranche — unified tag withheld (§16).** Analysis commit `60c090d` on
+`m10-canonical-integration`. Resilience-validated release `m10-canonical-resilience-validated-local`
+@ `311002c` immutable; all recovery tags preserved; nothing pushed; integration worktree/ref untouched.
 
-## Why the full session wasn't completed
-A continuous 24h pre-market→regular→after-hours→overnight observation exceeds a single agent turn,
-and a live-account full-runtime run is operator-supervised. Documented honestly (§3/§17) — no
-fabricated transitions/events/fills.
+## Key findings
+- Verified by an actual no-commit merge (then aborted): the **only conflict is `trade.py`**;
+  everything else (CASPI/CAPOE, options/news WS clients, sentiment modules, `schema.py` → `trading-1.1.0`
+  +optimization_proposals, proposal_store) **auto-merges clean**.
+- `trade.py` is a **1,155-line two-sided divergence**: operational side has all account02 runtime +
+  resilience (integration's `trade.py` has **zero** of them); integration side has Workstream A (DI
+  container `RuntimeDependencies`, run() decomposition `_spawn_runtime_tasks`/`_teardown`,
+  `build_engine`, MSIE sentiment shadow default-off, news/options streaming) — mine has none.
+- Correct base = **mine** (preserves safety-critical validated behavior); Workstream A must be grafted on.
+- Only `test_composition_root_di` + `test_runtime_stream_integration` depend on the graft; all other
+  integration tests are standalone and pass with my runtime.
 
-## Completed now (read-only, masked)
-- §4 mutation boundary: 23/23 revalidated; **0 mutations transmitted** to any brokerage endpoint.
-- §5 identity pinning: PASS. §6 **SIP reception PASS** (439 real SPY events pre-market); IEX/delayed
-  access OK (RTH pending).
-- §10 protective-order recovery: SOUND (ambiguous reconciled-before-replacement, `is_known` dedup,
-  single `OrderManager.submit` path; resilience adds suspend-while-degraded + exits-never-gated). No
-  defect.
-- §12 persistence/archival: 36 tests.
-- §13 integration drift inventory (read-only).
+## Why the unified tag was withheld
+A 1,155-line graft of a **live-trading runtime**, against a **moving** integration tip (advanced 3×
+this session: `112a44a`→`cd41e06`→`e6db96f` — concurrent session actively refactoring `trade.py`),
+cannot be completed + fully validated to a no-regression state in one turn. §16 gates the tag on full
+passing; I will not create it on unvalidated confidence.
 
-## ⚠ Integration drift (§13) — DO NOT MERGE; needs reconciliation
-Integration `112a44a` is **13 commits ahead** of our `311002c` (merge-base `5b1cd4f`): CASPI CAPOE/
-optimizer/covariance/proposal-store, options+news WS clients, MSIE sentiment wiring, and **Workstream A
-= decomposition of `MarketEngine.run()` + DI container**. **`trade.py` (+396/−89), `schema.py` (+22),
-`test_trading_db.py` overlap the resilience changes → future-merge conflict.** A semantic three-way
-reconciliation is required (ensure the resilience FSM + `_connectivity_gate` survive the run()
-decomposition). Operator-owned synchronization; keep the observation release immutable.
+## Staged reconciliation plan (reports/m10/convergence/M10C2_CONVERGENCE_ANALYSIS.md)
+Base trade.py on mine, then graft additively with validation gates:
+1. DI container + venue/stream factory seam (§6 — injects ReadOnlyExecutionVenue) → DI tests.
+2. `build_engine` + `run_engine(dependencies=)` → A4 tests.
+3. `run()` decomposition into `_spawn_runtime_tasks`/`_teardown` preserving ALL my tasks (feed
+   orchestrator, resilience reconciliation, protective exit, …) → run-loop + feed-transition +
+   resilience + A3 inspect.getsource tests.
+4. MSIE sentiment shadow (detached, default-off, never orders) → sentiment tests.
+5. News/options streaming (detached, flag-gated, data-only) → stream-integration test.
+6. Full union-suite revalidation → then create `m10-canonical-unified-release-local` (§16).
 
-## Operational matrix (§14)
-G3/G8/G18 PASS · G7/G15 PASS(isolated) · G9/G12 BLOCKED(overnight timing) · G10 PARTIAL(RTH pending) ·
-G11/G13/G14/G19 NOT EXECUTED(live). Reports: `reports/m10/operational/tranche2/`.
-
-## Next (operator)
-1. Full-session live observation: run the canonical runtime (account02 LIVE) with its venue wrapped by
-   `ReadOnlyExecutionVenue` + a transmitted-mutation counter asserted == 0; capture the §8 metrics
-   across the session → G11/G13/G14/G19 live.
-2. RTH IEX/SIP reception (G10); overnight 20:00–04:00 ET BOATS probe (G12) via `readonly_probe.py`.
-3. Integration-drift reconciliation proposal (above). Stages F–L + activation need separate auth.
+## Next
+Execute the staged graft against a **settled** integration tip (operator-coordinated; the branch is
+actively moving). Checkpoint: `m10-canonical-preconvergence-local` @ `311002c`. Keep the resilience
+release immutable until the unified release is fully validated.
