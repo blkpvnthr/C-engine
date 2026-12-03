@@ -982,6 +982,7 @@ class MarketEngine:
         _extra_eligibility_checks: tuple = ()
         if self._session_aware_feed:
             try:
+                from cengine.feed_registry import is_execution_grade as _is_exec_grade
                 from cengine.session_feed import (
                     SessionFeedController,
                     classify_feed_session,
@@ -1010,7 +1011,19 @@ class MarketEngine:
                     return "" if (orch is None or orch.execution_ready) \
                         else "feed_transition_in_progress"
 
-                _extra_eligibility_checks = (_transition_gate,)
+                def _feed_quality_gate(symbol, side, now_ns):
+                    # M10-C §6: a non-execution-grade ACTIVE feed (the derived "overnight" feed,
+                    # delayed_sip) can reconstruct state but must NEVER authorize execution-grade
+                    # action. Block elective entries while such a feed is live. Exits are never
+                    # reached here (evaluate() short-circuits exit sides before extra_checks). An
+                    # unknown/custom feed defers to the other gates (legacy behavior). The native
+                    # C++ RiskEngine remains the mandatory final authority regardless.
+                    feed = getattr(self.stream, "feed", None)
+                    if not feed:
+                        return ""
+                    return "" if _is_exec_grade(feed) else "non_execution_grade_feed"
+
+                _extra_eligibility_checks = (_transition_gate, _feed_quality_gate)
                 LOGGER.info("session-aware feed orchestration ENABLED (account=%s)",
                             getattr(self._instance, "account_id", "?"))
             except Exception as exc:  # noqa: BLE001 - never block startup
@@ -2878,18 +2891,46 @@ class MarketEngine:
         each strategy stays window-gated and volatility sizing falls back to configured shares
         until the new feed re-warms the indicators. Records that a reconstruction ran so the
         resume gate (_feed_indicators_ready) has evidence before execution resumes. Never
-        raises into the transition driver."""
+        raises into the transition driver.
+
+        FAIL-CLOSED (M10-C §6): the reconstruction flag is set ONLY if BOTH reseeds ran clean —
+        a failed reseed leaves _feed_indicators_ready False so the transition stays suspended
+        rather than resuming on possibly-contaminated indicator state. In addition, any
+        pre-transition observations still buffered in the strategy-event queue are drained here
+        so a FIFO-buffered OLD-feed bar cannot be consumed AFTER the transition resumes (STEADY)
+        and contaminate the reseeded target-feed indicators (closes the buffered-before-switch
+        gap the execution_ready-based shed guard alone leaves open)."""
+        reseeded_ok = True
         try:
             self.strategies.reseed()
         except Exception as exc:  # noqa: BLE001 - reseed must never crash the transition
+            reseeded_ok = False
             LOGGER.warning("strategy indicator reseed failed on '%s': %s", reason, exc)
         if self._atr_reseeder is not None:
             try:
                 self._atr_reseeder(None)  # reseed ALL symbols (whole-feed transition)
             except Exception as exc:  # noqa: BLE001
+                reseeded_ok = False
                 LOGGER.warning("ATR reseed failed on '%s': %s", reason, exc)
-        self._indicators_reseeded = True
-        LOGGER.info("indicators reseeded for feed transition (%s)", reason)
+        # Drain buffered pre-transition observations (get_nowait is synchronous -> atomic vs the
+        # concurrent consumer on the same single-threaded loop). Shedding during the transition
+        # window is already the policy; this additionally drops anything queued BEFORE the switch
+        # so it cannot be processed post-STEADY on the new feed.
+        drained = 0
+        try:
+            _q = self.strategy_events.queue
+            while True:
+                try:
+                    _q.get_nowait()
+                    _q.task_done()
+                    drained += 1
+                except asyncio.QueueEmpty:
+                    break
+        except Exception as exc:  # noqa: BLE001
+            LOGGER.warning("strategy-event drain on suspend failed: %s", exc)
+        self._indicators_reseeded = reseeded_ok
+        LOGGER.info("indicators reseeded=%s drained=%d for feed transition (%s)",
+                    reseeded_ok, drained, reason)
 
     def _feed_indicators_ready(self, feed: str) -> bool:
         """Resume gate for a feed transition (coordinator step 9; G11/§7/§8 hook).

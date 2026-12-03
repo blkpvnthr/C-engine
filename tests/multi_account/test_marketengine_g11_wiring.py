@@ -79,7 +79,9 @@ def test_flag_on_builds_orchestrator_and_transition_gate(tmp_path, monkeypatch):
     assert engine._session_aware_feed is True
     assert engine._feed_orchestrator is not None
     checks = engine.execution_eligibility._extra_checks
-    assert len(checks) == 1
+    # M10-C §6: two session-aware extra-checks — the transition gate + the execution-grade
+    # feed-quality gate (non-execution-grade feeds block elective entries).
+    assert len(checks) == 2
     gate = checks[0]
     # orchestrator starts SUSPENDED (fail-closed) -> entries blocked, exits never gated
     assert gate("QQQ", LONG, 1) == "feed_transition_in_progress"
