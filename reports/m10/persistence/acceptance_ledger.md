@@ -42,6 +42,7 @@ operational acceptance, **PROD** = production authorization. Legend: ✅ done ·
 | CASPI.0 intelligence inventory | ✅ | ✅ | `reports/m10/caspi/caspi0_intelligence_inventory.md` |
 | CASPI.3 Gaussian HMM baseline | ✅ | ✅ | `learning/regime_models/gaussian_hmm.py` (9 tests; log-space; causal filter/predict; Viterbi; persistence) |
 | CASPI.5 Monte Carlo scenario engine | ✅ | ✅ | `cengine/caspi/monte_carlo.py` (6 tests; GBM+bootstrap; VaR/CVaR/MAE/MFE); complements existing portfolio VaR |
+| CASPI §8 integrated analytical vertical slice | ✅ | ✅ | `cengine/caspi/pipeline.py` (8 tests): obs→features→causal HMM→Monte Carlo→persist/reconstruct; PIT + missing-modality + reproducible + failure-isolation + zero-execution. Gates advanced inference. |
 | CASPI.1 unified intelligence contracts | ✅ | ✅ | `cengine/caspi/contracts.py` (14 contracts + meta + QuantityKind/Availability + point_in_time/no-future-leakage + HMM/MC adapters; 10 tests) |
 | CASPI.2 MSIE integration | ◐ | ◐ | sentiment subtree integrated (additive, advisory/DORMANT, 72 tests green); remaining: trade.py re-wire + account-scoping + FeedManager subordination + persistence-worker routing |
 | CASPI.3 advanced regime / Bayesian / Kalman / particle | ☐ | ☐ | HSMM/GMM-HMM/MS-reg + Bayesian engine + state-space — greenfield |
