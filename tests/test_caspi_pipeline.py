@@ -138,11 +138,11 @@ def test_zero_execution_surface():
 
 
 # ---- sentiment-connected vertical slice (directive §2) -----------------------
-def _sent(score, available_ts, event_ts=None, label=""):
+def _sent(score, available_ts, *, obs_id="", source="", revision=0, event_ts=None, label=""):
     return SentimentObservation(
         meta=ObservationMeta(event_ts_ns=event_ts or available_ts, available_ts_ns=available_ts,
                              instrument_id="AAPL"),
-        score=score, label=label)
+        score=score, label=label, observation_id=obs_id, source=source, revision=revision)
 
 
 def _sentiment_hmm(prices):
@@ -182,14 +182,53 @@ def test_missing_sentiment_flagged_not_neutral():
     assert r.regime is not None             # imputed-and-flagged; still runs
 
 
-def test_contradictory_sentiment_latest_available_wins():
+def test_revision_latest_wins_not_a_contradiction():
+    # Same observation_id = revisions of ONE observation -> latest revision wins, no conflict.
     prices = _prices()
     obs = _market_obs(prices)
     as_of = obs[-1].meta.available_ts_ns
     t = obs[5].meta.available_ts_ns
-    sents = [_sent(-0.8, t), _sent(0.8, t + 1)]
+    sents = [_sent(-0.8, t, obs_id="A", revision=0), _sent(0.8, t + 1, obs_id="A", revision=1)]
     r = _spipeline(prices).run(obs, as_of_ns=as_of, sentiment_obs=sents)
-    assert r.features.values[-1] > 0        # most-recently-available sentiment dominates
+    assert r.features.values[-1] > 0        # latest revision used
+    assert r.sentiment_disagreement == 0.0  # a revision is not a contradiction
+    assert not r.sentiment_abstained
+
+
+def test_independent_contradiction_quantified_and_abstains():
+    prices = _prices()
+    obs = _market_obs(prices)
+    as_of = obs[-1].meta.available_ts_ns
+    t = obs[5].meta.available_ts_ns
+    # two INDEPENDENT sources, strongly opposite, both fresh -> conflict, not last-write-wins
+    sents = [_sent(-0.9, t, obs_id="A", source="rssA"), _sent(0.9, t, obs_id="B", source="rssB")]
+    r = _spipeline(prices).run(obs, as_of_ns=as_of, sentiment_obs=sents)
+    assert r.sentiment_disagreement > 0.0
+    assert r.sentiment_abstained
+    assert r.meta.predictive_uncertainty is not None and r.meta.predictive_uncertainty > 0.0
+
+
+def test_independent_agreement_does_not_abstain():
+    prices = _prices()
+    obs = _market_obs(prices)
+    as_of = obs[-1].meta.available_ts_ns
+    t = obs[5].meta.available_ts_ns
+    sents = [_sent(0.6, t, obs_id="A", source="a"), _sent(0.8, t, obs_id="B", source="b")]
+    r = _spipeline(prices).run(obs, as_of_ns=as_of, sentiment_obs=sents)
+    assert not r.sentiment_abstained
+    assert r.features.values[-1] > 0
+
+
+def test_stale_independent_observation_is_down_weighted():
+    prices = _prices()
+    obs = _market_obs(prices)
+    as_of = obs[-1].meta.available_ts_ns
+    stale_t = obs[2].meta.available_ts_ns
+    fresh_t = obs[115].meta.available_ts_ns
+    sents = [_sent(-0.9, stale_t, obs_id="A", source="a"),
+             _sent(0.3, fresh_t, obs_id="B", source="b")]
+    r = _spipeline(prices).run(obs, as_of_ns=as_of, sentiment_obs=sents)
+    assert r.features.values[-1] > 0        # freshness weighting -> the fresh signal dominates
 
 
 def test_revised_article_sentiment_does_not_leak_backwards():

@@ -41,6 +41,8 @@ class AnalyticalResult:
     degraded: tuple[str, ...]
     sentiment_feature_used: bool = False
     sentiment_missing: bool = False
+    sentiment_disagreement: float = 0.0
+    sentiment_abstained: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -53,6 +55,8 @@ class AnalyticalResult:
             "degraded": list(self.degraded),
             "sentiment_feature_used": self.sentiment_feature_used,
             "sentiment_missing": self.sentiment_missing,
+            "sentiment_disagreement": self.sentiment_disagreement,
+            "sentiment_abstained": self.sentiment_abstained,
         }
 
     @classmethod
@@ -67,6 +71,8 @@ class AnalyticalResult:
             degraded=tuple(d.get("degraded", [])),
             sentiment_feature_used=bool(d.get("sentiment_feature_used", False)),
             sentiment_missing=bool(d.get("sentiment_missing", False)),
+            sentiment_disagreement=float(d.get("sentiment_disagreement", 0.0)),
+            sentiment_abstained=bool(d.get("sentiment_abstained", False)),
         )
 
 
@@ -85,6 +91,29 @@ class AnalyticalPipeline:
         visible = point_in_time(market_obs, as_of_ns)
         vis_sent = point_in_time(sentiment_obs or [], as_of_ns)
         prices = [float(o.price_ticks) for o in visible if o.price_ticks is not None]
+        degraded: list[str] = []
+        arr = np.asarray(prices, dtype=float)
+        rets = np.diff(np.log(arr)) if arr.size >= 2 else np.array([])
+        n_feat = int(self.hmm.n_features)
+
+        # Feature assembly: log-return + abs, plus a causal point-in-time sentiment column
+        # when the fitted model expects it. The sentiment join is per-row causal (a later or
+        # revised observation cannot affect an earlier row); missing sentiment is imputed but
+        # FLAGGED (never silently neutral); independent conflicting evidence is quantified
+        # (disagreement) and may abstain rather than apply last-write-wins.
+        all_cols = [rets, np.abs(rets)]
+        all_names = ["log_return", "abs_log_return"]
+        sentiment_feature_used = False
+        sentiment_missing = False
+        disagreement = 0.0
+        abstained = False
+        if n_feat >= 3 and rets.size:
+            scol, smask, disagreement, abstained = self._resolve_sentiment_series(visible, vis_sent)
+            all_cols.append(scol)
+            all_names.append("sentiment")
+            sentiment_feature_used = True
+            sentiment_missing = bool(smask[-1]) if smask.size else True
+
         inst = instrument_id or (visible[-1].meta.instrument_id if visible else None)
         meta = ObservationMeta(
             event_ts_ns=(visible[-1].meta.event_ts_ns if visible else as_of_ns),
@@ -93,27 +122,8 @@ class AnalyticalPipeline:
             asset_class=(visible[-1].meta.asset_class if visible else None),
             account_scope=account_scope,
             model_version=self.model_version,
+            predictive_uncertainty=(disagreement if sentiment_feature_used else None),
         )
-        degraded: list[str] = []
-
-        arr = np.asarray(prices, dtype=float)
-        rets = np.diff(np.log(arr)) if arr.size >= 2 else np.array([])
-        n_feat = int(self.hmm.n_features)
-
-        # Feature assembly: log-return + abs, plus a point-in-time sentiment column when the
-        # fitted model expects it. The sentiment join is causal per row (a later/revised
-        # sentiment observation cannot affect an earlier row), and missing sentiment is
-        # imputed-to-0 but FLAGGED (never silently treated as a neutral observation).
-        all_cols = [rets, np.abs(rets)]
-        all_names = ["log_return", "abs_log_return"]
-        sentiment_feature_used = False
-        sentiment_missing = False
-        if n_feat >= 3 and rets.size:
-            scol, smask = self._sentiment_column(visible, vis_sent)
-            all_cols.append(scol)
-            all_names.append("sentiment")
-            sentiment_feature_used = True
-            sentiment_missing = bool(smask[-1]) if smask.size else True
 
         cols = all_cols[:n_feat] if rets.size else []
         feature_matrix = np.column_stack(cols) if cols else np.empty((0, n_feat))
@@ -145,32 +155,57 @@ class AnalyticalPipeline:
             sentiment_available=bool(vis_sent), n_observations_used=len(visible),
             degraded=tuple(degraded),
             sentiment_feature_used=sentiment_feature_used, sentiment_missing=sentiment_missing,
+            sentiment_disagreement=disagreement, sentiment_abstained=abstained,
         )
 
-    def _sentiment_column(self, visible, vis_sent):
-        """Per-return-row causal point-in-time sentiment + missing mask.
+    @staticmethod
+    def _resolve_one(eligible, row_time):
+        """Resolve the sentiment value for one row from its eligible observations.
 
-        Row j (the return between visible[j] and visible[j+1]) sees only sentiment available
-        at or before visible[j+1]'s availability time. Among eligible observations the most
-        recently available wins (contradictory same-time observations resolve to the latest).
-        Rows with no eligible/None-scored sentiment are imputed to 0.0 and flagged missing.
+        Revisions (same non-empty observation_id) collapse to the latest revision available
+        (latest wins — not a contradiction). The remaining INDEPENDENT observations are
+        combined by freshness weight; disagreement is the freshness-weighted dispersion, and a
+        strong sign conflict abstains rather than applying last-write-wins.
+
+        Returns (value, missing, disagreement, abstained).
         """
+        groups: dict = {}
+        for idx, s in enumerate(eligible):
+            key = s.observation_id or f"__anon_{idx}"
+            cur = groups.get(key)
+            rank = (s.meta.available_ts_ns, s.revision)
+            if cur is None or rank > (cur.meta.available_ts_ns, cur.revision):
+                groups[key] = s
+        effective = [s for s in groups.values() if s.score is not None]
+        if not effective:
+            return 0.0, True, 0.0, False
+        if len(effective) == 1:
+            return float(effective[0].score), False, 0.0, False
+        weights = np.array([1.0 / (1.0 + max(0, row_time - s.meta.available_ts_ns))
+                            for s in effective])
+        scores = np.array([float(s.score) for s in effective])
+        wsum = weights.sum()
+        value = float((weights * scores).sum() / wsum)
+        disagreement = float(np.sqrt((weights * (scores - value) ** 2).sum() / wsum))
+        abstained = bool(np.any(scores > 0.2) and np.any(scores < -0.2))  # strong sign conflict
+        return value, False, disagreement, abstained
+
+    def _resolve_sentiment_series(self, visible, vis_sent):
+        """Per-return-row causal resolution. Returns (col, missing_mask, last_disagreement,
+        last_abstained). Row j sees only sentiment available at/<= visible[j+1]'s time."""
         row_times = [visible[j + 1].meta.available_ts_ns for j in range(len(visible) - 1)]
         ordered = sorted(vis_sent, key=lambda s: s.meta.available_ts_ns)
         col = np.zeros(len(row_times))
         mask = np.zeros(len(row_times), dtype=bool)
+        last_dis = 0.0
+        last_abs = False
         for i, rt in enumerate(row_times):
-            latest = None
-            for s in ordered:
-                if s.meta.available_ts_ns <= rt:
-                    latest = s
-                else:
-                    break
-            if latest is not None and latest.score is not None:
-                col[i] = float(latest.score)
-            else:
-                mask[i] = True
-        return col, mask
+            eligible = [s for s in ordered if s.meta.available_ts_ns <= rt]
+            value, missing, dis, abst = self._resolve_one(eligible, rt)
+            col[i] = value
+            mask[i] = missing
+            last_dis, last_abs = dis, abst
+        return col, mask, last_dis, last_abs
 
     # -- persistence via the canonical account database -----------------------
     @staticmethod
