@@ -159,6 +159,9 @@ class SentimentObservation(_Serial):
     meta: ObservationMeta
     score: Optional[float] = None
     label: str = ""
+    observation_id: str = ""     # stable id of the underlying observation; revisions share it
+    source: str = ""             # provenance (distinct sources = independent evidence)
+    revision: int = 0            # revision number of the same observation
     kind: QuantityKind = QuantityKind.MODEL_DERIVED
 
 
