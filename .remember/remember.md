@@ -1,35 +1,37 @@
-# Handoff — M10-C.1 canonical release FROZEN
+# Handoff — M10-O Tranche I (operational verification, Stages A–E)
 
-**Status: FROZEN.** Tag `m10-canonical-release-frozen-local` @ `9b1703d` (tree `ddee4cf`), in
-isolated worktree `/Users/blkpvnthr/C-engine/.claude/worktrees/m10-canonical`
-(branch `m10-canonical-integration`). Full combined regression **1710 passed / 19 skipped /
-0 failed**. account01 byte-identical; nothing pushed/merged; live PIDs 17177/48850 untouched.
-**HOLD further feature development pending operational verification.**
+**Status: DONE (credential-free parts) + OPERATOR ACTION REQUIRED (authenticated parts).**
+Evidence commit `41af9c8` on `m10-canonical-integration` (isolated worktree
+`.claude/worktrees/m10-canonical`). Frozen release tag `m10-canonical-release-frozen-local` @
+`9b1703d` **UNMOVED** (frozen tree preserved; evidence added after the freeze). Nothing pushed.
 
-## What shipped (M10-C.1)
-Synchronized the one integration commit added since convergence (`5b1cd4f` CASPI §2 refinement —
-analytical only) into the canonical lineage, then froze the release candidate.
-- §3 ownership: integration tip verified stable/quiescent; sync merges the pinned immutable commit
-  INTO the canonical branch in the isolated worktree — the integration ref (`5b1cd4f`) and its
-  worktree were never written. Pre-sync checkpoint `m10-canonical-presync-local` @ `4acf157`.
-- Zero conflicts (disjoint lineages). CASPI remains advisory-only (re-verified).
-- 1710 = 1707 + 3 new CASPI tests. 19 skips = data-absent self-skips (membership cache / lakehouse
-  corpus / ATPI corpus). Ruff clean; credential/artifact scan clean.
-- Deliverables: `reports/m10/account02/M10C1_RELEASE_FREEZE.md` (full §8/§11 report) +
-  `M10O_OPERATIONAL_VERIFICATION_PACKAGE.md` (12 independently-authorized operational stages A-L).
+## Credential-access blocker (the key fact)
+Alpaca credentials live ONLY in `/Users/blkpvnthr/C-engine/.env` (agent must never read it) and are
+UNSET in the agent environment. So the agent CANNOT run the authenticated stages (A account identity,
+B entitlement, live-D observation, G12). Delivered as **operator-run masked tooling**:
+`reports/m10/operational/tranche1/readonly_probe.py` (fail-closed cred resolution, read-only
+`/v2/account` + minimal data probe, prints only masked results, no order endpoint, data probe gated
+by `--confirm-data-probe`).
 
-## Tag lineage (all preserved, unmoved)
-account02: `...engineering`(6c6372c) → `...engineering-complete-local`(50b70bd) →
-`...indicator-hardened-local`(0d8296e) → `...runtime-closed-local`(5c7e1d7).
-canonical: merge `f37b8db` → hardening `4acf157` (=`m10-canonical-integration-local` =
-`m10-canonical-presync-local`) → sync `d635cf6` → freeze `9b1703d`
-(=`m10-canonical-release-frozen-local`).
+## Executed credential-free (real evidence)
+- Stage C config contract: 43 tests + live fail-closed demo (account02 never falls back to account01).
+- Stage D execution-disabled safety boundary: 56 tests (exits never gated; non-exec-grade feed gate;
+  emergency controls; native RiskEngine authority).
+- Stage E capacity/prioritization: 54 tests (risk-monitored symbols never evicted).
+- Isolated persistence (§10): 42 tests on isolated DBs.
 
-## Next (operator-owned; each independently authorized — see M10-O package)
-- Adopt the frozen candidate onto `integration/m10-persistence-on-account2` (operator re-merge; its
-  ref may advance again beyond `5b1cd4f`).
-- Operational stages A-L: read-only account-identity verification → SIP/BOATS entitlement → config →
-  execution-disabled observation → capacity → (migration plan/backup) → service cutover → paper
-  activation → emergency/rollback rehearsal → overnight authorization. Connectivity verification does
-  NOT require production migration.
-- **G12 remains BLOCKED** until real-time BOATS ingestion is actually observed. No push/merge to main.
+## Operational acceptance (no mocked-as-operational-PASS)
+G7 PASS(isolated) · G10 PASS(policy) · G3 isolation-PASS + live-distinctness BLOCKED(operator) ·
+G8/G11/G13/G14/G15/G19 NOT EXECUTED(live) · **G9/G12 BLOCKED** (no live BOATS).
+Reports: `reports/m10/operational/tranche1/` (FROZEN_RELEASE_MANIFEST, OPERATIONAL_VERIFICATION_TRANCHE1,
+readonly_probe.py).
+
+## Next (operator)
+1. Run `readonly_probe.py --account account01/account02 --stage A`; confirm distinct
+   `account_number_sha_last6`; set `CENGINE_EXPECTED_ACCOUNT_NUMBER2`; paste masked output → closes G3.
+2. `--stage B --confirm-data-probe` per feed (account02 first; account01 only when its runtime isn't
+   holding the data connection) → entitlement matrix + G8/G10 live.
+3. Overnight Stage-B BOATS probe during an eligible session → G12 evidence or exact blocker.
+4. Operator-run execution-disabled observation across a session → G11/G13/G14/G19 live.
+Stages F–L require SEPARATE authorization. account01 C-Engine (PID 17177) was not running; qq-trader
+(48850) untouched.
