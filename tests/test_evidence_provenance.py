@@ -25,5 +25,23 @@ def test_paper_classes_identified_and_distinct_from_live():
     assert EvidenceProvenance.HISTORICAL_SIMULATED.is_paper is False
 
 
-def test_all_eleven_provenance_classes_present():
-    assert len(list(EvidenceProvenance)) == 11
+def test_m10_multi_asset_provenance_present_and_non_profitable():
+    """M10.3: crypto/overnight observations are intelligence-only, never profitability."""
+    m10 = (EvidenceProvenance.HISTORICAL_CRYPTO_REPLAY,
+           EvidenceProvenance.LIVE_CRYPTO_OBSERVATION,
+           EvidenceProvenance.LIVE_CRYPTO_ORDERBOOK,
+           EvidenceProvenance.HISTORICAL_BOATS_REPLAY,
+           EvidenceProvenance.LIVE_OVERNIGHT_INDICATIVE)
+    for p in m10:
+        assert p.profitability_claim_allowed is False, p
+        assert p.is_paper is False, p
+    # Overnight/BOATS data is delayed/indicative; live crypto and genuine-live are not.
+    assert EvidenceProvenance.LIVE_OVERNIGHT_INDICATIVE.is_delayed is True
+    assert EvidenceProvenance.HISTORICAL_BOATS_REPLAY.is_delayed is True
+    assert EvidenceProvenance.LIVE_CRYPTO_OBSERVATION.is_delayed is False
+    assert EvidenceProvenance.GENUINE_LIVE.is_delayed is False
+
+
+def test_provenance_taxonomy_count():
+    # 11 original + 5 M10 multi-asset/session observations
+    assert len(list(EvidenceProvenance)) == 16
