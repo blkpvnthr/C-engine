@@ -22,3 +22,7 @@ Sec review: M10-F indicator context (IndicatorContext dataclass, ContinuityGuard
 ## 00:16 | worktree-M10
 
 DuckDB persistence foundation (account-identity, journal-integrity, schema-migration, worker), account2 convergence (e3d23e1→6c6372c merge), CASPI recon+HMM/MC/contracts+sentiment-start, 1327→1548 tests, ruff-clean, integration-canonical.
+## 00:17 | worktree-account2
+M10-F indicator-continuity: fixed _on_feed_suspended broken ref, wired ATR+VWAP+strategy reseed on transitions (IndicatorReadiness+ContinuityGuard gates), session_aware_vwap_key pluggable (legacy-UTC default → acct01 compat), DIBBConfig+trade.py+strategies.py+indicator_context integrated, 17 tests pass, end-to-end runtime integration test in progress.
+## 14:45 | worktree-m10-integration
+Converged DuckDB persistence w/ account2 (1,620+ tests); CASPI.1 unified contracts (14 types), sentiment subsystem (72 tests), Gaussian HMM, Monte Carlo; validated sentiment→HMM→Monte Carlo analytical pipeline end-to-end (13 tests, causal PIT, missing-modality handling).
