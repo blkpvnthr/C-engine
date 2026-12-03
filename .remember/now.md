@@ -1,5 +1,9 @@
 
-## 11:37 | worktree-account2
-Converged M10 operational (resilience-validated 311002c, 1755✓) + M10-C integration freeze (9b1703d, 1710✓), ran M10-O auth verification (G3/G8 PASS), withheld M10-C.2 unified tag (Workstream A graft 1155-line trade.py too risky to rush), began M11 portfolio-ownership remediation TDD (reproduced defect, regression test written, fix applied, 20/20 pass).
-## 15:20 | worktree-M10
-Completed staged comp-root DI (A1–A4, behavior-preserving) + MSIE + news/options clients; deployed CAPOE core (persistence/capital/frontier/scheduler); HDF5→Parquet converter; continuous-runtime milestone (1783 tests); began canonical evaluator.
+## 07:30 | m11
+
+M11 accounting: ownership divergence fixed (1766 tests), execution-acceptance contract routed at trade.py chokepoint; M10 ops validated (broker resilience + readonly boundary); account02=LIVE; M10-C.2 deferred (Workstream A trade.py conflict requires staged merge).
+## 12:39 | workstream-a
+
+Completed deferred Workstream A (8 commits: composition-root DI A1–A4 + sentiment wiring + news/options streaming); continuous-runtime core delivered (scheduler + typed CAPOE persistence + capital semantics + efficient frontier + opportunity-cost, end-to-end tested both accounts, zero execution); HDF5→Parquet converter; canonical evaluator default + decision-evidence lineage started; 1789 tests green.
+## 13:23 | worktree-account2
+Security audit of M10 session-aware feed transition logic (trade.py provenance derivation + bar-shed gate + runtime_feed_status() reporter; new 480-line integration test with 17 scenarios) — zero vulns, fail-closed additive changes.
