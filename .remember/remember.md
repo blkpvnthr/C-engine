@@ -1,40 +1,39 @@
-# Handoff — M10-C.2 convergence analysis (unified release NOT yet created)
+# Handoff — M11 portfolio accounting remediation (core done)
 
-**Status: convergence analyzed; additive merge verified clean; trade.py graft is a focused
-follow-up tranche — unified tag withheld (§16).** Analysis commit `60c090d` on
-`m10-canonical-integration`. Resilience-validated release `m10-canonical-resilience-validated-local`
-@ `311002c` immutable; all recovery tags preserved; nothing pushed; integration worktree/ref untouched.
+**Status: core defect fixed + validated (M11.0–M11.2, M11.5); M11.3/4/6/7/8/9 remain.**
+Checkpoint tag `m11-accounting-remediation-local` @ `9155c29` on branch `m11-portfolio-accounting`
+(isolated worktree `.claude/worktrees/m11`), based at `m11-baseline-local` @ `311002c`. Full
+regression **1766 passed / 19 skipped / 0 failed**; ruff clean; no native changes; no production
+service/brokerage state touched; no risk control weakened.
 
-## Key findings
-- Verified by an actual no-commit merge (then aborted): the **only conflict is `trade.py`**;
-  everything else (CASPI/CAPOE, options/news WS clients, sentiment modules, `schema.py` → `trading-1.1.0`
-  +optimization_proposals, proposal_store) **auto-merges clean**.
-- `trade.py` is a **1,155-line two-sided divergence**: operational side has all account02 runtime +
-  resilience (integration's `trade.py` has **zero** of them); integration side has Workstream A (DI
-  container `RuntimeDependencies`, run() decomposition `_spawn_runtime_tasks`/`_teardown`,
-  `build_engine`, MSIE sentiment shadow default-off, news/options streaming) — mine has none.
-- Correct base = **mine** (preserves safety-critical validated behavior); Workstream A must be grafted on.
-- Only `test_composition_root_di` + `test_runtime_stream_integration` depend on the graft; all other
-  integration tests are standalone and pass with my runtime.
+## Defect + fix
+Root cause: `PositionBook.replace_from_broker` required `sum(strategy_ownership) == broker.quantity`,
+which fails whenever a position has exposure not owned by any strategy (broker imports / external
+trades / corporate actions) — the reproduced DIA case.
+- **M11.1** explicit `Position.unattributed`; invariant `quantity == sum(strategy_quantities) +
+  unattributed`; ownership only from fills; `unattributed = broker − attributed`; unexplained
+  discrepancies (attributed exceeds/contradicts broker) FAIL via `_attributed_contained()`.
+- **M11.2** atomic reconciliation (build+validate candidate before commit; failure leaves state
+  unchanged).
+- **M11.5** `_allocate_fill()` — reducing fills reduce existing exposure (own → unattributed →
+  others), never book artificial `protective_exit = −N`.
+- TDD regression-first: `test_portfolio_unattributed.py` (new), `test_broker_reconciliation.py`
+  (rewritten to corrected semantics, not deleted). Report: `reports/m11/M11_ACCOUNTING_REMEDIATION.md`.
 
-## Why the unified tag was withheld
-A 1,155-line graft of a **live-trading runtime**, against a **moving** integration tip (advanced 3×
-this session: `112a44a`→`cd41e06`→`e6db96f` — concurrent session actively refactoring `trade.py`),
-cannot be completed + fully validated to a no-regression state in one turn. §16 gates the tag on full
-passing; I will not create it on unvalidated confidence.
+## Remaining M11 (substantial; several need native rebuild / live access)
+- **M11.3** typed execution acceptance (accepted/status-only/duplicate/stale/rejected + idempotent
+  projections + durable watermarks across PositionBook/StrategyState/native-risk/protective/metrics/
+  audit/lakehouse).
+- **M11.4** canonical fractional quantity accounting (Python + **C++** fixed-point across the native
+  boundary — needs rebuild + overflow analysis).
+- **M11.6** decision-attribution correlation collisions.
+- **M11.7** account-scoped exclusive execution + symbol-local quarantine (extends
+  `cengine/runtime_ownership.py`).
+- **M11.8** certification across RiskEngine/Alpaca/portfolio-intelligence/audit/HDF5/lakehouse/
+  learning/telemetry + read-only brokerage evidence on the historical DIA incident.
+- **M11.9** consolidated release-candidate tag after the above.
 
-## Staged reconciliation plan (reports/m10/convergence/M10C2_CONVERGENCE_ANALYSIS.md)
-Base trade.py on mine, then graft additively with validation gates:
-1. DI container + venue/stream factory seam (§6 — injects ReadOnlyExecutionVenue) → DI tests.
-2. `build_engine` + `run_engine(dependencies=)` → A4 tests.
-3. `run()` decomposition into `_spawn_runtime_tasks`/`_teardown` preserving ALL my tasks (feed
-   orchestrator, resilience reconciliation, protective exit, …) → run-loop + feed-transition +
-   resilience + A3 inspect.getsource tests.
-4. MSIE sentiment shadow (detached, default-off, never orders) → sentiment tests.
-5. News/options streaming (detached, flag-gated, data-only) → stream-integration test.
-6. Full union-suite revalidation → then create `m10-canonical-unified-release-local` (§16).
-
-## Next
-Execute the staged graft against a **settled** integration tip (operator-coordinated; the branch is
-actively moving). Checkpoint: `m10-canonical-preconvergence-local` @ `311002c`. Keep the resilience
-release immutable until the unified release is fully validated.
+## Other open items (prior milestones)
+- M10-C.2 convergence: `trade.py` Workstream-A graft against a settled integration tip (see
+  `reports/m10/convergence/M10C2_CONVERGENCE_ANALYSIS.md`); resilience release `311002c` immutable.
+- M10-O operational: live full-session observation, overnight BOATS (G12), RTH feed reception.
