@@ -49,24 +49,38 @@ def validate_archive(path: str | Path) -> dict[str, Any]:
             report["issues"].append("missing file attr schema_version")
         if "provider" not in h5.attrs:
             report["issues"].append("missing file attr provider")
-        # Account-neutral: no consuming-account identity at file or group level.
-        for key in h5.attrs:
-            if str(key).lower() in _FORBIDDEN_ACCOUNT_KEYS:
-                report["issues"].append(f"account identity leaked into archive attr: {key}")
 
-        equities = h5.get("equities")
-        if equities is not None:
-            for symbol in equities:
-                report["symbols"].append(symbol)
-                group = equities[symbol]
-                for channel in group:
-                    ds = group[channel]
-                    report["datasets"] += 1
-                    report["rows"] += int(ds.shape[0])
-                    _check_monotonic(ds, f"equities/{symbol}/{channel}", report)
+        # Account-neutral + integrity across the WHOLE tree (file attrs + every group and
+        # dataset), not just the file root — an account identity leaked onto any nested
+        # object, or a non-monotonic dataset anywhere, must be caught.
+        _check_attrs_account_neutral(h5, "/", report)
+        symbols: set[str] = set()
+
+        def _visit(name: str, obj) -> None:
+            _check_attrs_account_neutral(obj, name, report)
+            if isinstance(obj, h5py.Dataset):
+                report["datasets"] += 1
+                report["rows"] += int(obj.shape[0])
+                _check_monotonic(obj, name, report)
+                parts = name.split("/")
+                # equities/<SYM>/<channel> and factors/<SYM>/observations
+                if len(parts) >= 2 and parts[0] in ("equities", "factors"):
+                    symbols.add(parts[1])
+
+        h5.visititems(_visit)
+        report["symbols"] = sorted(symbols)
 
     report["ok"] = not report["issues"]
     return report
+
+
+def _check_attrs_account_neutral(obj, name: str, report: dict) -> None:
+    """A market-data archive object must carry no consuming-account identity attr."""
+    for key in obj.attrs:
+        if str(key).lower() in _FORBIDDEN_ACCOUNT_KEYS:
+            report["issues"].append(
+                f"account identity leaked into archive attr {key!r} at {name}"
+            )
 
 
 def _check_monotonic(ds, label: str, report: dict) -> None:

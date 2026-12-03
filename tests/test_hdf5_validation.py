@@ -72,3 +72,25 @@ def test_validate_rejects_non_hdf5(tmp_path):
     report = validate_archive(bad)
     assert report["ok"] is False
     assert report["issues"]
+
+
+def test_account_identity_leak_on_nested_group_is_caught(tmp_path):
+    # A leaked account attr on a NESTED group (not the file root) must be detected —
+    # validation scope covers the whole tree, not just file-level attrs.
+    import h5py
+    import numpy as np
+
+    path = tmp_path / "market_2026-12-02.h5"
+    with h5py.File(path, "w") as f:
+        f.attrs["schema_version"] = 2
+        f.attrs["provider"] = "alpaca-boats"
+        f.attrs["feed"] = "boats"
+        f.attrs["price_scale"] = 10000
+        f.attrs["trading_date"] = "2026-12-02"
+        grp = f.create_group("equities/QQQ")
+        grp.attrs["account_key"] = "acct_leaked"  # <-- forbidden, nested
+        grp.create_dataset("bars", data=np.array([(1, 10)], dtype=[("timestamp_ns", "i8"),
+                                                                   ("close_ticks", "i8")]))
+    report = validate_archive(path)
+    assert report["ok"] is False
+    assert any("account identity leaked" in i and "equities/QQQ" in i for i in report["issues"])
