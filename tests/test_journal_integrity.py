@@ -14,8 +14,8 @@ import json
 import pytest
 
 from cengine.persistence.account_db import AccountDatabase, DatabaseIdentity
-from cengine.persistence.journal_integrity import (
-    IntegrityVerifyingJournalSink,
+from cengine.persistence.duckdb_journal import (
+    DuckDBJournalSink,
     JournalConflictError,
     JournalGapError,
     JournalIntegrityError,
@@ -38,7 +38,7 @@ def _record(sequence: int, kind: str, ts_ns: int, payload) -> dict:
 
 def test_write_persists_into_runtime_audit_events(tmp_path):
     db = _db(tmp_path)
-    sink = IntegrityVerifyingJournalSink(db)
+    sink = DuckDBJournalSink(db)
     sink.write(_record(1, "order_event", 10, {"side": "buy"}))
     rows = db.query(
         "SELECT sequence, kind, payload_json FROM runtime_audit_events ORDER BY sequence"
@@ -50,7 +50,7 @@ def test_write_persists_into_runtime_audit_events(tmp_path):
 
 def test_idempotent_duplicate(tmp_path):
     db = _db(tmp_path)
-    sink = IntegrityVerifyingJournalSink(db)
+    sink = DuckDBJournalSink(db)
     rec = _record(1, "k", 10, {"x": 1})
     sink.write(rec)
     sink.write(rec)  # replay — no dup, no raise
@@ -60,7 +60,7 @@ def test_idempotent_duplicate(tmp_path):
 
 def test_integrity_failure_rejected(tmp_path):
     db = _db(tmp_path)
-    sink = IntegrityVerifyingJournalSink(db)
+    sink = DuckDBJournalSink(db)
     rec = _record(1, "k", 10, {"x": 1})
     rec["payload"] = {"x": 999}  # tamper -> sha mismatch
     with pytest.raises(JournalIntegrityError):
@@ -70,7 +70,7 @@ def test_integrity_failure_rejected(tmp_path):
 
 def test_conflicting_payload_rejected_strict_and_recorded_resilient(tmp_path):
     db = _db(tmp_path)
-    sink = IntegrityVerifyingJournalSink(db)
+    sink = DuckDBJournalSink(db)
     sink.ingest(_record(1, "k", 10, {"x": 1}))
     with pytest.raises(JournalConflictError):
         sink.ingest(_record(1, "k", 10, {"x": 2}))
@@ -84,7 +84,7 @@ def test_conflicting_payload_rejected_strict_and_recorded_resilient(tmp_path):
 
 def test_sequence_gap_detected(tmp_path):
     db = _db(tmp_path)
-    sink = IntegrityVerifyingJournalSink(db)
+    sink = DuckDBJournalSink(db)
     sink.ingest(_record(1, "k", 10, {}))
     with pytest.raises(JournalGapError):
         sink.ingest(_record(3, "k", 30, {}))  # sequence 2 missing
@@ -93,7 +93,7 @@ def test_sequence_gap_detected(tmp_path):
 
 def test_watermark_tracks_max_sequence(tmp_path):
     db = _db(tmp_path)
-    sink = IntegrityVerifyingJournalSink(db)
+    sink = DuckDBJournalSink(db)
     sink.ingest(_record(1, "k", 10, {}))
     sink.ingest(_record(2, "k", 20, {}))
     assert sink.watermark() == 2
@@ -102,7 +102,7 @@ def test_watermark_tracks_max_sequence(tmp_path):
 
 def test_close_is_noop_db_owned_by_runtime(tmp_path):
     db = _db(tmp_path)
-    sink = IntegrityVerifyingJournalSink(db)
+    sink = DuckDBJournalSink(db)
     sink.ingest(_record(1, "k", 10, {}))
     sink.close()  # must NOT close the runtime-owned db
     assert db.query("SELECT COUNT(*) FROM runtime_audit_events")[0][0] == 1
