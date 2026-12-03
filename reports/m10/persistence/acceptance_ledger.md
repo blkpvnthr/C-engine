@@ -36,7 +36,26 @@ operational acceptance, **PROD** = production authorization. Legend: ✅ done ·
 - New grafted tests: journal_integrity (7), order_store (6), resources (6).
 - 19 inherited skips = optional-dependency/environment guards (to be itemized in Phase E acceptance).
 
+## CASPI milestone namespace (separate from foundational M10)
+| CASPI item | IMPL | OFFLINE | Notes |
+|---|---|---|---|
+| CASPI.0 intelligence inventory | ✅ | ✅ | `reports/m10/caspi/caspi0_intelligence_inventory.md` |
+| CASPI.3 Gaussian HMM baseline | ✅ | ✅ | `learning/regime_models/gaussian_hmm.py` (9 tests; log-space; causal filter/predict; Viterbi; persistence) |
+| CASPI.5 Monte Carlo scenario engine | ✅ | ✅ | `cengine/caspi/monte_carlo.py` (6 tests; GBM+bootstrap; VaR/CVaR/MAE/MFE); complements existing portfolio VaR |
+| CASPI.1 unified intelligence contracts | ☐ | ☐ | typed observation/decision contracts — not started |
+| CASPI.2 MSIE integration | ☐ | ☐ | sentiment subtree cherry-pick + trade.py re-wire + account-scoping (per CASPI.0) — large |
+| CASPI.3 advanced regime / Bayesian / Kalman / particle | ☐ | ☐ | HSMM/GMM-HMM/MS-reg + Bayesian engine + state-space — greenfield |
+| CASPI.4 probabilistic ATPI | ◐ | ☐ | frozen M9 ATPI present (no edge); probabilistic extensions not started |
+| CASPI.6 continuous CAPOE optimization | ◐ | ☐ | compute primitives exist; continuous stochastic engine + persistence interfaces not assembled |
+| CASPI.7 scheduler · .8 acceleration · .9 research · .10 attribution · .11 execution integration | ☐ | ☐ | not started |
+
+## Foundational M10 remaining (non-CASPI)
+Schema-migration registry ✅ (`schema_migrations.py`); persistence worker ✅ (`worker.py`);
+HDF5→Parquet converter ◐; Parquet archival+manifests ☐; CAPOE account-DB persistence interfaces ☐;
+benchmark harness ☐; mocked 13-step init harness ☐; Stage-7 re-audit vs official Alpaca docs ☐.
+
 ## Operational-safety invariants preserved
 Native C++ RiskEngine authority; centralized OrderManager; independent protective exits; JSONL
 authoritative; DuckDB default-OFF/replica; no cross-account aggregation; no push/merge/cutover;
-no modification of either locked source worktree; no brokerage orders.
+no modification of either locked source worktree; no brokerage orders. No CASPI model promoted;
+no profitability/edge claimed; negative findings preserved.
