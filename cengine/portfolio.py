@@ -286,6 +286,27 @@ class PositionBook:
             self._broker_orders = {order.client_order_id: order for order in orders}
             self._broker_revision_ns = observed_ns
 
+    def reattribute_within_net(self, symbol: str, strategy_quantities: dict[str, int]) -> bool:
+        """Recovery (M11.3-B §7): re-attribute the broker-authoritative net to the given strategy
+        ownership rebuilt from durable accepted fills, WITHOUT changing the net. Enforces the M11.1
+        invariant — the rebuilt attribution must be contained within the current net in the same
+        direction; the residual becomes unattributed. Returns False (and leaves state unchanged)
+        when the symbol is unknown or the attribution is NOT contained (a contradiction with the
+        broker-authoritative snapshot), so the caller can quarantine rather than fabricate it.
+        Never adds to the net — it only redistributes between attributed and unattributed."""
+        key = symbol.strip().upper()
+        cleaned = {s: q for s, q in strategy_quantities.items() if q != 0}
+        attributed = sum(cleaned.values())
+        with self._lock:
+            position = self._positions.get(key)
+            if position is None:
+                return False
+            if not _attributed_contained(attributed, position.quantity):
+                return False
+            position.strategy_quantities = dict(cleaned)
+            position.unattributed = position.quantity - attributed
+            return True
+
     def unattributed(self, symbol: str) -> int:
         """Exposure not attributed to any strategy (M11.1); 0 for an unknown symbol."""
         with self._lock:

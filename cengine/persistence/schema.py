@@ -206,3 +206,97 @@ PRIMARY_KEYS: dict[str, tuple[str, ...]] = {
     "market_data_quality_events": ("account_key", "event_id"),
     "research_metadata": ("account_key", "key"),
 }
+
+# ---------------------------------------------------------------------------
+# M11.3-B — durable execution-acceptance state (directive §5/§6/§7/§9).
+#
+# These four tables are kept in a SEPARATE dict (not merged into ``TABLES``) on
+# purpose: the schema-migration registry defines its ``v1`` migration as the exact
+# rendered DDL of ``TABLES``, so merging here would silently change v1's checksum and
+# trip drift detection. Instead they are an explicit additive migration (``v3``) and
+# are also created idempotently by ``TradingDatabase._ensure_schema``. They are
+# append-only — every fact is idempotent on its primary key (``ON CONFLICT DO
+# NOTHING``); current state is a max()/latest-row read, so recovery is a deterministic
+# replay of durable facts with no in-place UPDATE. Monetary values are integer *ticks*.
+# No credentials or complete brokerage account numbers are ever stored here (the
+# ``account_key`` is the non-secret hashed identity, consistent with the other tables).
+EXECUTION_DURABILITY_TABLES: dict[str, str] = {
+    # The authoritative accepted *economic* fill fact. One row per distinct accepted
+    # cumulative quantity for an order; re-delivery of the same cumulative is an
+    # idempotent no-op insert. Replaying these rows in event order deterministically
+    # reconstructs strategy attribution, strategy-state inventory and cost basis.
+    "execution_acceptances": """
+        CREATE TABLE IF NOT EXISTS execution_acceptances (
+            account_key                VARCHAR NOT NULL,
+            client_order_id            VARCHAR NOT NULL,
+            cumulative_accepted        BIGINT  NOT NULL,
+            venue_order_id             VARCHAR,
+            symbol                     VARCHAR,
+            strategy                   VARCHAR,
+            side                       VARCHAR,
+            outcome                    VARCHAR NOT NULL,
+            incremental_quantity       BIGINT  NOT NULL,
+            fill_price_ticks           BIGINT,
+            cumulative_avg_price_ticks BIGINT,
+            event_ns                   BIGINT  NOT NULL,
+            ingest_ns                  BIGINT  NOT NULL,
+            venue_sequence             BIGINT,
+            seq_scope                  VARCHAR,
+            PRIMARY KEY (account_key, client_order_id, cumulative_accepted)
+        )
+    """,
+    # Scoped replay watermark. The provider sequence's ordering guarantee is per-ORDER
+    # (OrderManager validates out-of-order per client_order_id), so the watermark is
+    # scoped, NOT a single per-account maximum (which would be an invalid universal
+    # replay cursor). Append-only; current watermark is max(venue_sequence) per scope.
+    "execution_recovery_watermarks": """
+        CREATE TABLE IF NOT EXISTS execution_recovery_watermarks (
+            account_key    VARCHAR NOT NULL,
+            scope_kind     VARCHAR NOT NULL,
+            scope_id       VARCHAR NOT NULL,
+            venue_sequence BIGINT  NOT NULL,
+            updated_ns     BIGINT  NOT NULL,
+            PRIMARY KEY (account_key, scope_kind, scope_id, venue_sequence)
+        )
+    """,
+    # Quarantine event log. Append-only; the current quarantine state of a scope is the
+    # ``state`` of its latest (max event_seq) row. Enforced against execution eligibility
+    # (a quarantined scope cannot increase exposure), not merely audited.
+    "execution_quarantine": """
+        CREATE TABLE IF NOT EXISTS execution_quarantine (
+            account_key VARCHAR NOT NULL,
+            scope       VARCHAR NOT NULL,
+            event_seq   BIGINT  NOT NULL,
+            state       VARCHAR NOT NULL,
+            reason      VARCHAR,
+            ts_ns       BIGINT  NOT NULL,
+            PRIMARY KEY (account_key, scope, event_seq)
+        )
+    """,
+    # Idempotent projection-completion tracking. A downstream economic projection
+    # (position_book / strategy_state / native_risk / ...) is "applied" for a given
+    # accepted economic point iff a row exists. A durable acceptance whose projection
+    # row is missing is incomplete work to recover after a crash.
+    "execution_projection_state": """
+        CREATE TABLE IF NOT EXISTS execution_projection_state (
+            account_key         VARCHAR NOT NULL,
+            projection          VARCHAR NOT NULL,
+            client_order_id     VARCHAR NOT NULL,
+            cumulative_accepted BIGINT  NOT NULL,
+            applied_ns          BIGINT  NOT NULL,
+            PRIMARY KEY (account_key, projection, client_order_id, cumulative_accepted)
+        )
+    """,
+}
+
+EXECUTION_DURABILITY_PRIMARY_KEYS: dict[str, tuple[str, ...]] = {
+    "execution_acceptances": ("account_key", "client_order_id", "cumulative_accepted"),
+    "execution_recovery_watermarks": (
+        "account_key", "scope_kind", "scope_id", "venue_sequence"),
+    "execution_quarantine": ("account_key", "scope", "event_seq"),
+    "execution_projection_state": (
+        "account_key", "projection", "client_order_id", "cumulative_accepted"),
+}
+
+# Convenience union for callers that persist execution-durability facts.
+ALL_TABLES: dict[str, str] = {**TABLES, **EXECUTION_DURABILITY_TABLES}

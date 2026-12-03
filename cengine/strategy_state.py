@@ -57,5 +57,13 @@ class StrategyStateBook:
         key = (order.intent.strategy_id, order.intent.symbol)
         self._state.setdefault(key, StrategyInventory()).rejected_orders += 1
 
+    def restore_inventory(self, strategy_id: str, symbol: str, quantity: int) -> None:
+        """Recovery (M11.3-B §7): set a strategy's inventory from durable accepted facts after a
+        restart (strategy inventory is otherwise ephemeral and starts empty). Idempotent — it SETS
+        the absolute quantity rather than accumulating, so re-running recovery is safe."""
+        key = (strategy_id, symbol)
+        state = self._state.setdefault(key, StrategyInventory())
+        state.quantity = quantity
+
     def quantity(self, strategy_id: str, symbol: str) -> int:
         return self._state.get((strategy_id, symbol), StrategyInventory()).quantity

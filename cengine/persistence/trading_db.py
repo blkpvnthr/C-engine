@@ -19,11 +19,18 @@ import duckdb
 from cengine.persistence.account_db import AccountDatabase, DatabaseIdentity
 from cengine.persistence.resources import ResourceLimits, apply_resource_limits
 from cengine.persistence.schema import (
+    EXECUTION_DURABILITY_TABLES,
     SCHEMA_META_DDL,
     SCHEMA_META_TABLE,
     SCHEMA_VERSION,
     TABLES,
 )
+
+# Union of the canonical 14 record tables + the additive M11.3-B execution-durability
+# tables. Additive tables are created idempotently at the same SCHEMA_VERSION, so an
+# existing M10/M11.3 database gains them on open (seamless forward migration) without a
+# coarse-version bump that would fail-close the open.
+_ALL_TABLES: dict[str, str] = {**TABLES, **EXECUTION_DURABILITY_TABLES}
 
 
 class TradingDatabaseError(RuntimeError):
@@ -71,11 +78,13 @@ class TradingDatabase:
                     "migration required"
                 )
             # Idempotent: ensure every table exists (CREATE IF NOT EXISTS is a no-op).
-            for ddl in TABLES.values():
+            # Includes the additive execution-durability tables, so opening an existing
+            # M10/M11.3 database transparently forward-migrates it.
+            for ddl in _ALL_TABLES.values():
                 con.execute(ddl)
             return
         # Fresh database: create all tables, stamp version + the account identity row.
-        for ddl in TABLES.values():
+        for ddl in _ALL_TABLES.values():
             con.execute(ddl)
         con.execute(
             f"INSERT INTO {SCHEMA_META_TABLE} (version, account_key, created_ns) VALUES (?,?,?)",
@@ -100,7 +109,7 @@ class TradingDatabase:
 
     # ------------------------------------------------------------ writes
     def _stamp(self, table: str, row: dict) -> dict:
-        if table not in TABLES:
+        if table not in _ALL_TABLES:
             raise ValueError(f"unknown table {table!r}")
         stamped = dict(row)
         present = stamped.get("account_key")
@@ -167,7 +176,7 @@ class TradingDatabase:
             ).fetchall()
         ]
         counts = {
-            t: self._con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in TABLES
+            t: self._con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in _ALL_TABLES
         }
         return {
             "schema_version": version_row[0] if version_row else None,

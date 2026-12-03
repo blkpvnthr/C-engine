@@ -14,7 +14,11 @@ import hashlib
 import time
 from dataclasses import dataclass
 
-from cengine.persistence.schema import SCHEMA_META_DDL, TABLES
+from cengine.persistence.schema import (
+    EXECUTION_DURABILITY_TABLES,
+    SCHEMA_META_DDL,
+    TABLES,
+)
 
 MIGRATION_REGISTRY_VERSION = "schema-migrations-1.0.0"
 
@@ -64,7 +68,17 @@ _V2 = Migration(
     ),
 )
 
-MIGRATIONS: tuple[Migration, ...] = (_V1, _V2)
+# v3 == M11.3-B durable execution-acceptance state (additive; directive §5/§15). Defined
+# from the SEPARATE EXECUTION_DURABILITY_TABLES dict so v1 (which renders schema.TABLES)
+# keeps a stable checksum. An existing database at v2 migrates incrementally to v3; a
+# fresh database applies v1..v3.
+_V3 = Migration(
+    version=3,
+    name="execution_durability_v3",
+    statements=tuple(EXECUTION_DURABILITY_TABLES.values()),
+)
+
+MIGRATIONS: tuple[Migration, ...] = (_V1, _V2, _V3)
 
 
 class SchemaMigrationRegistry:

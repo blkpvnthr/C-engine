@@ -70,10 +70,11 @@ def test_flag_off_account01_has_no_orchestrator(tmp_path, monkeypatch):
     engine = _engine(tmp_path, monkeypatch, session_aware=False)
     assert engine._session_aware_feed is False
     assert engine._feed_orchestrator is None
-    # No transition gate (flag off); the only extra-check is the broker-connectivity gate (M10-O.2),
-    # a no-op in the HEALTHY state so legacy behavior is intact.
+    # No transition gate (flag off); the extra-checks are the broker-connectivity gate (M10-O.2),
+    # a no-op in the HEALTHY state, plus the M11.3-B §9 accounting-quarantine gate (appended;
+    # a no-op with no quarantined symbols) so legacy behavior is intact.
     checks = engine.execution_eligibility._extra_checks
-    assert [c.__name__ for c in checks] == ["_connectivity_gate"]
+    assert [c.__name__ for c in checks] == ["_connectivity_gate", "_quarantine_gate"]
     assert checks[0]("QQQ", LONG, 1) == ""   # HEALTHY -> no-op
 
 
@@ -82,9 +83,10 @@ def test_flag_on_builds_orchestrator_and_transition_gate(tmp_path, monkeypatch):
     assert engine._session_aware_feed is True
     assert engine._feed_orchestrator is not None
     checks = engine.execution_eligibility._extra_checks
-    # Three extra-checks: the transition gate + the execution-grade feed-quality gate (M10-C §6)
-    # + the broker-connectivity gate (M10-O.2, appended; no-op in HEALTHY).
-    assert len(checks) == 3
+    # Four extra-checks: the transition gate + the execution-grade feed-quality gate (M10-C §6)
+    # + the broker-connectivity gate (M10-O.2) + the M11.3-B §9 accounting-quarantine gate
+    # (appended; no-op with no quarantined symbols). The transition gate remains checks[0].
+    assert len(checks) == 4
     gate = checks[0]
     # orchestrator starts SUSPENDED (fail-closed) -> entries blocked, exits never gated
     assert gate("QQQ", LONG, 1) == "feed_transition_in_progress"

@@ -44,6 +44,10 @@ class ExecutionAcceptance:
     fill_price_ticks: Optional[int]
     event_ns: int
     venue_sequence: Optional[int]
+    # Authoritative cumulative average execution price (ticks) after this update, as computed
+    # by the OrderManager cumulative-fill authority. Carried so durable accounting records the
+    # provider's cost basis directly (M11.3-B §8) rather than fabricating it downstream.
+    cumulative_avg_price_ticks: Optional[int] = None
     reason: str = ""
 
     @property
@@ -67,6 +71,7 @@ class ExecutionAcceptance:
             "incremental_quantity": self.incremental_quantity,
             "cumulative_accepted": self.cumulative_accepted,
             "fill_price_ticks": self.fill_price_ticks,
+            "cumulative_avg_price_ticks": self.cumulative_avg_price_ticks,
             "event_ns": self.event_ns,
             "venue_sequence": self.venue_sequence,
             "reason": self.reason,
@@ -80,12 +85,37 @@ class ExecutionAcceptanceLedger:
     DIFFERENT accounts (e.g. PAPER vs LIVE) never collide. ``register`` records the accepted
     cumulative + a monotonic recovery watermark per account; ``already_applied`` lets a replay after
     restart skip an economic effect already durably applied. The authoritative cumulative-fill
-    arithmetic itself lives in OrderManager (reused, not duplicated)."""
+    arithmetic itself lives in OrderManager (reused, not duplicated).
 
-    def __init__(self) -> None:
+    With an optional durable ``store`` (a single-account
+    :class:`cengine.persistence.execution_acceptance_store.DurableExecutionAcceptanceStore`) the
+    in-memory maps become a write-through cache over the per-account DuckDB: ``register`` persists
+    each accepted economic fill (and quarantine) BEFORE the engine applies downstream projections,
+    and the cache is rehydrated from the store on construction so idempotency + quarantine survive a
+    restart. With ``store=None`` the behaviour is exactly the in-memory ledger (unchanged)."""
+
+    def __init__(self, store=None) -> None:
         self._accepted_cumulative: dict[tuple[str, str], int] = {}
         self._watermark: dict[str, int] = {}
         self._quarantined: dict[tuple[str, str], str] = {}
+        self._store = store
+        if store is not None:
+            self._rehydrate_from_store()
+
+    def _rehydrate_from_store(self) -> None:
+        """Load durable accepted cumulative + quarantine into the in-memory cache (restart)."""
+        account_key = self._store.account_key
+        for fill in self._store.accepted_fills():
+            key = (account_key, fill.client_order_id)
+            if fill.cumulative_accepted > self._accepted_cumulative.get(key, 0):
+                self._accepted_cumulative[key] = fill.cumulative_accepted
+            if fill.venue_sequence is not None:
+                self._watermark[account_key] = max(
+                    self._watermark.get(account_key, 0), fill.venue_sequence)
+        for scope in self._store.quarantined_scopes():
+            # Order-scoped quarantine ('order:<coid>') maps back onto the (account, coid) key.
+            if scope.startswith("order:"):
+                self._quarantined[(account_key, scope.split(":", 1)[1])] = "quarantined"
 
     def already_applied(self, account_key: str, client_order_id: str, cumulative: int) -> bool:
         """True iff this (account, order) has already economically accepted >= ``cumulative`` — so a
@@ -97,6 +127,7 @@ class ExecutionAcceptanceLedger:
         key = (acceptance.account_key, acceptance.client_order_id)
         if acceptance.outcome is ExecutionOutcome.REJECTED:
             self._quarantined[key] = acceptance.reason
+            self._persist_quarantine(acceptance)
             return
         prior = self._accepted_cumulative.get(key, 0)
         if acceptance.cumulative_accepted > prior:
@@ -104,6 +135,35 @@ class ExecutionAcceptanceLedger:
         if acceptance.venue_sequence is not None:
             self._watermark[acceptance.account_key] = max(
                 self._watermark.get(acceptance.account_key, 0), acceptance.venue_sequence)
+        self._persist_accepted(acceptance)
+
+    def _persist_accepted(self, acceptance: ExecutionAcceptance) -> None:
+        """Durably record an accepted ECONOMIC fill before downstream projection (idempotent)."""
+        if self._store is None or not acceptance.is_economic_fill:
+            return
+        self._store.record_accepted_fill(
+            client_order_id=acceptance.client_order_id,
+            cumulative_accepted=acceptance.cumulative_accepted,
+            incremental_quantity=acceptance.incremental_quantity,
+            venue_order_id=acceptance.venue_order_id,
+            symbol=acceptance.symbol,
+            strategy=acceptance.strategy_id,
+            side=acceptance.side,
+            outcome=acceptance.outcome.value,
+            fill_price_ticks=acceptance.fill_price_ticks,
+            cumulative_avg_price_ticks=acceptance.cumulative_avg_price_ticks,
+            event_ns=acceptance.event_ns,
+            ingest_ns=acceptance.event_ns,
+            venue_sequence=acceptance.venue_sequence,
+            seq_scope="order",
+        )
+
+    def _persist_quarantine(self, acceptance: ExecutionAcceptance) -> None:
+        if self._store is None:
+            return
+        self._store.quarantine(
+            scope=f"order:{acceptance.client_order_id}",
+            reason=acceptance.reason or "rejected", ts_ns=acceptance.event_ns)
 
     def accepted_cumulative(self, account_key: str, client_order_id: str) -> int:
         return self._accepted_cumulative.get((account_key, client_order_id), 0)
@@ -152,7 +212,10 @@ def classify_acceptance(
         outcome = ExecutionOutcome.DUPLICATE
     else:
         outcome = ExecutionOutcome.ACCEPTED_STATUS_ONLY
+    # Authoritative cumulative average execution price from the OrderManager cumulative-fill
+    # authority (not re-derived here) so durable accounting records the provider's cost basis.
+    cumulative_avg = getattr(order_after, "average_fill_price_ticks", None)
     return ExecutionAcceptance(
         outcome, account_key, coid, void, symbol, strategy_id, side,
         max(0, incremental), cumulative, update.last_fill_price_ticks, update.event_ns,
-        update.venue_sequence, reason="")
+        update.venue_sequence, cumulative_avg_price_ticks=cumulative_avg, reason="")

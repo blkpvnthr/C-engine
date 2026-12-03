@@ -62,6 +62,8 @@ def _engine(strategy_id):
     e.journal = SimpleNamespace(append=lambda *a, **k: None)
     e._acceptance_account_key = "account01"
     e._acceptance_ledger = ExecutionAcceptanceLedger()
+    e._acceptance_store = None  # in-memory path (no durable store in this unit test)
+    e._quarantined_symbols = set()
     return e
 
 

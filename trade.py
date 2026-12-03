@@ -413,6 +413,24 @@ def _dominant_execution_blocker(
     return "orders_flowing"
 
 
+def resolve_acceptance_account_key(persistence_identity, instance) -> str:
+    """Resolve the execution-acceptance account identity (M11.3-B §4).
+
+    Prefer the VERIFIED, hashed brokerage identity of the open account database
+    (``DatabaseIdentity.account_key`` == ``account_ownership_key(account_number, environment)``)
+    so the durable acceptance identity is exactly the database identity — a database/account
+    mismatch fails closed at ``AccountDatabase.bind`` before any acceptance is recorded, and PAPER
+    vs LIVE (different environment) never collide. Only when no verified persistence identity is
+    present (account01 default-off / isolated tests) does it fall back to the deterministic instance
+    label; no durable guarantee is claimed on that path.
+    """
+    if persistence_identity is not None:
+        key = getattr(persistence_identity, "account_key", None)
+        if key:
+            return key
+    return getattr(instance, "account_id", None) or "account01"
+
+
 def load_native_adapters(
     module_name: str,
     *,
@@ -770,11 +788,36 @@ class MarketEngine:
                 )
             )
         self.strategy_state = StrategyStateBook()
-        # M11.3: the authoritative execution-acceptance ledger. Account-scoped so identical
-        # order/execution identifiers in PAPER vs LIVE never collide; it enforces idempotency so a
-        # duplicate/stale/replayed execution update cannot double-apply an economic effect.
-        self._acceptance_ledger = ExecutionAcceptanceLedger()
-        self._acceptance_account_key = getattr(self._instance, "account_id", None) or "account01"
+        # M11.3 / M11.3-B: the authoritative execution-acceptance ledger. Account-scoped so
+        # identical order/execution identifiers in PAPER vs LIVE never collide; it enforces
+        # idempotency so a duplicate/stale/replayed execution update cannot double-apply an
+        # economic effect.
+        #
+        # §4 VERIFIED IDENTITY: the acceptance account_key is the verified, hashed brokerage
+        # identity of the open account database (account_ownership_key(account_number,
+        # environment)) — never a bare runtime label — so the durable acceptance identity is
+        # EXACTLY the database identity. A database/account-identity mismatch therefore fails
+        # closed at AccountDatabase.bind before any acceptance is recorded. When durable
+        # persistence is unavailable (account01 default-off / isolated tests) the ledger is
+        # in-memory and keyed by the instance label, and no durable guarantee is claimed.
+        self._acceptance_store = None
+        self._acceptance_account_key = resolve_acceptance_account_key(
+            self._persistence_identity, self._instance)
+        if self._trading_db is not None and self._persistence_identity is not None:
+            try:
+                from cengine.persistence.execution_acceptance_store import (
+                    DurableExecutionAcceptanceStore,
+                )
+                self._acceptance_store = DurableExecutionAcceptanceStore(self._trading_db)
+            except Exception as exc:  # noqa: BLE001 - durability additive; never block startup
+                LOGGER.warning(
+                    "durable execution acceptance unavailable (%s); in-memory only", exc)
+                self._acceptance_store = None
+        self._acceptance_ledger = ExecutionAcceptanceLedger(store=self._acceptance_store)
+        # §9: symbols/scopes under accounting quarantine — a quarantined symbol cannot INCREASE
+        # exposure until authoritative reconciliation clears it (enforced via execution
+        # eligibility, below). Seeded from the durable store on startup recovery.
+        self._quarantined_symbols: set[str] = set()
 
         # M10 §2: inject the account's credentials + endpoint EXPLICITLY into the
         # execution venue (no silent ALPACA_API_KEY env fallback). None -> legacy env.
@@ -1003,10 +1046,20 @@ class MarketEngine:
         def _connectivity_gate(symbol, side, now_ns):
             return "" if self._connectivity.execution_eligible else "broker_connectivity_degraded"
 
+        def _quarantine_gate(symbol, side, now_ns):
+            # §9: a symbol under unresolved accounting quarantine must not INCREASE exposure until
+            # authoritative reconciliation clears it. Exit sides short-circuit before extra_checks
+            # (a quarantined position can still be reduced/closed); only entries reach here.
+            # Narrowest safe scope: one symbol; independent accounts/other symbols unaffected.
+            key = symbol.strip().upper() if isinstance(symbol, str) else symbol
+            return "symbol_quarantined" if key in self._quarantined_symbols else ""
+
         self._session_aware_feed = bool(getattr(config, "session_aware_feed", False))
         self._feed_orchestrator: Any = None
         self._active_feed_session: Optional[str] = None
-        _extra_eligibility_checks: tuple = (_connectivity_gate,)
+        # The §9 accounting-quarantine gate is APPENDED so the pre-existing gates keep their order
+        # (both are AND-ed; a quarantined symbol is blocked whichever reason reports first).
+        _extra_eligibility_checks: tuple = (_connectivity_gate, _quarantine_gate)
         if self._session_aware_feed:
             try:
                 from cengine.feed_registry import is_execution_grade as _is_exec_grade
@@ -1051,14 +1104,14 @@ class MarketEngine:
                     return "" if _is_exec_grade(feed) else "non_execution_grade_feed"
 
                 _extra_eligibility_checks = (
-                    _transition_gate, _feed_quality_gate, _connectivity_gate)
+                    _transition_gate, _feed_quality_gate, _connectivity_gate, _quarantine_gate)
                 LOGGER.info("session-aware feed orchestration ENABLED (account=%s)",
                             getattr(self._instance, "account_id", "?"))
             except Exception as exc:  # noqa: BLE001 - never block startup
                 LOGGER.warning("session-aware feed orchestration unavailable (%s); "
                                "using legacy single-feed path", exc)
                 self._feed_orchestrator = None
-                _extra_eligibility_checks = (_connectivity_gate,)
+                _extra_eligibility_checks = (_connectivity_gate, _quarantine_gate)
 
         self.execution_eligibility = SessionAwareEligibility(
             ordering_enabled_fn=lambda: self.state.ordering_enabled,
@@ -2142,6 +2195,16 @@ class MarketEngine:
             self.kill_switch(f"startup reconciliation failed: {exc}")
             raise
         self.state.transition(EngineState.READY, "broker state agrees")
+        # M11.3-B §7: durable execution-acceptance recovery runs here — AFTER broker
+        # reconciliation (the net is authoritative in the PositionBook) and BEFORE new-order
+        # eligibility is granted (ordering_enabled is still False in READY, so recovery cannot race
+        # new entries). It reconstructs strategy attribution + inventory from durable accepted facts
+        # and seeds symbol quarantine. A recovery failure keeps the engine non-RUNNING (fail-safe).
+        try:
+            await self._recover_execution_acceptance()
+        except Exception as exc:  # noqa: BLE001
+            self.kill_switch(f"execution-acceptance recovery failed: {exc}")
+            raise
         if self.archive is not None:
             self.archive.start()
         self.state.transition(EngineState.RUNNING, "all startup gates passed")
@@ -2372,6 +2435,43 @@ class MarketEngine:
             native_engine.activate_kill_switch()
         self.journal.append("kill_switch", time.time_ns(), {"reason": reason})
 
+    def _mark_projection_applied(self, projection: str, acceptance) -> None:
+        """Durably record that ``projection`` applied this accepted economic point (idempotent).
+        No-op when durable persistence is unavailable."""
+        if self._acceptance_store is None:
+            return
+        try:
+            self._acceptance_store.mark_projection_applied(
+                projection=projection, client_order_id=acceptance.client_order_id,
+                cumulative_accepted=acceptance.cumulative_accepted, applied_ns=acceptance.event_ns)
+        except Exception:  # noqa: BLE001 - projection tracking is additive; never crash the engine
+            LOGGER.exception("durable projection marking failed (%s)", projection)
+
+    async def _recover_execution_acceptance(self) -> None:
+        """Startup recovery (M11.3-B §7): reconstruct strategy attribution + inventory from durable
+        accepted facts, bounded by the broker-authoritative net already reconciled into the
+        PositionBook, and seed symbol quarantine. Runs AFTER broker reconciliation and BEFORE
+        new-order eligibility is granted. Fail-safe: on error the engine stays non-RUNNING (the
+        caller kills the switch); it never fabricates ownership."""
+        if self._acceptance_store is None or self.portfolio is None:
+            return
+        from cengine.execution_acceptance_recovery import reconstruct_projections
+        result = reconstruct_projections(
+            store=self._acceptance_store, position_book=self.portfolio,
+            strategy_state=self.strategy_state, now_ns=time.time_ns())
+        # Enforce any quarantine durable from before the restart, plus any contradiction found now.
+        for scope in self._acceptance_store.quarantined_scopes():
+            if scope.startswith("symbol:"):
+                self._quarantined_symbols.add(scope.split(":", 1)[1])
+        self.journal.append("execution_recovery", time.time_ns(), {
+            "reattributed": list(result.reattributed_symbols),
+            "quarantined": list(result.quarantined_symbols),
+            "fills_replayed": result.fills_replayed,
+        })
+        LOGGER.info(
+            "execution-acceptance recovery: %d fills replayed, reattributed=%s, quarantined=%s",
+            result.fills_replayed, result.reattributed_symbols, result.quarantined_symbols)
+
     async def reconcile_execution(
         self,
         update: ExecutionUpdate,
@@ -2391,6 +2491,13 @@ class MarketEngine:
             prior = None
         prior_cum = prior.cumulative_filled_quantity if prior is not None else 0
         prior_status = prior.status if prior is not None else None
+        # §6/§12 cross-restart idempotency: after a restart the OrderManager has forgotten the
+        # order, but the DURABLE accepted cumulative remembers what was economically applied. Taking
+        # the max makes a replayed provider update classify as DUPLICATE/STALE (incremental <= 0) so
+        # the economic effect is never applied twice.
+        if self._acceptance_store is not None:
+            prior_cum = max(
+                prior_cum, self._acceptance_store.accepted_cumulative(update.client_order_id))
 
         try:
             order = await self.order_manager.reconcile(update)
@@ -2412,11 +2519,15 @@ class MarketEngine:
         if acceptance.is_economic_fill:
             # Apply ONLY the canonical incremental economic delta (never the raw provider
             # last-fill), so a duplicate/stale delivery cannot double-apply to positions/inventory.
+            # Each projection is durably marked applied AFTER it runs (idempotent projection
+            # identity), so an interrupted projection is detectable + recoverable after a crash.
             if self.portfolio is not None:
                 self.portfolio.apply_accepted_fill(
                     order, acceptance.incremental_quantity, acceptance.fill_price_ticks,
                     acceptance.event_ns)
+                self._mark_projection_applied("position_book", acceptance)
             self.strategy_state.reconcile_accepted(order, acceptance.incremental_quantity)
+            self._mark_projection_applied("strategy_state", acceptance)
             # Notify the owning legacy strategy of its new position. A routing identity that is not
             # a StrategyName (notably 'protective_exit') is intentionally skipped; the conversion
             # must not raise, or a single non-legacy fill would crash reconciliation + the engine.
