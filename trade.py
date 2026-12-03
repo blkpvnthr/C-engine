@@ -102,6 +102,12 @@ from cengine.instance_config import (
 )
 from cengine.integrity import verify_source_integrity
 from cengine.journal import AuditJournal
+from cengine.market_provenance import (
+    AggregationStatus,
+    DataQuality,
+    EventOrigin,
+    MarketDataProvenance,
+)
 from cengine.metrics import PortfolioMetrics, PortfolioMetricsCollector
 from cengine.parquet_journal import ParquetJournalStore
 from cengine.portfolio import AccountState, PositionBook
@@ -296,6 +302,10 @@ class EngineConfig:
     # populated by the composition root so credentials are injected EXPLICITLY into
     # the venue, market-data stream, scanner and warm-up (no silent env fallback).
     instance: Optional[InstanceConfig] = None
+    # M10 G11: enable session-aware feed orchestration (SIP day / BOATS overnight / IEX
+    # fallback auto-transitions). Default False -> account01's legacy single-feed runtime
+    # is byte-for-byte unchanged; account02 opts in via CENGINE_SESSION_AWARE_FEED.
+    session_aware_feed: bool = False
 
     def validate(self) -> None:
         if not self.symbols:
@@ -362,6 +372,11 @@ class EngineHealth:
     # §8: recoverable per-event market-data errors isolated by the consumer so a
     # single bad event can never terminate the engine (protection stays alive).
     market_data_errors: int = 0
+    # M10-F §6: bars shed from the EXECUTION-grade path (indicator/strategy updates +
+    # order routing) while a session-aware feed transition is in progress — stale/obsolete
+    # observations never contaminate recursive indicator state mid-switch. Data still
+    # archives/journals independently on the publish side. Zero on account01 (no orchestrator).
+    transition_shed_bars: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -643,9 +658,25 @@ class MarketEngine:
         persistence_identity: "Optional[DatabaseIdentity]" = None,
         persistence_root: Optional[str] = None,
         duckdb_persistence: bool = False,
+        atr_reseeder: Optional[Callable[[Optional[str]], None]] = None,
     ) -> None:
         config.validate()
         self.config = config
+        # M10-F §5/§8: reseed the (engine-owned) recursive ATR state on a feed transition so
+        # previous-feed Wilder smoothing never contaminates the new feed. The ATRTracker lives
+        # in the composition root (it is also the bar_observer); this is its reseed handle.
+        # None -> legacy (account01): no transition reseed, ATR accumulates exactly as before.
+        self._atr_reseeder = atr_reseeder
+        # True after _on_feed_suspended has dropped indicator state for an in-flight
+        # transition; the resume gate (_feed_indicators_ready) consumes it as evidence the
+        # reconstruction actually ran before execution resumes (fail-closed otherwise).
+        self._indicators_reseeded = False
+        # M10-F §7: the account-NEUTRAL provenance derived for the most recently ingested
+        # observation (feed/session/generation/origin/data-quality). Exposed for runtime
+        # health + persisted (bronze source_feed reflects the live feed during session-aware
+        # operation). None until the first event. Never carries consuming-account identity.
+        self._last_provenance: Any = None
+        self.session_id: Optional[str] = None
         # M10 DuckDB (§3): account-scoped canonical persistence. None/False -> legacy
         # (JSONL journal + Parquet replica only), so account01 is byte-for-byte
         # unaffected until an authorized migration.
@@ -769,6 +800,18 @@ class MarketEngine:
             on_audit=self._audit_order,
         )
 
+        # M10-F §4: when session-aware orchestration is enabled, DIBB's VWAP uses a
+        # feed+session+trade-date key (SIP/BOATS/IEX/overnight stay distinct); account01
+        # (flag off) keeps the legacy UTC-day VWAP -> None.
+        _dibb_vwap_key = None
+        if getattr(config, "session_aware_feed", False):
+            try:
+                from cengine.indicator_context import (
+                    session_aware_vwap_key as _dibb_vwap_key,
+                )
+            except Exception:  # noqa: BLE001 - never block startup
+                _dibb_vwap_key = None
+
         strategy_config = StrategySetConfig(
             turtle=TurtleConfig(
                 entry_lookback=config.turtle_entry_lookback,
@@ -799,6 +842,7 @@ class MarketEngine:
                     require_momentum=(
                         os.environ.get("CENGINE_DIBB_REQUIRE_MOMENTUM", "1") != "0"
                     ),
+                    vwap_session_key_fn=_dibb_vwap_key,
                 )
                 if os.environ.get("CENGINE_DIBB_ENABLED", "0") != "0"
                 else None
@@ -927,9 +971,58 @@ class MarketEngine:
         # closes are NEVER gated. ordering_enabled ties it to the engine state
         # machine (RUNNING). Both CandidateRouter instances (self.router and the
         # portfolio pf_router) share this one contract — no per-path duplication.
+        # M10 G11: session-aware feed orchestration (optional; default OFF -> account01's
+        # single-feed legacy path is unchanged). When enabled, a clock-driven orchestrator
+        # auto-transitions SIP/BOATS/IEX by session; elective entries are gated fail-closed
+        # while a transition is in progress. Build it here (the stream exists) but start its
+        # task in run(). Any failure degrades to the legacy single-feed path, never blocks.
+        self._session_aware_feed = bool(getattr(config, "session_aware_feed", False))
+        self._feed_orchestrator: Any = None
+        self._active_feed_session: Optional[str] = None
+        _extra_eligibility_checks: tuple = ()
+        if self._session_aware_feed:
+            try:
+                from cengine.session_feed import (
+                    SessionFeedController,
+                    classify_feed_session,
+                )
+                from cengine.session_orchestrator import SessionFeedOrchestrator
+                from market_data.feed import build_url as _build_feed_url
+
+                _sandbox = _env_bool("CENGINE_ALPACA_SANDBOX", False)
+                self._feed_orchestrator = SessionFeedOrchestrator(
+                    controller=SessionFeedController(
+                        switch_confirmations=_env_int(
+                            "CENGINE_FEED_SWITCH_CONFIRMATIONS", 2)),
+                    feed_session_fn=classify_feed_session,
+                    url_for_feed=lambda f: _build_feed_url(f, sandbox=_sandbox),
+                    switch_feed=self.stream.switch_feed,
+                    current_feed_fn=lambda: getattr(self.stream, "_feed", None),
+                    await_fresh=self._await_feed_fresh,
+                    indicators_ready_fn=self._feed_indicators_ready,
+                    on_suspend=self._on_feed_suspended,
+                    on_resume=self._on_feed_resumed,
+                    interval_s=_env_float("CENGINE_SESSION_ORCH_INTERVAL_S", 30.0),
+                )
+
+                def _transition_gate(symbol, side, now_ns):
+                    orch = self._feed_orchestrator
+                    return "" if (orch is None or orch.execution_ready) \
+                        else "feed_transition_in_progress"
+
+                _extra_eligibility_checks = (_transition_gate,)
+                LOGGER.info("session-aware feed orchestration ENABLED (account=%s)",
+                            getattr(self._instance, "account_id", "?"))
+            except Exception as exc:  # noqa: BLE001 - never block startup
+                LOGGER.warning("session-aware feed orchestration unavailable (%s); "
+                               "using legacy single-feed path", exc)
+                self._feed_orchestrator = None
+                _extra_eligibility_checks = ()
+
         self.execution_eligibility = SessionAwareEligibility(
             ordering_enabled_fn=lambda: self.state.ordering_enabled,
             equity_session_open_fn=self.session_gate.is_open,
+            extra_checks=_extra_eligibility_checks,
         )
         self.router = CandidateRouter(
             order_manager=self.order_manager,
@@ -2091,6 +2184,17 @@ class MarketEngine:
             self._atpi_research_task = asyncio.create_task(
                 self._run_atpi_research(self._stop), name="atpi-research")
 
+        # Session-aware feed orchestration (DETACHED, stop-driven, CLOCK-driven). Auto-
+        # transitions SIP/BOATS/IEX by session even with no incoming events. NOT in the
+        # FIRST_COMPLETED set — it can neither trigger nor block shutdown. Only when enabled
+        # (default off -> account01 never starts it). It gates elective entries fail-closed
+        # during a transition via the eligibility contract; protective exits + reconciliation
+        # run independently and are never affected by a transition.
+        self._feed_orch_task: Optional[asyncio.Task[None]] = None
+        if self._feed_orchestrator is not None:
+            self._feed_orch_task = asyncio.create_task(
+                self._feed_orchestrator.run(self._stop), name="session-feed-orchestration")
+
         factor_task: Optional[asyncio.Task[None]] = None
         if self.factor_source is not None:
             factor_task = asyncio.create_task(
@@ -2167,6 +2271,9 @@ class MarketEngine:
             atpi_research_task = getattr(self, "_atpi_research_task", None)
             if atpi_research_task is not None and not atpi_research_task.done():
                 atpi_research_task.cancel()
+            feed_orch_task = getattr(self, "_feed_orch_task", None)
+            if feed_orch_task is not None and not feed_orch_task.done():
+                feed_orch_task.cancel()
 
             await asyncio.gather(
                 *tasks,
@@ -2177,6 +2284,7 @@ class MarketEngine:
                 *( [learning_task] if learning_task is not None else [] ),
                 *( [atpi_task] if atpi_task is not None else [] ),
                 *( [atpi_research_task] if atpi_research_task is not None else [] ),
+                *( [feed_orch_task] if feed_orch_task is not None else [] ),
                 return_exceptions=True,
             )
 
@@ -2320,6 +2428,14 @@ class MarketEngine:
             channel = "trade"
         else:
             channel = "index"
+        # M10-F §7 (G14): derive account-neutral provenance for this observation at the
+        # normalization boundary so feed/session/connection-generation/origin/data-quality
+        # travel with it into persistence (the bronze source_feed below reflects the LIVE feed)
+        # and runtime health. Only under session-aware operation (account02) — account01's hot
+        # path is byte-identical. Never raises into ingestion. getattr-guarded so partial-
+        # construction test harnesses are unaffected.
+        if getattr(self, "_session_aware_feed", False):
+            self._last_provenance = self.current_provenance(event, channel=channel)
         self.market_gate.observe(event.symbol, event.timestamp_ns, channel=channel)
         # High-frequency quote/trade ticks persist to HDF5 (the archive) and
         # drive the gate/strategies, but are NOT written to the audit journal:
@@ -2384,7 +2500,16 @@ class MarketEngine:
         native 10000-tick scale; availability time = receipt time (point-in-time)."""
         ts = int(getattr(event, "timestamp_ns", 0))
         recv = int(getattr(event, "received_ns", ts) or ts)
-        feed = self._lakehouse.source_feed if self._lakehouse is not None else "internal"
+        # M10-F §7: prefer the LIVE per-event provenance feed (SIP/BOATS/IEX/overnight) during
+        # session-aware operation so the persisted bronze source_feed reflects the actual feed
+        # the observation came from, not a static session-start label. account01 (no provenance)
+        # keeps the lakehouse's configured source_feed — byte-identical. getattr-guarded for
+        # partial-construction test harnesses.
+        prov = getattr(self, "_last_provenance", None)
+        if prov is not None:
+            feed = prov.feed
+        else:
+            feed = self._lakehouse.source_feed if self._lakehouse is not None else "internal"
         base = {"symbol_id": event.symbol, "event_timestamp_ns": ts,
                 "receipt_timestamp_ns": recv, "availability_timestamp_ns": max(ts, recv),
                 "source_feed": feed, "sequence": int(getattr(event, "sequence", 0) or 0),
@@ -2634,6 +2759,23 @@ class MarketEngine:
         # feature/discovery) runs UNCONDITIONALLY. A closed session or a paused engine
         # must NEVER drop data or terminate the consumer — the engine runs 24/7 and only
         # ELECTIVE order routing is session-gated, as a nonfatal decision below (B1).
+        #
+        # M10-F §5/§6: the ONE exception is an in-flight session-aware feed transition. While
+        # the orchestrator is replacing/verifying a feed (not yet STEADY) this bar may be a
+        # stale/obsolete observation from the connection being torn down; feeding it into the
+        # recursive indicators (ATR/DMI/VWAP via _bar_observer + strategies.on_bar) would
+        # contaminate the state that was just reseeded for the target feed, and routing on it
+        # would act on unverified data. So shed it from the EXECUTION-grade path (counted, not
+        # silent). Independent ingestion continues: _publish_market_event already archived/
+        # journaled this event + derived its provenance on the publish side, and the freshness
+        # gate reads raw stream health, so VERIFYING still completes. After the transition
+        # resumes, bars rebuild the indicators on the new feed. account01 (no orchestrator) is
+        # unaffected — byte-identical. getattr-guarded so partial-construction test harnesses
+        # (which never build the orchestrator) are unaffected.
+        orch = getattr(self, "_feed_orchestrator", None)
+        if orch is not None and not orch.execution_ready:
+            self.health.transition_shed_bars += 1
+            return
         self.market_gate.require_fresh(event.symbol, event.received_ns)
         bar = Bar(
             symbol=event.symbol,
@@ -2708,6 +2850,142 @@ class MarketEngine:
             self.health.routing_blocked += 1
         else:  # equity_session_closed / crypto_unavailable / future reasons
             self.health.session_blocked += 1
+
+    # ------------------------------------------------------------------ G11/G14 hooks
+    async def _await_feed_fresh(self, feed: str) -> bool:
+        """Transition freshness gate: wait (bounded) for the new feed to deliver data
+        within the configured max feed age. Returns False on timeout (fail-closed)."""
+        timeout = _env_float("CENGINE_FEED_FRESH_TIMEOUT_S", 20.0)
+        max_age_ns = self.config.max_feed_age_ns
+        deadline = time.monotonic() + max(0.001, timeout)
+        while time.monotonic() < deadline:
+            try:
+                age = self.stream.health().data_age_ns(time.time_ns())
+            except Exception:  # noqa: BLE001
+                age = None
+            if age is not None and age <= max_age_ns:
+                return True
+            await asyncio.sleep(min(1.0, timeout / 10.0))
+        return False
+
+    def _on_feed_suspended(self, reason: str) -> None:
+        """Transition START (coordinator step 1, fail-closed): execution eligibility is
+        already suspended, so now DROP the feed-contaminable recursive indicator state —
+        DMI/ADX/ATR Wilder smoothing and session VWAP — so they rebuild from the TARGET feed
+        only (M10-F §5/§8). This clears the observation counters too, so the directive's
+        failure mode ("retain previous-feed smoothing merely because the target-feed counter
+        reached its threshold") cannot occur. Positions and protective orders are NOT touched;
+        each strategy stays window-gated and volatility sizing falls back to configured shares
+        until the new feed re-warms the indicators. Records that a reconstruction ran so the
+        resume gate (_feed_indicators_ready) has evidence before execution resumes. Never
+        raises into the transition driver."""
+        try:
+            self.strategies.reseed()
+        except Exception as exc:  # noqa: BLE001 - reseed must never crash the transition
+            LOGGER.warning("strategy indicator reseed failed on '%s': %s", reason, exc)
+        if self._atr_reseeder is not None:
+            try:
+                self._atr_reseeder(None)  # reseed ALL symbols (whole-feed transition)
+            except Exception as exc:  # noqa: BLE001
+                LOGGER.warning("ATR reseed failed on '%s': %s", reason, exc)
+        self._indicators_reseeded = True
+        LOGGER.info("indicators reseeded for feed transition (%s)", reason)
+
+    def _feed_indicators_ready(self, feed: str) -> bool:
+        """Resume gate for a feed transition (coordinator step 9; G11/§7/§8 hook).
+
+        Confirms indicator state was RECONSTRUCTED for the target feed before execution
+        resumes: returns True iff a reseed has run for this transition (clean recursive state
+        on the new feed; prior-feed smoothing dropped). After a reseed the indicators are empty
+        or partial, so a strategy CANNOT emit a signal (DIBB needs its full bar window; ATR
+        returns None -> volatility sizing falls back) — resuming the feed is therefore safe,
+        and each strategy independently stays execution-ineligible until it re-warms on the new
+        feed. The evidence-backed per-indicator readiness contract (compatible feed/timeframe,
+        sufficient compatible observations, recursive initialization, current connection
+        generation, execution-grade data quality) is `cengine.indicator_context.IndicatorReadiness`,
+        realized downstream as each strategy's window-fill + the None-ATR fallback. Returns
+        False (fail-closed) if no reconstruction has been recorded — never resume on possibly
+        contaminated prior-feed state."""
+        if not self._indicators_reseeded:
+            return False
+        self._indicators_reseeded = False  # consume; the next transition must reseed again
+        return True
+
+    def _on_feed_resumed(self, feed: str) -> None:
+        """Called when a transition reaches STEADY: record the active feed session so the
+        lakehouse envelope + provenance carry a real session id (not None)."""
+        try:
+            from cengine.session_feed import classify_feed_session
+            self._active_feed_session = classify_feed_session(time.time_ns()).value
+            self.session_id = f"{feed}:{self._active_feed_session}"
+        except Exception:  # noqa: BLE001
+            self.session_id = feed
+
+    def current_provenance(self, event: "MarketEvent", *, channel: str) -> MarketDataProvenance:
+        """Derive the account-NEUTRAL provenance of a live observation at the ingestion
+        boundary (G14/§7). Carries feed/session/connection-generation/origin/data-quality so
+        provenance survives normalization, aggregation and persistence; it NEVER carries a
+        consuming-account id (strategy/risk/order/execution records are stamped with the
+        verified account separately — §6e). Data quality is execution-grade only for a real-time
+        streaming, registry-execution-grade feed; the derived ``overnight`` feed / delayed feeds
+        are classified non-execution-grade so the eligibility layer blocks execution-grade action
+        on them. Never raises into ingestion."""
+        try:
+            from cengine.feed_registry import is_execution_grade
+            from cengine.session_feed import classify_feed_session
+            feed = (self.stream.feed or self.config.alpaca_feed or "internal")
+            ts = int(getattr(event, "timestamp_ns", 0) or 0)
+            recv = int(getattr(event, "received_ns", ts) or ts)
+            session = classify_feed_session(ts).value if ts > 0 else ""
+            execution_grade = is_execution_grade(feed)
+            quality = (DataQuality.REALTIME_EXECUTABLE if execution_grade
+                       else DataQuality.DERIVED)
+            if channel == "bar":
+                agg = AggregationStatus.NATIVE
+            else:
+                agg = AggregationStatus.NOT_APPLICABLE
+            gen = 0
+            if self._feed_orchestrator is not None:
+                gen = int(getattr(self._feed_orchestrator, "connection_generation", 0) or 0)
+            else:
+                gen = int(getattr(self.stream, "connection_generation", 0) or 0)
+            eid = getattr(event, "trade_id", None)
+            return MarketDataProvenance(
+                symbol=event.symbol, provider="alpaca", feed=feed, session=session,
+                exchange_timestamp_ns=ts, ingestion_timestamp_ns=recv,
+                origin=EventOrigin.STREAMING, data_quality=quality,
+                aggregation_status=agg, connection_generation=gen,
+                event_id=str(eid) if eid is not None else None,
+                trade_conditions=tuple(getattr(event, "conditions", ()) or ()),
+            )
+        except Exception:  # noqa: BLE001 - provenance derivation must never block ingestion
+            return MarketDataProvenance(
+                symbol=getattr(event, "symbol", ""), provider="alpaca",
+                feed=(self.config.alpaca_feed or "internal"), session="",
+                exchange_timestamp_ns=int(getattr(event, "timestamp_ns", 0) or 0),
+                ingestion_timestamp_ns=int(getattr(event, "received_ns", 0) or 0),
+                origin=EventOrigin.STREAMING, data_quality=DataQuality.DERIVED)
+
+    def runtime_feed_status(self) -> dict:
+        """Account-neutral runtime feed/transition health (G11/§6 reporting). Exposes the
+        orchestrator transition state, active feed/session, connection generation, execution
+        readiness and the transition-shed counter so the transition is observable through health
+        reporting. account01 (no orchestrator) reports session_aware=False + legacy feed."""
+        orch = self._feed_orchestrator
+        prov = self._last_provenance
+        return {
+            "session_aware": bool(self._session_aware_feed),
+            "feed": (self.stream.feed if self.stream is not None else None),
+            "session_id": getattr(self, "session_id", None),
+            "transition_state": (orch.state.value if orch is not None else "steady"),
+            "execution_ready": (orch.execution_ready if orch is not None else True),
+            "connection_generation": (
+                int(getattr(orch, "connection_generation", 0)) if orch is not None else 0),
+            "transition_shed_bars": self.health.transition_shed_bars,
+            "last_provenance_feed": (prov.feed if prov is not None else None),
+            "last_provenance_execution_grade": (
+                prov.is_execution_grade() if prov is not None else None),
+        }
 
     async def _audit_order(
         self,
@@ -2858,6 +3136,23 @@ class ATRTracker:
         if value is None:
             return None
         return max(1, int(value))
+
+    def reseed(self, symbol: Optional[str] = None) -> None:
+        """Drop recursive ATR state so it re-initializes from fresh bars after a feed
+        transition — previous-feed Wilder smoothing never contaminates the new feed
+        (M10-F §5/§8). ``symbol=None`` reseeds ALL symbols (whole-feed transition). Until the
+        window refills, ``atr_ticks`` returns None, so volatility-scaled sizing falls back to
+        its configured shares and the strategy stays eligibility-gated; existing protective
+        orders are untouched."""
+        if symbol is None:
+            self._prev_close.clear()
+            self._window.clear()
+            self._atr.clear()
+            return
+        sym = symbol.strip().upper()
+        self._prev_close.pop(sym, None)
+        self._window.pop(sym, None)
+        self._atr.pop(sym, None)
 
 
 class VolatilityScaledQuantityPolicy:
@@ -3382,6 +3677,7 @@ def config_from_env() -> EngineConfig:
         mongodb_timeout_ms=_env_int("CENGINE_MONGODB_TIMEOUT_MS", 5000),
         alpaca_url=feed.url,
         alpaca_feed=feed.name,
+        session_aware_feed=_env_bool("CENGINE_SESSION_AWARE_FEED", False),
     )
 
 
@@ -3400,6 +3696,7 @@ async def run_engine(
     persistence_identity: "Optional[DatabaseIdentity]" = None,
     persistence_root: Optional[str] = None,
     duckdb_persistence: bool = False,
+    atr_reseeder: Optional[Callable[[Optional[str]], None]] = None,
 ) -> None:
     """Programmatic activation entry point.
 
@@ -3421,6 +3718,7 @@ async def run_engine(
         persistence_identity=persistence_identity,
         persistence_root=persistence_root,
         duckdb_persistence=duckdb_persistence,
+        atr_reseeder=atr_reseeder,
     )
 
     loop = asyncio.get_running_loop()
@@ -3737,6 +4035,9 @@ def _engine_composition_root() -> None:
                 persistence_root=(
                     config.instance.state_dir if config.instance is not None else None),
                 duckdb_persistence=_duckdb_persistence and _persistence_identity is not None,
+                # M10-F §5/§8: the composition-root ATRTracker is also the bar_observer;
+                # hand the engine its reseed so a feed transition drops prior-feed smoothing.
+                atr_reseeder=atr.reseed,
             )
         )
     except KeyboardInterrupt:

@@ -42,7 +42,7 @@ from collections import deque
 from dataclasses import dataclass
 from enum import Enum
 from math import fsum
-from typing import Iterable, Optional, Protocol, Sequence
+from typing import Callable, Iterable, Optional, Protocol, Sequence
 
 from indicators import SessionVWAP, momentum, sma, wilder_dmi
 
@@ -516,6 +516,10 @@ class DIBBConfig:
     min_adx: float = 0.0
     require_vwap: bool = True
     require_momentum: bool = True
+    # M10-F §4: optional VWAP session-key function (symbol, timestamp_ns, feed) -> hashable.
+    # None -> legacy UTC-day VWAP (account01 unchanged); a session-aware key (feed + exchange
+    # session + trade date) keeps SIP/BOATS/IEX/overnight VWAPs distinct.
+    vwap_session_key_fn: Optional[Callable] = None
 
     def validate(self) -> None:
         if self.di_period < 1:
@@ -546,7 +550,7 @@ class DIBBStrategy:
         self._need = max(config.di_period + 1, config.bb_period, config.momentum_lookback + 1)
         self._bars: dict[str, deque[Bar]] = {}
         self._positions: dict[str, int] = {}
-        self._vwap = SessionVWAP()
+        self._vwap = SessionVWAP(session_key_fn=config.vwap_session_key_fn)
 
     @property
     def name(self) -> StrategyName:
@@ -554,6 +558,19 @@ class DIBBStrategy:
 
     def on_position(self, symbol: str, quantity: int) -> None:
         self._positions[symbol.strip().upper()] = quantity
+
+    def reseed(self, symbol: Optional[str] = None) -> None:
+        """Drop INDICATOR state (bar windows + VWAP) on a feed transition so signals rebuild
+        from the new feed's data (M10-F §5). Position tracking is preserved — only the
+        feed-contaminable recursive/window state is cleared; the strategy stays
+        eligibility-gated until it re-warms. ``symbol=None`` reseeds all symbols."""
+        if symbol is None:
+            self._bars.clear()
+            self._vwap = SessionVWAP(session_key_fn=self.config.vwap_session_key_fn)
+            return
+        sym = symbol.strip().upper()
+        self._bars.pop(sym, None)
+        self._vwap.reset(sym)
 
     def on_bar(self, bar: Bar) -> tuple[TradeCandidate, ...]:
         bar.validate()
@@ -665,6 +682,20 @@ class StrategyCoordinator:
     @property
     def strategies(self) -> tuple[Strategy, ...]:
         return self._strategies
+
+    def reseed(self, symbol: Optional[str] = None) -> None:
+        """Reseed feed-contaminable indicator state across all strategies on a feed
+        transition (M10-F §5). Strategies without recursive indicator state are a no-op; the
+        monotonic-timestamp guard is cleared for the reseeded symbol(s) so the new feed's
+        bars are accepted. Position state is preserved."""
+        for strategy in self._strategies:
+            reseed = getattr(strategy, "reseed", None)
+            if callable(reseed):
+                reseed(symbol)
+        if symbol is None:
+            self._last_timestamp.clear()
+        else:
+            self._last_timestamp.pop(symbol.strip().upper(), None)
 
     def on_bar(self, bar: Bar) -> StrategyBatch:
         bar.validate()

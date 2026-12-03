@@ -16,9 +16,18 @@ independently); a transition never cancels protective orders.
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Optional
+
+
+async def _maybe_await(value):
+    """Await ``value`` if it is awaitable, else return it — lets the same coordinator drive
+    both sync callables (tests) and async runtime primitives (the live stream)."""
+    if inspect.isawaitable(value):
+        return await value
+    return value
 
 
 class TransitionState(str, Enum):
@@ -144,6 +153,47 @@ class FeedTransitionCoordinator:
         # 10. All gates passed -> resume eligible execution.
         self._state = TransitionState.STEADY
         self._on_resume(target_feed)
+        return TransitionResult(True, self._state, target_feed, self._generation, "steady")
+
+    async def atransition_to(self, target_feed: str) -> TransitionResult:
+        """Async driver of the SAME fail-closed lifecycle (for the live async runtime).
+
+        Identical semantics to :meth:`transition_to`; each injected primitive may be sync or
+        async (awaited via ``_maybe_await``), so the live stream's async ``switch_feed`` /
+        freshness waits plug straight in. Not a second framework — one coordinator, one state
+        machine, two drivers.
+        """
+        self._state = TransitionState.SUSPENDED
+        await _maybe_await(self._on_suspend(f"transition_to:{target_feed}"))
+
+        self._state = TransitionState.CONNECTING
+        pending_generation = self._generation + 1
+        if not await _maybe_await(self._connect(target_feed, pending_generation)):
+            return self._fail(TransitionState.FAILED, "connect_failed")
+
+        self._state = TransitionState.AUTHENTICATING
+        if not await _maybe_await(self._authenticate(target_feed)):
+            return self._fail(TransitionState.FAILED, "authenticate_failed")
+
+        self._state = TransitionState.SUBSCRIBING
+        if not await _maybe_await(self._subscribe(target_feed)):
+            return self._fail(TransitionState.FAILED, "subscribe_failed")
+
+        self._generation = pending_generation
+        self._current_feed = target_feed
+
+        self._state = TransitionState.VERIFYING
+        if not await _maybe_await(self._verify_fresh(target_feed)):
+            return self._fail(TransitionState.SUSPENDED, "no_fresh_observations")
+
+        self._state = TransitionState.RECONCILING
+        if not await _maybe_await(self._reconcile(target_feed)):
+            return self._fail(TransitionState.SUSPENDED, "historical_reconcile_incomplete")
+        if not await _maybe_await(self._indicator_ready(target_feed)):
+            return self._fail(TransitionState.SUSPENDED, "indicators_not_ready")
+
+        self._state = TransitionState.STEADY
+        await _maybe_await(self._on_resume(target_feed))
         return TransitionResult(True, self._state, target_feed, self._generation, "steady")
 
     def suspend(self, reason: str) -> None:
