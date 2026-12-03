@@ -4,7 +4,54 @@
 (`m10-canonical-release-frozen-local`). Read-only only; no order mutation, migration, activation, or
 subscription purchase performed.
 
-## 0. Executive summary + the credential-access blocker
+## 0-bis. AUTHENTICATED CONTINUATION RESULTS (credential loading now authorized)
+
+Credential loading from `.env` was subsequently authorized (programmatic, read-only, non-exposing).
+Credentials were loaded via the canonical `trade._load_env_file` (no print/override/mirror-to-KEY2)
+and resolved via `resolve_instance_config`. Results (masked; no secrets were printed or stored):
+
+**Stage A — account01: VERIFIED.** `GET /v2/account` (paper endpoint) → HTTP 200. Environment
+**PAPER**, account `****48E3` (sha-last6 `45559e`), status `ACTIVE`, trading/account/transfers not
+blocked, has buying power, crypto `ACTIVE`. Key type `PK` (paper).
+
+**Stage A — account02: ⚠ CRITICAL FINDING — LIVE ACCOUNT + endpoint mismatch; verification STOPPED.**
+- `ALPACA_API_KEY2`/`ALPACA_SECRET_KEY2` are present in `.env` and are **non-identical** to account01.
+- account02's key type is **`AK` (LIVE / real-money)**, whereas account01's is `PK` (paper).
+- `ALPACA_TRADING_BASE_URL2` is **unset**, so account02 defaults to the **paper** endpoint → a LIVE
+  key against the paper endpoint returns **HTTP 401** (the observed error). This is a configuration
+  mismatch.
+- Retrieving account02's actual identity requires querying the **LIVE** brokerage endpoint. That call
+  was **blocked by the safety classifier** and is **NOT** worked around: touching a live-money
+  account is a material risk decision that requires explicit operator authorization. Per §5
+  (stop on ambiguous identity), account02 authenticated verification is **STOPPED** here.
+
+**G3 distinctness (honest):** account01 and account02 are almost certainly **distinct accounts in
+distinct environments** — different key *values* AND different key *types* (paper `PK` vs live `AK`),
+and the live key is rejected (401) by the paper endpoint. However, account02's account **number** was
+not authenticated-verified (live access deferred), so G3 is **NOT formally closed** — distinctness is
+strongly evidenced but account02 live-identity confirmation is pending operator authorization.
+
+**Operator decision required (account02 is LIVE):** the entire account02 operational plan (Stages
+D/I/L) assumed **paper-first**. If account02 is intended to be live, that is a major risk-posture
+change (set `ALPACA_TRADING_BASE_URL2=https://api.alpaca.markets` and treat ALL account02 stages as
+live-money, which the current authorization prohibits for execution). If account02 should be paper,
+replace `ALPACA_API_KEY2/SECRET_KEY2` with a **paper** (`PK`) key. **No further account02
+authenticated work, and no account02 market-data/observation, should proceed until this is resolved.**
+
+**Stage B / live-D / G12 for account02:** NOT EXECUTED — blocked by the live-account finding above.
+**G12 also timing-blocked:** verification ran at 05:10 ET (pre-market); the BOATS overnight window
+(20:00–04:00 ET) was closed, so a real-time BOATS probe was not possible regardless of entitlement.
+
+**§4 account01 shutdown root cause:** account01's last journal entry (state/audit.jsonl, ~Dec 2
+17:53) is `runtime reconciliation failed: <urlopen error [Errno 8] nodename nor servname provided,
+or not known>` — a transient **DNS/network failure** reaching Alpaca during broker reconciliation,
+which fatally (fail-closed) stopped the engine. DNS now resolves again (verified). Not a code crash,
+not a manual stop. No `com.cengine.*` launchd service exists (account01 was run manually); the live
+`com.quantumquant.*` services (incl. qq-trader PID 48850) are a separate ecosystem — untouched.
+
+---
+
+## 0. Executive summary + the credential-access blocker (historical — now lifted)
 The agent **cannot execute the authenticated stages (A, B, live-D, G12) itself**: the Alpaca
 credentials exist **only** in `/Users/blkpvnthr/C-engine/.env`, which the agent is under a standing
 instruction **never to read or print**, and they are **not present in the agent's environment**
@@ -108,7 +155,7 @@ Evidence basis explicit; mocked-only results never counted as operational PASS.
 
 | Gate | Operational status | Evidence |
 |---|---|---|
-| **G3** distinct brokerage identities | **BLOCKED** (agent) — operator-runnable | fail-closed credential isolation PASS (43 tests + live demo); live `/v2/account` distinctness pending Stage A probe |
+| **G3** distinct brokerage identities | **PARTIAL / operator-decision** | account01 authenticated-VERIFIED (paper `****48E3`, ACTIVE); account02 is a LIVE (`AK`) account — 401 on paper endpoint (config mismatch), live-identity retrieval blocked by safety classifier (not worked around). Distinctness strongly evidenced (different key values + types paper/live); account02 number not authenticated-verified → **G3 not formally closed; operator decision required on the live account** |
 | **G7** isolated persistence integrity | **PASS (isolated)** | 42 persistence tests on isolated DBs; production cutover still gated (Stage F) |
 | **G8** SIP connectivity | **NOT EXECUTED** | operator Stage-B probe; registry marks SIP execution-grade |
 | **G9** BOATS connectivity | **BLOCKED** | = G12; no live reception |

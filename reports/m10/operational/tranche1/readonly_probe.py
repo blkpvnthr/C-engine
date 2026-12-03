@@ -49,9 +49,13 @@ sys.meta_path[:] = [
 # Resolve credentials through the canonical mechanism (fail-closed). No secret is ever printed.
 try:
     from cengine.instance_config import resolve_instance_config
+    from trade import _load_env_file  # canonical KEY=VALUE loader (no print, no override, no mirror)
 except Exception as exc:  # pragma: no cover - operator environment
-    print(f"cannot import resolve_instance_config: {exc}", file=sys.stderr)
+    print(f"cannot import canonical credential mechanism: {type(exc).__name__}", file=sys.stderr)
     sys.exit(2)
+
+# Default location of the authorized credential file (loaded programmatically; never printed).
+DEFAULT_ENV = "/Users/blkpvnthr/C-engine/.env"
 
 
 def _mask_number(num: str) -> str:
@@ -128,16 +132,58 @@ def stage_b(cfg, feed: str, symbol: str, seconds: float) -> dict:
     return result
 
 
+def _distinctness(env) -> dict:
+    """Resolve BOTH accounts, call /v2/account for each, compare FULL account numbers IN-PROCESS.
+    Prints only masked identifiers + a distinctness boolean (never the full numbers)."""
+    out = {"stage": "A-compare"}
+    full = {}
+    for acct in ("account01", "account02"):
+        try:
+            cfg = resolve_instance_config(acct, env)
+            s = stage_a(cfg)
+            # stage_a returns masked fields only; fetch the full number again in-process for the
+            # comparison WITHOUT storing it in the report.
+            url = cfg.trading_base_url.rstrip("/") + "/v2/account"
+            req = urllib.request.Request(url, method="GET")
+            req.add_header("APCA-API-KEY-ID", cfg.api_key)
+            req.add_header("APCA-API-SECRET-KEY", cfg.secret_key)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                full[acct] = str(json.load(resp).get("account_number", ""))
+            out[acct] = s
+        except Exception as exc:  # noqa: BLE001
+            out[acct] = {"error": f"{type(exc).__name__}"}  # redacted (no secret / no host detail)
+    if "account01" in full and "account02" in full and full["account01"] and full["account02"]:
+        out["distinct"] = full["account01"] != full["account02"]  # full in-process comparison
+    else:
+        out["distinct"] = None
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--account", required=True, choices=["account01", "account02"])
+    ap.add_argument("--account", choices=["account01", "account02"])
     ap.add_argument("--stage", required=True, choices=["A", "B"])
+    ap.add_argument("--compare", action="store_true",
+                    help="Stage A only: resolve BOTH accounts and compare full numbers in-process")
     ap.add_argument("--feed", default="iex")
     ap.add_argument("--symbol", default="SPY")
     ap.add_argument("--seconds", type=float, default=8.0)
     ap.add_argument("--confirm-data-probe", action="store_true")
+    ap.add_argument("--env-file", default=DEFAULT_ENV,
+                    help="authorized credential file loaded via the canonical loader (never printed)")
     args = ap.parse_args()
 
+    # Programmatically load the authorized credentials (no print, no override of real env).
+    if args.env_file and os.path.exists(args.env_file):
+        _load_env_file(args.env_file)
+
+    if args.stage == "A" and args.compare:
+        print(json.dumps(_distinctness(os.environ), indent=2))
+        return 0
+
+    if not args.account:
+        print(json.dumps({"error": "--account required unless --compare"}))
+        return 2
     try:
         cfg = resolve_instance_config(args.account, os.environ)
     except Exception as exc:  # noqa: BLE001
