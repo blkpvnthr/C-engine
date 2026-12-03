@@ -1,37 +1,40 @@
-# Handoff — M10-O Tranche I (LIVE account02 authorized): G3 CLOSED + §5 boundary
+# Handoff — M10-O.2 broker-resilience correction + authenticated observation
 
-**Status: Stages A/C/E done; §5 mutation-boundary done; Stage B/D/G12 pending market-hours/overnight.**
-Evidence commit `af7327b` on `m10-canonical-integration`. Frozen release tag
-`m10-canonical-release-frozen-local` @ `9b1703d` UNMOVED. `.env` never printed; nothing pushed;
-account01 not restarted; qq-trader untouched.
+**Status: resilience correction DONE + validated; authenticated Stages 2/B done; live observation +
+G12 pending RTH/overnight.** Tag `m10-canonical-resilience-validated-local` @ `311002c` on
+`m10-canonical-integration`. Frozen release `m10-canonical-release-frozen-local` @ `9b1703d` UNMOVED.
+Combined regression **1755 passed / 19 skipped / 0 failed**. `.env` never printed; nothing pushed.
 
-## Owner decision applied
-account02 is intentionally **LIVE** (trade2.py=LIVE, trade.py=PAPER; one shared runtime). Read-only
-live-endpoint access authorized. Live endpoint applied via the verification **process env only**
-(`ALPACA_TRADING_BASE_URL2=https://api.alpaca.markets`), NOT production `.env`.
+## Broker-connectivity resilience (the main deliverable)
+Fixes the DNS-blip fatal-shutdown weakness that killed account01.
+- `cengine/broker_resilience.py`: `classify_failure` (transient DNS/timeout/reset/429/5xx vs
+  authoritative 4xx/identity/state/unknown—fail-closed); `RetryPolicy` (bounded expo backoff + jitter
+  + deadline; honors Retry-After; injectable clock/jitter); `ReconciliationRecovery` fail-closed FSM
+  HEALTHY→DEGRADED→RECOVERING→RECONCILING→HEALTHY / →FAILED_SAFE.
+- Wired into `trade.py._reconciliation_loop` + an appended `_connectivity_gate` eligibility check
+  (no-op in HEALTHY → account01 normal op unchanged; exits never gated → protective orders preserved;
+  execution restored only after successful AUTHENTICATED reconcile). Native RiskEngine still mandatory.
+- 22 fault-injection tests (all 20 §10 scenarios) + engine-integration degrade→recover.
+- Report: `reports/m10/operational/tranche1/BROKER_RESILIENCE.md`.
 
-## Results (masked)
-- **Stage A / G3 CLOSED** (authenticated): account01 PAPER `****48E3` (sha `45559e`) ACTIVE;
-  account02 **LIVE** `****5963` (sha `106776`) ACTIVE/unblocked. Full numbers compared in-process →
-  **distinct: true**.
-- **§5 mutation-blocking boundary DONE**: `tests/multi_account/test_readonly_observation_boundary.py`
-  (23 tests) — fail-closed allowlist `ReadOnlyExecutionVenue` blocks all mutations at the adapter
-  boundary before any network call; proven without any live mutation.
-- **Stage B** (pre-market): account02 auth+subscribed iex/sip/delayed_sip, no rejection, 0 events →
-  access indicated; **event-reception confirm pending regular hours**; BOATS/overnight window closed.
-- **Stage C**: LIVE endpoint resolves correctly; set `CENGINE_EXPECTED_ACCOUNT_NUMBER2` to arm the pin.
-- **Stage D**: boundary ready; live observation deferred to market hours (no pre-market data).
-- **Stage E**: data connection establishes; prioritization validated (54 tests).
-- **G12 BLOCKED**: overnight BOATS window (20:00–04:00 ET) closed at probe time.
+## Authenticated observation (read-only, masked)
+- **G3 PASS** (account01 PAPER `****48E3`, account02 LIVE `****5963`, distinct in-process).
+- **G8 PASS** — account02 LIVE SIP received **439 real-time SPY events** in 12s pre-market
+  (entitlement + reception confirmed).
+- **Stage 2 identity-pin PASS** (wrong expected-number refuses startup).
+- **G12 BLOCKED** (overnight BOATS window closed at probe time); IEX RTH events + live
+  execution-disabled observation (G10/G11/G13/G14) pending regular hours.
+- Probe: `reports/m10/operational/tranche1/readonly_probe.py` (`--env-file`, `--compare`, DataFeed enum).
 
-## §9 recovery weakness (PROPOSED, not implemented)
-`_reconciliation_loop` (trade.py:2378) catches any exception → `kill_switch` → shutdown, with NO
-retry/backoff → a transient DNS blip fatally stops the engine (killed account01 ~Dec 2 17:53).
-Proposal: classify transient (DNS/timeout/5xx) vs authoritative errors; bounded retry+backoff for
-transient; keep fail-closed for true disagreement. Separate tranche.
+## Tags (all preserved)
+frozen `9b1703d` → precorrection `af7327b` → resilience-validated `311002c`.
 
-## Next (operator/next session)
-1. Regular-session Stage B probe → IEX/SIP event reception (closes G8/G10 live).
-2. Overnight (20:00–04:00 ET) BOATS probe → G12 evidence or exact provider blocker.
-3. Live execution-disabled observation using `ReadOnlyExecutionVenue` → G11/G13/G14 live.
-Tooling: `reports/m10/operational/tranche1/readonly_probe.py`. Stages F–L need separate authorization.
+## Important coordination note
+The integration branch `integration/m10-persistence-on-account2` is **still actively advancing** (it
+moved to `112a44a` during this session). All canonical work stays in the isolated `m10-canonical`
+worktree; never operate on the integration worktree/ref directly. Adopting the canonical line onto
+integration is an operator re-merge.
+
+## Next
+RTH: IEX/SIP event reception (G10) + live execution-disabled observation via `ReadOnlyExecutionVenue`
+(G11/G13/G14). Overnight (20:00–04:00 ET): BOATS probe (G12). Stages F–L need separate authorization.
