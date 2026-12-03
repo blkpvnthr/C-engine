@@ -102,7 +102,7 @@ async def test_non_execution_grade_feed_blocks_entries(tmp_path, monkeypatch):
     engine, _ = _engine(tmp_path, monkeypatch)
     _fresh(engine)
     checks = engine.execution_eligibility._extra_checks
-    assert len(checks) == 2                       # transition gate + feed-quality gate
+    assert len(checks) == 3            # transition + feed-quality (M10-C) + connectivity (M10-O.2)
     quality_gate = checks[1]
     # Execution-grade feed (SIP): entries allowed by the quality gate.
     await engine._feed_orchestrator._coordinator.atransition_to("sip")

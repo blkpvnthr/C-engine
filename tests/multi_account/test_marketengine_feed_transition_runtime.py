@@ -332,7 +332,11 @@ async def test_full_cycle_reseeds_each_leg(tmp_path, monkeypatch):
 def test_account01_flag_off_no_transition_wiring(tmp_path, monkeypatch):
     engine, atr = _engine(tmp_path, monkeypatch, session_aware=False)
     assert engine._feed_orchestrator is None
-    assert engine.execution_eligibility._extra_checks == ()
+    # account01 (flag off) has NO session-aware feed gates; the sole extra-check is the broker-
+    # connectivity gate (M10-O.2), a no-op in the HEALTHY state so normal operation is unchanged.
+    checks = engine.execution_eligibility._extra_checks
+    assert [c.__name__ for c in checks] == ["_connectivity_gate"]
+    assert checks[0]("QQQ", LONG, 1) == ""   # HEALTHY -> no-op
     # ATR accumulates with NO transition reseed path exercised -> legacy behavior intact.
     for i, px in enumerate((100, 102, 98, 101)):
         atr.observe(_bar("QQQ", _ts(2026, 12, 2, 10, i), px))

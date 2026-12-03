@@ -976,10 +976,27 @@ class MarketEngine:
         # auto-transitions SIP/BOATS/IEX by session; elective entries are gated fail-closed
         # while a transition is in progress. Build it here (the stream exists) but start its
         # task in run(). Any failure degrades to the legacy single-feed path, never blocks.
+        # M10-O.2 §8: broker-connectivity resilience. A transient reconciliation failure (DNS blip,
+        # timeout, 429/5xx) now DEGRADES the engine and SUSPENDS new elective exposure instead of
+        # fatally stopping it; the connectivity gate below blocks new entries while recovery is in
+        # progress. HEALTHY -> the gate is a no-op, so normal operation (incl. account01) is
+        # unchanged; exits are NEVER gated (evaluate short-circuits exit sides) so protective orders
+        # are preserved. Execution resumes only after a successful AUTHENTICATED reconciliation.
+        from cengine.broker_resilience import ReconciliationRecovery, RetryPolicy
+        self._connectivity = ReconciliationRecovery(policy=RetryPolicy(
+            max_retries=_env_int("CENGINE_RECONCILE_MAX_RETRIES", 5),
+            base_delay_s=_env_float("CENGINE_RECONCILE_BASE_DELAY_S", 1.0),
+            max_delay_s=_env_float("CENGINE_RECONCILE_MAX_DELAY_S", 30.0),
+            deadline_s=_env_float("CENGINE_RECONCILE_DEADLINE_S", 120.0),
+        ))
+
+        def _connectivity_gate(symbol, side, now_ns):
+            return "" if self._connectivity.execution_eligible else "broker_connectivity_degraded"
+
         self._session_aware_feed = bool(getattr(config, "session_aware_feed", False))
         self._feed_orchestrator: Any = None
         self._active_feed_session: Optional[str] = None
-        _extra_eligibility_checks: tuple = ()
+        _extra_eligibility_checks: tuple = (_connectivity_gate,)
         if self._session_aware_feed:
             try:
                 from cengine.feed_registry import is_execution_grade as _is_exec_grade
@@ -1023,14 +1040,15 @@ class MarketEngine:
                         return ""
                     return "" if _is_exec_grade(feed) else "non_execution_grade_feed"
 
-                _extra_eligibility_checks = (_transition_gate, _feed_quality_gate)
+                _extra_eligibility_checks = (
+                    _transition_gate, _feed_quality_gate, _connectivity_gate)
                 LOGGER.info("session-aware feed orchestration ENABLED (account=%s)",
                             getattr(self._instance, "account_id", "?"))
             except Exception as exc:  # noqa: BLE001 - never block startup
                 LOGGER.warning("session-aware feed orchestration unavailable (%s); "
                                "using legacy single-feed path", exc)
                 self._feed_orchestrator = None
-                _extra_eligibility_checks = ()
+                _extra_eligibility_checks = (_connectivity_gate,)
 
         self.execution_eligibility = SessionAwareEligibility(
             ordering_enabled_fn=lambda: self.state.ordering_enabled,
@@ -2383,6 +2401,7 @@ class MarketEngine:
             raise RuntimeError("execution venue lacks runtime reconciliation")
         while not self._stop.is_set():
             try:
+                self._connectivity.on_attempt()  # DEGRADED/RECOVERING -> RECONCILING
                 for order in self.order_manager.open_orders():
                     if order.venue_order_id is None:
                         continue
@@ -2391,14 +2410,43 @@ class MarketEngine:
                 if not callable(reconcile_snapshot):
                     raise RuntimeError("execution venue lacks broker snapshot reconciliation")
                 await reconcile_snapshot()
+                # Successful AUTHENTICATED reconciliation -> HEALTHY (re-enables new-order
+                # eligibility; a bare reconnect would not). Protective orders were never cancelled.
+                was_degraded = self._connectivity.new_orders_suspended
+                self._connectivity.on_success()
+                if was_degraded:
+                    self.journal.append("broker_connectivity", time.time_ns(),
+                                        self._connectivity.status())
+                    LOGGER.info("broker connectivity RECOVERED -> HEALTHY")
                 if self.metrics is not None:
                     metrics = self.metrics.snapshot()
                     self.journal.append("portfolio_metrics", metrics.timestamp_ns, metrics)
                     if self._on_metrics is not None:
                         self._on_metrics(metrics)
-            except Exception as exc:
-                self.kill_switch(f"runtime reconciliation failed: {exc}")
-                raise
+            except Exception as exc:  # noqa: BLE001 — resilience decision below (fail-closed)
+                # M10-O.2 §7/§8: classify transient vs authoritative. A TRANSIENT failure degrades
+                # (new orders suspended, protective orders preserved) and retries with bounded
+                # backoff; an AUTHORITATIVE failure or an exhausted retry budget is FAILED_SAFE
+                # (kill switch). The native RiskEngine stays authoritative throughout.
+                decision = self._connectivity.on_failure(exc)
+                self.health.market_data_errors += 0  # (reconciliation errors tracked via journal)
+                self.journal.append("broker_connectivity", time.time_ns(),
+                                    {**self._connectivity.status(),
+                                     "failure_class": decision.failure_class.value})
+                if decision.failed_safe:
+                    self.kill_switch(
+                        f"runtime reconciliation failed-safe "
+                        f"({decision.failure_class.value}): {type(exc).__name__}")
+                    raise
+                LOGGER.warning(
+                    "broker connectivity DEGRADED (%s); new entries suspended, protective orders "
+                    "preserved; retry in %.1fs", decision.failure_class.value, decision.delay_s)
+                # Stop-aware backoff: a shutdown during backoff exits promptly.
+                try:
+                    await asyncio.wait_for(self._stop.wait(), timeout=decision.delay_s)
+                except asyncio.TimeoutError:
+                    pass
+                continue
             await asyncio.sleep(self.config.reconciliation_interval_seconds)
 
     async def _publish_market_event(

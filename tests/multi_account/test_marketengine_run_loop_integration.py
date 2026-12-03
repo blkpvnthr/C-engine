@@ -199,7 +199,10 @@ async def test_account01_disabled_follows_existing_runtime_path(tmp_path, monkey
     task = await _start(engine)
     try:
         assert engine._feed_orchestrator is None
-        assert engine.execution_eligibility._extra_checks == ()
+        # Only the broker-connectivity gate (M10-O.2), a no-op in HEALTHY -> legacy behavior intact.
+        checks = engine.execution_eligibility._extra_checks
+        assert [c.__name__ for c in checks] == ["_connectivity_gate"]
+        assert checks[0]("QQQ", LONG, 1) == ""
         # Bars flow straight through the consumer with no transition gating.
         await engine._publish_market_event(_bar_event("QQQ", REG_TS, 100))
         assert await _until(lambda: engine.health.bars_processed >= 1)
