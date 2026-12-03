@@ -16,3 +16,7 @@ M10-C: merged account02→integration branches (1710 tests pass, 7-agent safety 
 M10.0–4 + research infra complete: baseline adopted (1222→1271 tests verified), multi-asset types, crypto L2 order-book reconstruction, streaming client, snapshot infra, 111k genuine crypto bars, session model w/ OVERNIGHT; 8 commits (06a5bdd/88c2914/50fb250), zero fabrication, negative findings preserved.
 ## 05:31 | worktree-account2
 M10-O T1: auth'd account02-LIVE (distinct from account01-PAPER); Stage A identity verified; §5 mutation-block boundary adversarially tested (23 tests, zero live mutations); Stage B IEX/SIP/delayed access confirmed; account01 DNS-reconcile failure (no retry/backoff) root-caused; 164 tests green, frozen-release preserved, operational evidence + boundary suite committed.
+## 06:05 | m10-integration
+Stage A1 DI seam (venue/stream factories injection into `load_native_adapters` + `MarketEngine.__init__`), behavior-preserved (15 existing tests pass, ruff clean); composition-root doubles written (`tests/test_composition_root_di.py`); pre-caspi2-runtime-refactor tag created for recovery.
+## 05:50 | worktree-account2
+M10-O Tranche I: auth'd account02 LIVE/distinct (G3 PASS), SIP real-events confirmed (G8 PASS), identity-pin PASS, broker-resilience module (failure-classifier + retry-policy + state-machine HEALTHY→DEGRADED→RECOVERING→RECONCILING) built + wired trade.py; RTH/BOATS + fault-inject pending.
