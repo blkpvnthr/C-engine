@@ -2962,6 +2962,17 @@ class ATRTracker:
             return None
         return max(1, int(value))
 
+    def reseed(self, symbol: str) -> None:
+        """Drop a symbol's recursive ATR state so it re-initializes from fresh bars after a
+        feed transition — previous-feed Wilder smoothing never contaminates the new feed
+        (M10-F §5/§8). Until the window refills, ``atr_ticks`` returns None, so volatility-
+        scaled sizing falls back to its configured shares and the strategy stays
+        eligibility-gated; existing protective orders are untouched."""
+        sym = symbol.strip().upper()
+        self._prev_close.pop(sym, None)
+        self._window.pop(sym, None)
+        self._atr.pop(sym, None)
+
 
 class VolatilityScaledQuantityPolicy:
     """Proposes entry quantity from a volatility (ATR) risk budget.
