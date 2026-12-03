@@ -16,13 +16,14 @@ Stage-B data probe can hit a per-account connection limit and (on some plans) di
 stream — it therefore requires the explicit ``--confirm-data-probe`` flag and should NOT be run with
 a credential pair whose live runtime currently holds the market-data connection.
 
-Usage (operator, with creds exported in the shell or loaded from .env by your own means):
-  .venv/bin/python reports/m10/operational/tranche1/readonly_probe.py --account account01 --stage A
-  .venv/bin/python reports/m10/operational/tranche1/readonly_probe.py --account account02 --stage A
-  .venv/bin/python reports/m10/operational/tranche1/readonly_probe.py --account account02 --stage B \
-      --feed iex --symbol SPY --seconds 8 --confirm-data-probe
+Usage (operator; P=.venv/bin/python, R=reports/m10/operational/tranche1/readonly_probe.py):
+  P R --account account01 --stage A
+  P R --account account02 --stage A          # live endpoint via ALPACA_TRADING_BASE_URL2
+  P R --stage A --compare                    # both accounts, in-process distinctness (masked)
+  P R --account account02 --stage B --feed iex --symbol SPY --seconds 8 --confirm-data-probe
 
-Paste the MASKED output into reports/m10/operational/tranche1/ (it contains no secrets).
+The --env-file default loads the authorized .env via the canonical loader. Paste the MASKED output
+into reports/m10/operational/tranche1/ (it contains no secrets).
 """
 
 from __future__ import annotations
@@ -41,15 +42,19 @@ _ROOT = str(pathlib.Path(__file__).resolve().parents[4])  # .../m10-canonical
 if _ROOT in sys.path:
     sys.path.remove(_ROOT)
 sys.path.insert(0, _ROOT)
-sys.meta_path[:] = [
-    f for f in sys.meta_path
-    if not ((type(f).__module__ or "").startswith("_editable_skbc") or "skbuild" in (type(f).__module__ or ""))
-]
+def _is_editable_finder(f) -> bool:
+    mod = type(f).__module__ or ""
+    return mod.startswith("_editable_skbc") or "skbuild" in mod
+
+
+sys.meta_path[:] = [f for f in sys.meta_path if not _is_editable_finder(f)]
 
 # Resolve credentials through the canonical mechanism (fail-closed). No secret is ever printed.
 try:
     from cengine.instance_config import resolve_instance_config
-    from trade import _load_env_file  # canonical KEY=VALUE loader (no print, no override, no mirror)
+    from trade import (
+        _load_env_file,  # canonical KEY=VALUE loader (no print, no override, no mirror)
+    )
 except Exception as exc:  # pragma: no cover - operator environment
     print(f"cannot import canonical credential mechanism: {type(exc).__name__}", file=sys.stderr)
     sys.exit(2)
@@ -98,18 +103,23 @@ def stage_a(cfg) -> dict:
 
 
 def stage_b(cfg, feed: str, symbol: str, seconds: float) -> dict:
-    """Minimal short-lived read-only market-data probe via alpaca-py. Single symbol, hard timeout."""
+    """Minimal short-lived read-only market-data probe (alpaca-py). One symbol, hard timeout."""
     from cengine.feed_registry import is_execution_grade
     result = {"feed": feed, "symbol": symbol, "execution_grade": is_execution_grade(feed),
               "auth": None, "subscribed": None, "events": 0, "error": None}
     try:
         import asyncio
 
+        from alpaca.data.enums import DataFeed
         from alpaca.data.live import StockDataStream
 
-        feed_map = {"iex": "iex", "sip": "sip", "delayed_sip": "delayed_sip"}
-        stream = StockDataStream(cfg.api_key, cfg.secret_key,
-                                 feed=feed_map.get(feed, "iex"))
+        feed_map = {"iex": DataFeed.IEX, "sip": DataFeed.SIP, "delayed_sip": DataFeed.DELAYED_SIP,
+                    "boats": DataFeed.BOATS, "overnight": DataFeed.OVERNIGHT, "otc": DataFeed.OTC}
+        feed_enum = feed_map.get(feed)
+        if feed_enum is None:
+            result["error"] = f"unsupported feed {feed!r}"
+            return result
+        stream = StockDataStream(cfg.api_key, cfg.secret_key, feed=feed_enum)
         count = {"n": 0}
 
         async def _h(_data):
@@ -170,7 +180,7 @@ def main() -> int:
     ap.add_argument("--seconds", type=float, default=8.0)
     ap.add_argument("--confirm-data-probe", action="store_true")
     ap.add_argument("--env-file", default=DEFAULT_ENV,
-                    help="authorized credential file loaded via the canonical loader (never printed)")
+                    help="authorized credential file loaded via the canonical loader (not printed)")
     args = ap.parse_args()
 
     # Programmatically load the authorized credentials (no print, no override of real env).
@@ -187,7 +197,8 @@ def main() -> int:
     try:
         cfg = resolve_instance_config(args.account, os.environ)
     except Exception as exc:  # noqa: BLE001
-        print(json.dumps({"account": args.account, "error": f"credential resolution failed: {exc}"}))
+        print(json.dumps({"account": args.account,
+                          "error": f"credential resolution failed: {exc}"}))
         return 2
 
     if args.stage == "A":
@@ -198,7 +209,8 @@ def main() -> int:
                   "do NOT run with a key whose live runtime holds the data connection.",
                   file=sys.stderr)
             return 3
-        out = {"account": args.account, "stage": "B", **stage_b(cfg, args.feed, args.symbol, args.seconds)}
+        out = {"account": args.account, "stage": "B",
+               **stage_b(cfg, args.feed, args.symbol, args.seconds)}
     print(json.dumps(out, indent=2))
     return 0
 

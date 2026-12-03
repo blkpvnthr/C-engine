@@ -4,6 +4,72 @@
 (`m10-canonical-release-frozen-local`). Read-only only; no order mutation, migration, activation, or
 subscription purchase performed.
 
+## 0-ter. POST-AUTHORIZATION RESULTS — account02 LIVE read-only verification (owner-confirmed LIVE)
+
+The owner confirmed account02 is **intentionally LIVE** and authorized read-only authenticated
+access via `https://api.alpaca.markets` for Stages A–E. The live endpoint was applied through the
+**verification process environment only** (`ALPACA_TRADING_BASE_URL2`), not production `.env`.
+
+**Stage A — G3 CLOSED (authenticated).** `GET /v2/account` succeeded for both (masked):
+| Account | Env | Number (masked) | sha-last6 | Status | Blocked | Buying power | Crypto |
+|---|---|---|---|---|---|---|---|
+| account01 | PAPER | `****48E3` | `45559e` | ACTIVE | no | yes | ACTIVE |
+| account02 | **LIVE** | `****5963` | `106776` | ACTIVE | no | yes | INACTIVE |
+
+Full account numbers compared **in-process** → `distinct: true`. **G3 CLOSED** with actual
+authenticated evidence of two distinct accounts in distinct environments (not prefix inference).
+
+**§5 mutation-blocking boundary — VALIDATED (adversarial, no live mutation sent).**
+`tests/multi_account/test_readonly_observation_boundary.py` (**23 passed**): a fail-closed,
+explicit-allowlist `ReadOnlyExecutionVenue` blocks every enumerated mutation (submit, cancel,
+replace, cancel_all, liquidate, close_position, close_all_positions, rebalance,
+emergency_liquidate, transfer, withdraw, create/patch/delete_order, + unknown ops) at the adapter
+boundary **before any network call**; read-only ops (startup_reconcile/reconcile_status) pass
+through; an `OrderManager` built with it has no broker mutation path. Proven without sending any
+mutation to the live endpoint.
+
+**Stage B — account02 feed access (pre-market partial).** Probed at 05:26 ET (pre-market). Each feed
+**authenticated + subscribed with no rejection**; event reception was 0 (expected pre-market):
+| Feed | auth | subscribed | events | execution_grade | note |
+|---|---|---|---|---|---|
+| iex | ✓ | ✓ | 0 | true | access OK; events pending regular hours |
+| sip | ✓ | ✓ | 0 | true | access OK (no rejection); entitlement indicated, event-confirm pending |
+| delayed_sip | ✓ | ✓ | 0 | false | access OK |
+| boats | — | — | — | true | NOT probed — overnight window (20:00–04:00 ET) closed at 05:26 |
+| overnight (derived) | — | — | — | false | overnight-window-gated |
+Entitlement is **indicated** (authenticated, subscribed, no provider rejection) but not definitively
+confirmed by event reception — a **regular-session** probe is required for IEX/SIP and an
+**overnight** probe for BOATS. account02 was not running, so no connection was displaced.
+
+**Stage C — authenticated config.** account02 resolves to the LIVE endpoint correctly
+(environment=LIVE observed); fail-closed credential isolation holds (account02 never falls back to
+account01). The operator should set `CENGINE_EXPECTED_ACCOUNT_NUMBER2` to account02's verified number
+(known to the operator; deliberately not stored here) to arm the identity pin.
+
+**Stage D — execution-disabled observation.** The mandatory §5 boundary is validated and ready. An
+actual live observation RUN is **deferred to regular market hours** (pre-market yields no data, and
+a meaningful observation needs live ticks) and must use the read-only venue; the safety harness is
+complete. No live observation run was performed (no data + live-account caution).
+
+**Stage E — capacity.** Each account02 feed connection established successfully (sequential), so at
+least one live data connection is available; the prioritization logic (risk-monitored never evicted)
+is validated (54 tests). Concurrent two-account connection feasibility is design-validated (separate
+accounts → separate connection pools); a live concurrency probe is deferred to market hours.
+
+**G12** remains **BLOCKED** — the BOATS overnight window was closed at verification time (05:26 ET);
+needs a 20:00–04:00 ET probe.
+
+**§9 account01 DNS-recovery weakness (correction PROPOSED, not implemented).** `_reconciliation_loop`
+(trade.py:2378) catches ANY exception → `kill_switch` + `raise` → full engine shutdown, with **no
+retry/backoff**. A single TRANSIENT DNS/network blip during reconciliation therefore fatally stops
+the engine — exactly what killed account01 (~Dec 2 17:53, `urlopen Errno 8 nodename nor servname`).
+Fail-closed on genuine broker-state disagreement is correct, but transient connectivity errors
+deserve bounded retry/backoff before shutdown. **Proposed (separate tranche):** classify transient
+(DNS/timeout/5xx) vs authoritative errors; add bounded retry+backoff for transient; keep fail-closed
+for true disagreement; optionally auto-restart reconciliation. Not implemented here (§8/§9).
+
+---
+
 ## 0-bis. AUTHENTICATED CONTINUATION RESULTS (credential loading now authorized)
 
 Credential loading from `.env` was subsequently authorized (programmatic, read-only, non-exposing).
@@ -155,11 +221,12 @@ Evidence basis explicit; mocked-only results never counted as operational PASS.
 
 | Gate | Operational status | Evidence |
 |---|---|---|
-| **G3** distinct brokerage identities | **PARTIAL / operator-decision** | account01 authenticated-VERIFIED (paper `****48E3`, ACTIVE); account02 is a LIVE (`AK`) account — 401 on paper endpoint (config mismatch), live-identity retrieval blocked by safety classifier (not worked around). Distinctness strongly evidenced (different key values + types paper/live); account02 number not authenticated-verified → **G3 not formally closed; operator decision required on the live account** |
+| **G3** distinct brokerage identities | **PASS (authenticated)** | Owner confirmed account02 LIVE + authorized read-only live access. Both `/v2/account` succeeded: account01 PAPER `****48E3`/`45559e`, account02 LIVE `****5963`/`106776`, both ACTIVE/unblocked; full numbers compared in-process → `distinct: true`. Fail-closed isolation holds (43 tests). |
+| **§5** mutation-blocking boundary | **PASS (adversarial)** | `ReadOnlyExecutionVenue` blocks all 19 enumerated mutations + unknowns at the adapter boundary before any network call; read-only ops pass through; OrderManager has no broker mutation path — 23 tests, no live mutation sent |
+| **G8** SIP connectivity | **PARTIAL (access indicated)** | account02 authenticated + subscribed to SIP with no rejection (pre-market, 0 events); regular-session event-reception confirm pending |
 | **G7** isolated persistence integrity | **PASS (isolated)** | 42 persistence tests on isolated DBs; production cutover still gated (Stage F) |
-| **G8** SIP connectivity | **NOT EXECUTED** | operator Stage-B probe; registry marks SIP execution-grade |
-| **G9** BOATS connectivity | **BLOCKED** | = G12; no live reception |
-| **G10** IEX fallback | **PASS (policy) / live NOT EXECUTED** | session_feed policy: IEX only in SIP-sessions, never an overnight substitute (tests); live probe pending |
+| **G9** BOATS connectivity | **BLOCKED** | = G12; overnight window closed at probe time; no live reception |
+| **G10** IEX fallback | **PASS (policy) / access indicated** | session_feed policy: IEX only in SIP-sessions, never an overnight substitute (tests); account02 IEX authenticated + subscribed (pre-market, events pending) |
 | **G11** actual runtime feed transitions | **NOT EXECUTED (live)** | engineering runtime-loop evidence stands (17 scenarios); live session transitions pending operator run |
 | **G12** actual real-time BOATS ingestion | **BLOCKED** | no live BOATS observed; entitlement unknown until operator probe |
 | **G13** concurrent market-data operation | **NOT EXECUTED (live)** | independent-connection design + mocked concurrency PASS; live two-connection sustainability pending Stage B/E |
