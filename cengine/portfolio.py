@@ -261,9 +261,12 @@ class PositionBook:
           discrepancy and fails (never absorbed into negative unattributed).
         * **Unattributed drift guard (M11-P0).** The residual ``broker_total - attributed`` is
           pre-existing exposure no strategy owns. Its baseline is captured the first time the
-          broker reports the symbol and held FIXED thereafter. The unowned residual may only
-          shrink (shares no strategy owns being liquidated externally); an unexplained INCREASE
-          beyond the fixed baseline is phantom exposure and is rejected as "diverged from broker".
+          broker reports the symbol and held FIXED thereafter — and RETAINED even if the symbol
+          is later omitted from a snapshot (Alpaca's ``/v2/positions`` lists only non-zero
+          positions, so a momentarily-flat symbol simply disappears). The unowned residual may
+          only shrink (shares no strategy owns being liquidated externally); an unexplained
+          INCREASE beyond the fixed baseline is phantom exposure and is rejected as "diverged
+          from broker" — a single incomplete snapshot can never disarm the guard.
 
         A complete candidate snapshot (positions + baselines) is built and fully validated before
         any committed state is mutated, so a rejected reconciliation leaves the book exactly as it
@@ -278,8 +281,11 @@ class PositionBook:
             internal_symbols = set(self._positions)
             broker_symbols = {position.symbol for position in positions}
             # Build + validate the FULL candidate before mutating any committed state (atomic).
+            # Carry every known baseline forward: a symbol absent from this snapshot keeps its
+            # fixed baseline (an incomplete / non-zero-only broker listing must not disarm the
+            # drift guard on the symbol's reappearance).
             candidate: dict[str, Position] = {}
-            next_unattributed: dict[str, int] = {}
+            next_unattributed: dict[str, int] = dict(self._unattributed)
             for position in positions:
                 existing = self._positions.get(position.symbol)
                 ownership = {} if existing is None else dict(existing.strategy_quantities)
