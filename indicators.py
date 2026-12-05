@@ -119,24 +119,34 @@ def wilder_dmi(
     return DMI(di_plus=di_plus, di_minus=di_minus, adx=adx)
 
 
-class SessionVWAP:
-    """Per-symbol session VWAP accumulator.
+def _legacy_session_key(symbol: str, timestamp_ns: int, feed: Optional[str]) -> object:
+    """Legacy VWAP session key: the UTC calendar day (feed-agnostic)."""
+    return timestamp_ns // NS_PER_DAY
 
-    A "session" is a UTC calendar day (``timestamp_ns // NS_PER_DAY``); when a
-    new session is seen for a symbol the accumulator resets. This is a documented
-    approximation of the market's regular-session VWAP (it does not model exact
-    exchange session hours). ``update`` returns the running VWAP after folding in
-    the bar; a zero-volume bar contributes its typical price as a fallback.
+
+class SessionVWAP:
+    """Per-symbol session VWAP accumulator with a pluggable session key (M10-F §4).
+
+    The "session" that bounds an accumulation is ``session_key_fn(symbol, timestamp_ns,
+    feed) -> hashable``; when that key changes for a symbol, the accumulator resets. The
+    DEFAULT is the legacy UTC calendar day, so existing single-feed callers (account01) are
+    byte-for-byte unchanged. A session-aware key (feed + exchange trading session) keeps
+    SIP/BOATS/IEX/derived-overnight VWAPs DISTINCT and resets on true session boundaries,
+    so observations from incompatible feeds/sessions never blend into one VWAP. ``update``
+    returns the running VWAP after folding in the bar; a zero-volume bar contributes its
+    typical price as a fallback.
     """
 
-    def __init__(self) -> None:
-        self._state: dict[str, tuple[int, float, float]] = {}  # sym -> (session, sum_pv, sum_v)
+    def __init__(self, *, session_key_fn=None) -> None:
+        self._session_key_fn = session_key_fn or _legacy_session_key
+        self._state: dict[str, tuple] = {}  # sym -> (session_key, sum_pv, sum_v)
 
     def update(
-        self, symbol: str, timestamp_ns: int, *, typical_price: float, volume: float
+        self, symbol: str, timestamp_ns: int, *, typical_price: float, volume: float,
+        feed: Optional[str] = None,
     ) -> float:
         sym = symbol.strip().upper()
-        session = timestamp_ns // NS_PER_DAY
+        session = self._session_key_fn(sym, timestamp_ns, feed)
         prev = self._state.get(sym)
         if prev is None or prev[0] != session:
             sum_pv = 0.0
@@ -157,3 +167,12 @@ class SessionVWAP:
             return None
         _, sum_pv, sum_v = prev
         return (sum_pv / sum_v) if sum_v > 0 else None
+
+    def current_session(self, symbol: str):
+        """The session key currently accumulating for a symbol (or None)."""
+        prev = self._state.get(symbol.strip().upper())
+        return prev[0] if prev is not None else None
+
+    def reset(self, symbol: str) -> None:
+        """Drop a symbol's accumulator (e.g. on a feed transition requiring a reseed)."""
+        self._state.pop(symbol.strip().upper(), None)

@@ -589,6 +589,12 @@ class AlpacaMarketDataStream:
         # Feed is derived from the endpoint, never asserted independently, so the
         # reported provenance can never drift from the socket we actually open.
         self._feed = feed_from_url(url)
+        # M10 Stage 6b: a monotonic connection generation, bumped on every successful
+        # (re)connect. A session-aware feed transition retargets `_url` and forces a
+        # reconnect; downstream consumers reject events whose generation is obsolete so
+        # a torn-down feed can never contaminate the new feed's state. account01 never
+        # calls switch_feed(), so its single-feed behavior is unchanged.
+        self._connection_generation = 0
         self._price_scale = price_scale
 
         self._auth_timeout = auth_timeout
@@ -820,6 +826,33 @@ class AlpacaMarketDataStream:
                     exc_info=True,
                 )
 
+    @property
+    def connection_generation(self) -> int:
+        """Monotonic id of the current connection (bumped on every successful connect)."""
+        return self._connection_generation
+
+    async def switch_feed(self, new_url: str) -> str:
+        """Retarget the stream to a new feed endpoint and force a controlled reconnect.
+
+        M10 Stage 6b: validates + sets the endpoint and derived feed, then closes the
+        current socket so ``run_forever`` reconnects to the NEW endpoint — re-authenticating
+        and restoring the retained subscription (reconnect already re-subscribes). The
+        connection generation increments on the new connection, so events still in flight
+        from the old (now-closed) connection are obsolete. Returns the new feed name.
+        account01 (single-feed) never calls this, so its behavior is unchanged.
+        """
+        new_feed = feed_from_url(new_url)  # derives/validates the feed from the endpoint
+        self._url = new_url
+        self._feed = new_feed
+        socket = self._socket
+        if socket is not None:
+            try:
+                await socket.close(code=1000, reason="feed transition")
+            except Exception:
+                LOGGER.debug("error closing socket during feed switch", exc_info=True)
+        LOGGER.info("feed transition requested -> feed=%s endpoint=%s", new_feed, new_url)
+        return new_feed
+
     # -------------------------------------------------------------------------
     # DYNAMIC SUBSCRIPTION
     # -------------------------------------------------------------------------
@@ -1000,6 +1033,10 @@ class AlpacaMarketDataStream:
             await self._subscribe(socket)
 
             await self._set_state(ConnectionState.SUBSCRIBED)
+
+            # A fully-established connection: bump the connection generation so a
+            # session-aware transition can reject obsolete-connection events.
+            self._connection_generation += 1
 
             await self._consume(socket)
 

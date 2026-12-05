@@ -77,7 +77,8 @@ class StrategyExecutionBridge:
                  price_ticks_fn: Callable[[str], int],
                  authorization: ExecutionAuthorization = ExecutionAuthorization.NONE,
                  max_route: int = 10,
-                 correlation_index: Optional[dict] = None) -> None:
+                 correlation_index: Optional[dict] = None,
+                 account_key: Optional[str] = None) -> None:
         self._router = router
         self._registry = registry
         self._sink = sink
@@ -87,6 +88,10 @@ class StrategyExecutionBridge:
         # correlation_id -> decision_id, so the OrderManager audit handler can
         # attribute ack/fill/risk events back to the originating recommendation.
         self._corr_to_decision = correlation_index if correlation_index is not None else {}
+        # M11.6: account-scope the correlation id so two accounts observing the SAME
+        # (symbol, timestamp_ns, strategy) can never collide in a shared attribution store.
+        # None preserves the legacy unscoped id (single-account / tests).
+        self._account_key = account_key
 
     @property
     def authorization(self) -> ExecutionAuthorization:
@@ -161,6 +166,8 @@ class StrategyExecutionBridge:
                 continue
             correlation_id = (f"{candidate.symbol}:{candidate.timestamp_ns}:"
                               f"{candidate.strategy.value}")
+            if self._account_key:
+                correlation_id = f"{self._account_key}:{correlation_id}"
             self._corr_to_decision[correlation_id] = rec.decision_id
             # ORDER_INTENT: recommendation -> candidate linkage (quantity is decided
             # downstream by the sizing policy + native risk and surfaces at ack/fill).

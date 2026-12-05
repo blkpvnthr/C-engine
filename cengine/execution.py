@@ -8,6 +8,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
 
 from cengine.portfolio import (
@@ -26,6 +27,22 @@ LIVE_URL = "https://api.alpaca.markets"
 
 class ExecutionConfigurationError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class AccountIdentity:
+    """Verified brokerage account identity from a read-only ``GET /v2/account`` (M10 §1).
+
+    ``account_number`` is the stable brokerage identifier used to (a) pin an
+    instance to its expected account and assert the two instances resolve to
+    DISTINCT accounts, and (b) key runtime ownership independently of the API key.
+    It is a non-secret account identifier (not a credential).
+    """
+
+    account_number: str
+    status: str = ""
+    trading_blocked: bool = False
+    account_blocked: bool = False
 
 
 def trading_base_url() -> str:
@@ -72,12 +89,38 @@ class AlpacaExecutionVenue:
         self.on_update = on_update
         self.account_state = account_state
         self.position_book = position_book
+        # M10 §1: the verified brokerage account number, captured on the first
+        # account sync / identity fetch. None until then. Non-secret identifier.
+        self.account_number: Optional[str] = None
         self._sequence = 0
         self._reported_fills: dict[str, int] = {}
         self._reported_fill_notional_ticks: dict[str, int] = {}
 
+    async def fetch_account_identity(self) -> AccountIdentity:
+        """Read-only ``GET /v2/account`` → verified :class:`AccountIdentity` (M10 §1).
+
+        Used at startup to pin the instance to its expected account and to key
+        runtime ownership on the brokerage account number. Makes no mutation and
+        submits no order.
+        """
+        data = await self._request("GET", "/v2/account")
+        account_number = str(data.get("account_number", "") or "")
+        if account_number:
+            self.account_number = account_number
+        return AccountIdentity(
+            account_number=account_number,
+            status=str(data.get("status", "") or ""),
+            trading_blocked=bool(data.get("trading_blocked", False)),
+            account_blocked=bool(data.get("account_blocked", False)),
+        )
+
     async def sync_account(self) -> AccountSnapshot:
         data = await self._request("GET", "/v2/account")
+        # M10 §1: capture the verified brokerage account number (non-secret) for
+        # identity pinning and ownership keying.
+        _acct_no = str(data.get("account_number", "") or "")
+        if _acct_no:
+            self.account_number = _acct_no
         equity_ticks = self._price_to_ticks(data["equity"])
         # Intraday P/L = current equity - prior-session close ("last_equity").
         # Both come straight from the broker API; 0 if last_equity is absent.

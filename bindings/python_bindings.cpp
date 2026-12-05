@@ -1,7 +1,9 @@
+#include <pybind11/operators.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include "opportunity_discovery/discovery_engine.hpp"
 #include "orderbook/orderbook.hpp"
+#include "quantity/quantity.hpp"
 #include "risk/risk_engine.hpp"
 #include "risk/protective_exit_candidate.hpp"
 
@@ -19,6 +21,31 @@ void register_portfolio(py::module_& m);
 
 PYBIND11_MODULE(_cengine_native, m) {
     m.doc() = "C-Engine native risk, order-book boundary, and Metal runtime";
+    // M11.4: canonical fixed-point quantity (nano-units, scale 1e9) — the native mirror of
+    // cengine.quantity.Quantity, so a quantity round-trips losslessly across the boundary and the
+    // same notional/overflow semantics are enforced in C++. Translates QuantityError -> ValueError.
+    py::register_exception<QuantityError>(m, "QuantityError", PyExc_ValueError);
+    m.attr("QUANTITY_SCALE") = py::int_(kQuantityScale);
+    m.attr("QUANTITY_DECIMALS") = py::int_(kQuantityDecimals);
+    py::class_<Quantity>(m, "Quantity")
+        .def(py::init<std::int64_t>(), py::arg("units"))
+        .def_static("from_units", &Quantity::from_units, py::arg("units"))
+        .def_static("from_shares", &Quantity::from_shares, py::arg("shares"))
+        .def_static("zero", &Quantity::zero)
+        .def_property_readonly("units", &Quantity::units)
+        .def_property_readonly("is_zero", &Quantity::is_zero)
+        .def_property_readonly("is_integral", &Quantity::is_integral)
+        .def_property_readonly("sign", &Quantity::sign)
+        .def("notional_ticks", &Quantity::notional_ticks, py::arg("price_ticks"))
+        .def("to_string", &Quantity::to_string)
+        .def(py::self + py::self)
+        .def(py::self - py::self)
+        .def(-py::self)
+        .def("abs", &Quantity::abs)
+        .def(py::self == py::self).def(py::self != py::self)
+        .def(py::self < py::self).def(py::self <= py::self)
+        .def(py::self > py::self).def(py::self >= py::self)
+        .def("__repr__", [](const Quantity& q) { return "Quantity('" + q.to_string() + "')"; });
     py::enum_<Side>(m, "Side").value("BUY", Side::Buy).value("SELL", Side::Sell);
     py::enum_<RiskDecision>(m, "RiskDecision")
         .value("ACCEPT", RiskDecision::Accept).value("REJECT", RiskDecision::Reject);
