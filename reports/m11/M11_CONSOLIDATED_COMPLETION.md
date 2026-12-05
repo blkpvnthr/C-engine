@@ -11,11 +11,11 @@ never broken.
 | Item | Value |
 | --- | --- |
 | Canonical branch | `m11-portfolio-accounting` (isolated worktree `m11`) |
-| HEAD commit | `fa0cfbc381f1ab4174f3bb13f85d10aa360f3b20` |
-| HEAD tree | `75b6c4125f9867fd64fd4f78250a88fa8e413ddf` |
-| New tag this cycle | `m11-fractional-quantity-foundation-local` → `fa0cfbc` |
+| HEAD commit | `5f2409a` (code/tests); `513ddd1`..`5f2409a` include docs + M11.6/M11.7 |
+| M11.4 foundation code | `fa0cfbc` (tree `75b6c41`), tag `m11-fractional-quantity-foundation-local` |
+| M11.6+M11.7 code | `5f2409a` (tree `04ff1ca`), tags `m11-decision-attribution-validated-local`, `m11-exclusive-execution-validated-local` |
 | Built on | `m11-execution-durability-validated-local` (`7e1617d`, unmoved) |
-| Regression | **1840 passed / 19 skipped / 0 failed** (1811 baseline + 29 new; purely additive) |
+| Regression | **1851 passed / 19 skipped / 0 failed** (1811 baseline + 40 new; purely additive: 29 quantity + 6 attribution + 5 exclusive-execution) |
 | Quantity scale | 1e-9 (nano-units); native int64 units, `__int128` notional; max ≈ 9.22e9 shares |
 | Native build | C++20, isolated `build-m11/` (CPU-only), extension `_cengine_native`; venv `.so` NOT rebuilt |
 
@@ -37,9 +37,9 @@ remediation-local` (9155c29), `m11-execution-acceptance-validated-local` (3e677a
 | M11.0–M11.2, M11.5 | ENGINEERING PASS (prior) | `m11-accounting-remediation-local`; DIA fixed |
 | M11.3 / M11.3-B | ENGINEERING PASS (prior) | `m11-execution-{acceptance,durability}-validated-local`; 36 durability tests |
 | **M11.4 fractional foundation** | **ENGINEERING PASS (this cycle)** | `cengine/quantity.py` + `quantity/quantity.hpp` + binding; 29 tests; isolated rebuild + native round-trip; §20 report |
-| M11.4 full integration | STAGED (NOT complete) | §20 report §7: field replacement + native limit rescaling + DuckDB `_V4` + test migration |
-| M11.6 decision attribution | ENGINEERING PARTIAL (pre-existing foundation) | `decision_events.py` `decision_id`/`correlation_id` link rec→intent; collision-free cert across accounts/restart/replacement NOT run this cycle |
-| M11.7 exclusive execution | ENGINEERING LARGELY-PRESENT (pre-existing) | `RuntimeOwnershipGuard` (verified-identity keyed), durable quarantine + eligibility gate (M11.3-B); dedicated M11.7 cert pass NOT run |
+| M11.4 full integration | STAGED (NOT complete) | §20 report §7: field replacement + native limit rescaling + DuckDB `_V4` + test migration — a coordinated global migration not landable green in one cycle (see §Critical-path note) |
+| **M11.6 decision attribution** | **ENGINEERING PASS (this cycle)** | `m11-decision-attribution-validated-local`; account-scoped correlation ids + 6 certification tests (uuid4 client-order-id uniqueness, account-scoped correlation, durable (account_key,coid)→strategy no cross-account collision, distinct replacement ids, no fabricated external attribution, survives restart) |
+| **M11.7 exclusive execution + quarantine** | **ENGINEERING PASS (this cycle)** | `m11-exclusive-execution-validated-local`; 5 certification tests (credential-independent env-scoped ownership key, independent acquisition + conflict_live_owner on collision, account02 fail-closed no fallback, resolves only own creds, durable quarantine blocks exposure increase not exits) + pre-existing 36 ownership/credential tests |
 | M10-C.2 convergence | INVENTORY PASS; MERGE NOT DONE (by design, §15/§18) | conflict matrix below; one file to reconcile |
 | Dual-account runtime | ENGINEERING PASS (pre-existing, this lineage) | `trade.py`/`trade2.py` one runtime; identity/credential/ownership/DB isolation; tests below |
 | §19 unified concurrent cert (30 scenarios) | ISOLATED PARTIAL | `test_stage8_concurrency` (10), `test_subscription_capacity` (6); full 30-scenario unified pass NOT run this cycle |
@@ -79,7 +79,7 @@ operational pass (requires a live session); BLOCKED/NOT-EXEC as stated.
 | G2 | Fail-closed per-account credentials (no acct01 fallback) | **ENG PASS** (`instance_config`, tested) |
 | G3 | Distinct verified brokerage identities | **OPS PASS (prior authenticated evidence)** |
 | G4 | Per-account DB identity + single-writer, no cross-open | **ENG PASS** (account_db identity, tested) |
-| G5 | Runtime-ownership exclusivity (verified-identity keyed) | **ENG PASS** |
+| G5 | Runtime-ownership exclusivity (verified-identity keyed) | **ENG PASS** (M11.7 certified this cycle) |
 | G6 | Native C++ RiskEngine mandatory per account | **ENG PASS** |
 | G7 | Durable execution acceptance + quarantine + recovery | **ENG PASS** (36 tests) |
 | G8 | Account02 actual SIP reception | **OPS PASS (prior authenticated evidence)** |
@@ -89,7 +89,7 @@ operational pass (requires a live session); BLOCKED/NOT-EXEC as stated.
 | G12 | Concurrent dual-account isolated runtime | **ISO PARTIAL** (stage8 concurrency 10; full §19 30-scenario NOT EXECUTED) |
 | G13 | Fractional quantity representation (Python+C++) | **ENG PASS (foundation)**; full pipeline integration STAGED |
 | G14 | Indicator continuity across transitions | **ENG PASS** (prior) |
-| G15 | Decision attribution collision-free | **ENG PARTIAL** (foundation; full cert NOT run) |
+| G15 | Decision attribution collision-free | **ENG PASS** (M11.6 certified this cycle — account-scoped, uuid4 durable key, no fabricated attribution) |
 | G16 | DuckDB migration (clean/M10/M11.3-B) | **ENG PASS** for current schema; fractional `_V4` STAGED |
 | G17 | Inactive launchd service definitions | **ENG PASS** (templates present: `com.cengine.runtime`, `com.cengine.account02`) |
 | G18 | Concurrent authenticated provider connectivity | **NOT EXECUTED / BLOCKED** (no live session; needs owner-authorized market window) |
@@ -118,9 +118,30 @@ operational pass (requires a live session); BLOCKED/NOT-EXEC as stated.
 - Shadow (no engine start): `--shadow`. Mode flags confirmed in `trade.py` argparse: `--paper/--shadow/--validate/--status/--validate-metal`.
 - Account02 remains mutation-blocked (read-only authorization) until the owner authorizes live execution.
 
+## Critical-path note — why M11.4 full integration is a coordinated global migration
+
+The full inventory proved the quantity-scale change is **globally coupled**: the native RiskEngine's
+quantity semantics (`std::uint64_t` whole units) and every risk-limit constant, every `qty × price`
+site, the DuckDB BIGINT columns (incl. PK idempotency columns), and the hundreds of integer-assuming
+tests must ALL flip to nano-units in one coordinated move, or the regression baseline goes red AND
+the native risk limits are mis-scaled (a *silent risk-control weakening*). There is no green-preserving
+subset: even the native rescale in isolation breaks every existing native test that passes whole-share
+quantities. This is a multi-cycle migration that cannot land green in a single autonomous pass without
+violating the no-broken-baseline / no-weakened-risk constraints. It is therefore executed as a
+scratch-branch migration that lands nothing unless green — NOT a partial in-place edit. The validated
+`Quantity` foundation (Python + C++) + the staged plan (§20 report §7) are the correct first stage.
+
 ## Honest remaining blockers
 
-- **Engineering (local, authorized, not yet done):** M11.4 full integration (field replacement + native risk-limit rescaling + DuckDB `_V4` + test migration — the native-limit rescaling is the highest-risk step and is intentionally gated behind a dedicated fractional-limit test pass); M11.6 collision-free attribution certification; M11.7 dedicated certification; the reviewed one-file M10-C.2 `portfolio.py` merge; §19 full 30-scenario concurrent cert; M11.8 cross-subsystem cert; M11.9 unified release freeze.
+- **Engineering (local, authorized, not yet done):** M11.4 full integration (field replacement +
+  native risk-limit rescaling + DuckDB `_V4` + test migration — see Critical-path note); the reviewed
+  one-file M10-C.2 `portfolio.py` merge (`m11-unified-certification-local` / `m11-canonical-release-
+  frozen-local` tags gated on it); §19 full 30-scenario unified concurrent cert; M11.8 unified
+  cross-subsystem cert pass of the specific scenario list (the full 1,851-test suite incl. DIA
+  regression, 23 read-only, 22 resilience, 36 durability, acceptance, portfolio, attribution,
+  exclusive-execution families is green and is broad cross-subsystem coverage, but the dedicated
+  unified M11.8 scenario pass over a merged release was not authored since the merge is deferred).
+  **M11.6 and M11.7 are now DONE + validated this cycle.**
 - **External / owner (blocked):** live concurrent authenticated connectivity (G18), BOATS entitlement + overnight reception, account02 real-money authorization (G20), production deployment. None are performable without a live session and explicit owner authorization — and none were attempted.
 
 ## What this cycle did NOT do (by design / safety)
