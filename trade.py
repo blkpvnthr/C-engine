@@ -78,20 +78,40 @@ import sys
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Optional, Protocol
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Protocol
+
+if TYPE_CHECKING:  # annotations only; avoids importing the DuckDB layer at runtime
+    from cengine.persistence.account_db import DatabaseIdentity
 
 from canonical_universe import CanonicalUniverseManager
 from cengine.engine_state import EngineState, EngineStateMachine
 from cengine.event_bus import MarketEventBus
+from cengine.execution_acceptance import (
+    ExecutionAcceptanceLedger,
+    classify_acceptance,
+)
 from cengine.execution_eligibility import (
     ExecutionEligibility,
     SessionAwareEligibility,
 )
 from cengine.execution_policy import ConfiguredExecutionPolicy, ExecutionPolicy
+from cengine.instance_config import (
+    ACCOUNT01,
+    InstanceConfig,
+    InstanceConfigError,
+    account_id_from_env,
+    resolve_instance_config,
+)
 from cengine.integrity import verify_source_integrity
 from cengine.journal import AuditJournal
+from cengine.market_provenance import (
+    AggregationStatus,
+    DataQuality,
+    EventOrigin,
+    MarketDataProvenance,
+)
 from cengine.metrics import PortfolioMetrics, PortfolioMetricsCollector
 from cengine.parquet_journal import ParquetJournalStore
 from cengine.portfolio import AccountState, PositionBook
@@ -122,6 +142,7 @@ from order_manager import (
     OrderManager,
     OrderStatus,
     OrderType,
+    ReconciliationError,
     Side,
     TimeInForce,
 )
@@ -281,6 +302,15 @@ class EngineConfig:
     # Resolved feed name (e.g. "iex"/"sip") used for startup feed verification
     # and provenance logging. None leaves the stream's derived feed unchecked.
     alpaca_feed: Optional[str] = None
+    # M10: the immutable per-account instance config (credentials + endpoint +
+    # namespaces). None in legacy/test contexts (falls back to env resolution);
+    # populated by the composition root so credentials are injected EXPLICITLY into
+    # the venue, market-data stream, scanner and warm-up (no silent env fallback).
+    instance: Optional[InstanceConfig] = None
+    # M10 G11: enable session-aware feed orchestration (SIP day / BOATS overnight / IEX
+    # fallback auto-transitions). Default False -> account01's legacy single-feed runtime
+    # is byte-for-byte unchanged; account02 opts in via CENGINE_SESSION_AWARE_FEED.
+    session_aware_feed: bool = False
 
     def validate(self) -> None:
         if not self.symbols:
@@ -347,6 +377,11 @@ class EngineHealth:
     # §8: recoverable per-event market-data errors isolated by the consumer so a
     # single bad event can never terminate the engine (protection stays alive).
     market_data_errors: int = 0
+    # M10-F §6: bars shed from the EXECUTION-grade path (indicator/strategy updates +
+    # order routing) while a session-aware feed transition is in progress — stale/obsolete
+    # observations never contaminate recursive indicator state mid-switch. Data still
+    # archives/journals independently on the publish side. Zero on account01 (no orchestrator).
+    transition_shed_bars: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -378,13 +413,39 @@ def _dominant_execution_blocker(
     return "orders_flowing"
 
 
+def resolve_acceptance_account_key(persistence_identity, instance) -> str:
+    """Resolve the execution-acceptance account identity (M11.3-B §4).
+
+    Prefer the VERIFIED, hashed brokerage identity of the open account database
+    (``DatabaseIdentity.account_key`` == ``account_ownership_key(account_number, environment)``)
+    so the durable acceptance identity is exactly the database identity — a database/account
+    mismatch fails closed at ``AccountDatabase.bind`` before any acceptance is recorded, and PAPER
+    vs LIVE (different environment) never collide. Only when no verified persistence identity is
+    present (account01 default-off / isolated tests) does it fall back to the deterministic instance
+    label; no durable guarantee is claimed on that path.
+    """
+    if persistence_identity is not None:
+        key = getattr(persistence_identity, "account_key", None)
+        if key:
+            return key
+    return getattr(instance, "account_id", None) or "account01"
+
+
 def load_native_adapters(
     module_name: str,
+    *,
+    credentials: Optional[tuple[str, str]] = None,
+    base_url: Optional[str] = None,
 ) -> tuple[NativeRiskEngine, ExecutionVenue]:
     """Load explicit pybind11/native adapters.
 
     The module must intentionally expose both factories. There is no Python
     allow-all risk engine and no implicit simulator fallback.
+
+    ``credentials``/``base_url`` (M10 §2) are forwarded to ``build_execution_venue``
+    ONLY if that factory accepts them, so the venue binds the intended account's
+    credentials explicitly instead of resolving the process-global ALPACA_* names.
+    Legacy factories without those parameters are called unchanged.
     """
     try:
         module = importlib.import_module(module_name)
@@ -402,7 +463,13 @@ def load_native_adapters(
         raise EngineConfigurationError(f"{module_name!r} must expose build_execution_venue()")
 
     risk_engine = risk_factory()
-    venue = venue_factory()
+    _venue_params = inspect.signature(venue_factory).parameters
+    _venue_kwargs: dict[str, Any] = {}
+    if credentials is not None and "credentials" in _venue_params:
+        _venue_kwargs["credentials"] = credentials
+    if base_url is not None and "base_url" in _venue_params:
+        _venue_kwargs["base_url"] = base_url
+    venue = venue_factory(**_venue_kwargs)
 
     if risk_engine is None or venue is None:
         raise EngineConfigurationError("native adapter factories must return concrete objects")
@@ -611,9 +678,37 @@ class MarketEngine:
         on_metrics: Optional[Callable[[PortfolioMetrics], None]] = None,
         on_order_event: Optional[Callable[[str, ManagedOrder], None]] = None,
         on_portfolio: Optional[Callable[[object, dict], None]] = None,
+        persistence_identity: "Optional[DatabaseIdentity]" = None,
+        persistence_root: Optional[str] = None,
+        duckdb_persistence: bool = False,
+        atr_reseeder: Optional[Callable[[Optional[str]], None]] = None,
     ) -> None:
         config.validate()
         self.config = config
+        # M10-F §5/§8: reseed the (engine-owned) recursive ATR state on a feed transition so
+        # previous-feed Wilder smoothing never contaminates the new feed. The ATRTracker lives
+        # in the composition root (it is also the bar_observer); this is its reseed handle.
+        # None -> legacy (account01): no transition reseed, ATR accumulates exactly as before.
+        self._atr_reseeder = atr_reseeder
+        # True after _on_feed_suspended has dropped indicator state for an in-flight
+        # transition; the resume gate (_feed_indicators_ready) consumes it as evidence the
+        # reconstruction actually ran before execution resumes (fail-closed otherwise).
+        self._indicators_reseeded = False
+        # M10-F §7: the account-NEUTRAL provenance derived for the most recently ingested
+        # observation (feed/session/generation/origin/data-quality). Exposed for runtime
+        # health + persisted (bronze source_feed reflects the live feed during session-aware
+        # operation). None until the first event. Never carries consuming-account identity.
+        self._last_provenance: Any = None
+        self.session_id: Optional[str] = None
+        # M10 DuckDB (§3): account-scoped canonical persistence. None/False -> legacy
+        # (JSONL journal + Parquet replica only), so account01 is byte-for-byte
+        # unaffected until an authorized migration.
+        self._persistence_identity = persistence_identity
+        self._persistence_root = persistence_root
+        self._duckdb_persistence = duckdb_persistence
+        # M10: per-account instance config for EXPLICIT credential injection into
+        # the venue/stream/scanner/warm-up. None -> legacy env resolution (tests).
+        self._instance: Optional[InstanceConfig] = config.instance
         self.health = EngineHealth()
         self._stop = asyncio.Event()
         # Observe-only telemetry hooks. They never influence routing, sizing,
@@ -632,7 +727,29 @@ class MarketEngine:
         # engine (reuses the lakehouse ParquetWriter: atomic, idempotent, non-fatal).
         from cengine.lakehouse.config import LakehouseConfig
         self.journal_replica = ParquetJournalStore(LakehouseConfig.from_env())
-        self.journal = AuditJournal(config.journal_path, sinks=(self.journal_replica,))
+        # M10 DuckDB (§3): additively mirror the authoritative audit journal into the
+        # account's canonical DuckDB (JSONL stays authoritative, §5). Default OFF ->
+        # the sinks tuple is exactly (journal_replica,), identical to the legacy path.
+        _journal_sinks: list[Any] = [self.journal_replica]
+        self._trading_db = None
+        if (self._duckdb_persistence and self._persistence_identity is not None
+                and self._persistence_root):
+            try:
+                from cengine.persistence.account_db import AccountDatabase
+                from cengine.persistence.duckdb_journal import DuckDBJournalSink
+                from cengine.persistence.trading_db import TradingDatabase
+
+                _adb = AccountDatabase(
+                    root=Path(self._persistence_root), expected=self._persistence_identity)
+                self._trading_db = TradingDatabase.open(_adb, now_ns=time.time_ns())
+                _journal_sinks.append(DuckDBJournalSink(self._trading_db))
+                LOGGER.info("DuckDB persistence enabled (canonical) at %s",
+                            self._trading_db.path)
+            except Exception as exc:  # noqa: BLE001 - additive sink must never block startup
+                LOGGER.warning(
+                    "DuckDB persistence unavailable (%s); JSONL+Parquet journal only", exc)
+                self._trading_db = None
+        self.journal = AuditJournal(config.journal_path, sinks=tuple(_journal_sinks))
         self.market_gate = MarketSafetyGate(
             MarketGateConfig(config.max_feed_age_ns, config.max_bar_gap_ns)
         )
@@ -671,8 +788,50 @@ class MarketEngine:
                 )
             )
         self.strategy_state = StrategyStateBook()
+        # M11.3 / M11.3-B: the authoritative execution-acceptance ledger. Account-scoped so
+        # identical order/execution identifiers in PAPER vs LIVE never collide; it enforces
+        # idempotency so a duplicate/stale/replayed execution update cannot double-apply an
+        # economic effect.
+        #
+        # §4 VERIFIED IDENTITY: the acceptance account_key is the verified, hashed brokerage
+        # identity of the open account database (account_ownership_key(account_number,
+        # environment)) — never a bare runtime label — so the durable acceptance identity is
+        # EXACTLY the database identity. A database/account-identity mismatch therefore fails
+        # closed at AccountDatabase.bind before any acceptance is recorded. When durable
+        # persistence is unavailable (account01 default-off / isolated tests) the ledger is
+        # in-memory and keyed by the instance label, and no durable guarantee is claimed.
+        self._acceptance_store = None
+        self._acceptance_account_key = resolve_acceptance_account_key(
+            self._persistence_identity, self._instance)
+        if self._trading_db is not None and self._persistence_identity is not None:
+            try:
+                from cengine.persistence.execution_acceptance_store import (
+                    DurableExecutionAcceptanceStore,
+                )
+                self._acceptance_store = DurableExecutionAcceptanceStore(self._trading_db)
+            except Exception as exc:  # noqa: BLE001 - durability additive; never block startup
+                LOGGER.warning(
+                    "durable execution acceptance unavailable (%s); in-memory only", exc)
+                self._acceptance_store = None
+        self._acceptance_ledger = ExecutionAcceptanceLedger(store=self._acceptance_store)
+        # §9: symbols/scopes under accounting quarantine — a quarantined symbol cannot INCREASE
+        # exposure until authoritative reconciliation clears it (enforced via execution
+        # eligibility, below). Seeded from the durable store on startup recovery.
+        self._quarantined_symbols: set[str] = set()
 
-        risk_engine, venue = load_native_adapters(config.native_adapter_module)
+        # M10 §2: inject the account's credentials + endpoint EXPLICITLY into the
+        # execution venue (no silent ALPACA_API_KEY env fallback). None -> legacy env.
+        _venue_credentials = (
+            (self._instance.api_key, self._instance.secret_key)
+            if self._instance is not None
+            else None
+        )
+        _venue_base_url = self._instance.trading_base_url if self._instance is not None else None
+        risk_engine, venue = load_native_adapters(
+            config.native_adapter_module,
+            credentials=_venue_credentials,
+            base_url=_venue_base_url,
+        )
         self.venue = venue
         self._adapter_module = importlib.import_module(config.native_adapter_module)
         runtime_state = getattr(self._adapter_module, "STATE", None)
@@ -693,6 +852,18 @@ class MarketEngine:
             venue=venue,
             on_audit=self._audit_order,
         )
+
+        # M10-F §4: when session-aware orchestration is enabled, DIBB's VWAP uses a
+        # feed+session+trade-date key (SIP/BOATS/IEX/overnight stay distinct); account01
+        # (flag off) keeps the legacy UTC-day VWAP -> None.
+        _dibb_vwap_key = None
+        if getattr(config, "session_aware_feed", False):
+            try:
+                from cengine.indicator_context import (
+                    session_aware_vwap_key as _dibb_vwap_key,
+                )
+            except Exception:  # noqa: BLE001 - never block startup
+                _dibb_vwap_key = None
 
         strategy_config = StrategySetConfig(
             turtle=TurtleConfig(
@@ -724,6 +895,7 @@ class MarketEngine:
                     require_momentum=(
                         os.environ.get("CENGINE_DIBB_REQUIRE_MOMENTUM", "1") != "0"
                     ),
+                    vwap_session_key_fn=_dibb_vwap_key,
                 )
                 if os.environ.get("CENGINE_DIBB_ENABLED", "0") != "0"
                 else None
@@ -775,6 +947,11 @@ class MarketEngine:
         # Tracks whether the stream has reached SUBSCRIBED, so a later CONNECTING
         # transition is recognized as a reconnect (drives controller.on_reconnect).
         self._stream_was_live = False
+        # M10 §2: inject the account's market-data credentials EXPLICITLY so the
+        # stream never falls back to the process-global APCA_* names. None -> legacy.
+        if self._instance is not None:
+            stream_kwargs["api_key"] = self._instance.api_key
+            stream_kwargs["api_secret"] = self._instance.secret_key
         # An omitted URL leaves the stream on its IEX default (never SIP).
         if config.alpaca_url is not None:
             stream_kwargs["url"] = config.alpaca_url
@@ -847,9 +1024,99 @@ class MarketEngine:
         # closes are NEVER gated. ordering_enabled ties it to the engine state
         # machine (RUNNING). Both CandidateRouter instances (self.router and the
         # portfolio pf_router) share this one contract — no per-path duplication.
+        # M10 G11: session-aware feed orchestration (optional; default OFF -> account01's
+        # single-feed legacy path is unchanged). When enabled, a clock-driven orchestrator
+        # auto-transitions SIP/BOATS/IEX by session; elective entries are gated fail-closed
+        # while a transition is in progress. Build it here (the stream exists) but start its
+        # task in run(). Any failure degrades to the legacy single-feed path, never blocks.
+        # M10-O.2 §8: broker-connectivity resilience. A transient reconciliation failure (DNS blip,
+        # timeout, 429/5xx) now DEGRADES the engine and SUSPENDS new elective exposure instead of
+        # fatally stopping it; the connectivity gate below blocks new entries while recovery is in
+        # progress. HEALTHY -> the gate is a no-op, so normal operation (incl. account01) is
+        # unchanged; exits are NEVER gated (evaluate short-circuits exit sides) so protective orders
+        # are preserved. Execution resumes only after a successful AUTHENTICATED reconciliation.
+        from cengine.broker_resilience import ReconciliationRecovery, RetryPolicy
+        self._connectivity = ReconciliationRecovery(policy=RetryPolicy(
+            max_retries=_env_int("CENGINE_RECONCILE_MAX_RETRIES", 5),
+            base_delay_s=_env_float("CENGINE_RECONCILE_BASE_DELAY_S", 1.0),
+            max_delay_s=_env_float("CENGINE_RECONCILE_MAX_DELAY_S", 30.0),
+            deadline_s=_env_float("CENGINE_RECONCILE_DEADLINE_S", 120.0),
+        ))
+
+        def _connectivity_gate(symbol, side, now_ns):
+            return "" if self._connectivity.execution_eligible else "broker_connectivity_degraded"
+
+        def _quarantine_gate(symbol, side, now_ns):
+            # §9: a symbol under unresolved accounting quarantine must not INCREASE exposure until
+            # authoritative reconciliation clears it. Exit sides short-circuit before extra_checks
+            # (a quarantined position can still be reduced/closed); only entries reach here.
+            # Narrowest safe scope: one symbol; independent accounts/other symbols unaffected.
+            key = symbol.strip().upper() if isinstance(symbol, str) else symbol
+            return "symbol_quarantined" if key in self._quarantined_symbols else ""
+
+        self._session_aware_feed = bool(getattr(config, "session_aware_feed", False))
+        self._feed_orchestrator: Any = None
+        self._active_feed_session: Optional[str] = None
+        # The §9 accounting-quarantine gate is APPENDED so the pre-existing gates keep their order
+        # (both are AND-ed; a quarantined symbol is blocked whichever reason reports first).
+        _extra_eligibility_checks: tuple = (_connectivity_gate, _quarantine_gate)
+        if self._session_aware_feed:
+            try:
+                from cengine.feed_registry import is_execution_grade as _is_exec_grade
+                from cengine.session_feed import (
+                    SessionFeedController,
+                    classify_feed_session,
+                )
+                from cengine.session_orchestrator import SessionFeedOrchestrator
+                from market_data.feed import build_url as _build_feed_url
+
+                _sandbox = _env_bool("CENGINE_ALPACA_SANDBOX", False)
+                self._feed_orchestrator = SessionFeedOrchestrator(
+                    controller=SessionFeedController(
+                        switch_confirmations=_env_int(
+                            "CENGINE_FEED_SWITCH_CONFIRMATIONS", 2)),
+                    feed_session_fn=classify_feed_session,
+                    url_for_feed=lambda f: _build_feed_url(f, sandbox=_sandbox),
+                    switch_feed=self.stream.switch_feed,
+                    current_feed_fn=lambda: getattr(self.stream, "_feed", None),
+                    await_fresh=self._await_feed_fresh,
+                    indicators_ready_fn=self._feed_indicators_ready,
+                    on_suspend=self._on_feed_suspended,
+                    on_resume=self._on_feed_resumed,
+                    interval_s=_env_float("CENGINE_SESSION_ORCH_INTERVAL_S", 30.0),
+                )
+
+                def _transition_gate(symbol, side, now_ns):
+                    orch = self._feed_orchestrator
+                    return "" if (orch is None or orch.execution_ready) \
+                        else "feed_transition_in_progress"
+
+                def _feed_quality_gate(symbol, side, now_ns):
+                    # M10-C §6: a non-execution-grade ACTIVE feed (the derived "overnight" feed,
+                    # delayed_sip) can reconstruct state but must NEVER authorize execution-grade
+                    # action. Block elective entries while such a feed is live. Exits are never
+                    # reached here (evaluate() short-circuits exit sides before extra_checks). An
+                    # unknown/custom feed defers to the other gates (legacy behavior). The native
+                    # C++ RiskEngine remains the mandatory final authority regardless.
+                    feed = getattr(self.stream, "feed", None)
+                    if not feed:
+                        return ""
+                    return "" if _is_exec_grade(feed) else "non_execution_grade_feed"
+
+                _extra_eligibility_checks = (
+                    _transition_gate, _feed_quality_gate, _connectivity_gate, _quarantine_gate)
+                LOGGER.info("session-aware feed orchestration ENABLED (account=%s)",
+                            getattr(self._instance, "account_id", "?"))
+            except Exception as exc:  # noqa: BLE001 - never block startup
+                LOGGER.warning("session-aware feed orchestration unavailable (%s); "
+                               "using legacy single-feed path", exc)
+                self._feed_orchestrator = None
+                _extra_eligibility_checks = (_connectivity_gate, _quarantine_gate)
+
         self.execution_eligibility = SessionAwareEligibility(
             ordering_enabled_fn=lambda: self.state.ordering_enabled,
             equity_session_open_fn=self.session_gate.is_open,
+            extra_checks=_extra_eligibility_checks,
         )
         self.router = CandidateRouter(
             order_manager=self.order_manager,
@@ -891,10 +1158,16 @@ class MarketEngine:
         self._scanner_host: _EngineScannerHost | None = None
         self._scanner_handle: Any = None
         self._scan_enabled = os.environ.get("MARKET_SCAN_ENABLED", "1") != "0"
-        scan_key = os.environ.get("ALPACA_API_KEY") or os.environ.get("APCA_API_KEY_ID", "")
-        scan_secret = (
-            os.environ.get("ALPACA_SECRET_KEY") or os.environ.get("APCA_API_SECRET_KEY", "")
-        )
+        # M10 §2: scanner uses the account's credentials EXPLICITLY when an instance
+        # is configured (no silent primary fallback); None -> legacy env resolution.
+        if self._instance is not None:
+            scan_key = self._instance.api_key
+            scan_secret = self._instance.secret_key
+        else:
+            scan_key = os.environ.get("ALPACA_API_KEY") or os.environ.get("APCA_API_KEY_ID", "")
+            scan_secret = (
+                os.environ.get("ALPACA_SECRET_KEY") or os.environ.get("APCA_API_SECRET_KEY", "")
+            )
         # Phase B.5 — native GPU opportunity discovery feeds the scanner's
         # feature_provider (DI/VWAP/BB/screen computed on Apple Metal, CPU
         # fallback). Default ON; CENGINE_GPU_DISCOVERY=0 disables it; any init
@@ -1039,10 +1312,16 @@ class MarketEngine:
                 from cengine.historical_warmup import HistoricalWarmup, make_sip_fetch_fn
                 from cengine.warmup_scheduler import ContinuousWarmupScheduler
 
-                _k = (os.environ.get("ALPACA_API_KEY")
-                      or os.environ.get("APCA_API_KEY_ID", ""))
-                _s = (os.environ.get("ALPACA_SECRET_KEY")
-                      or os.environ.get("APCA_API_SECRET_KEY", ""))
+                # M10 §2: warm-up fetch uses the account's credentials EXPLICITLY
+                # when an instance is configured (no silent primary fallback).
+                if self._instance is not None:
+                    _k = self._instance.api_key
+                    _s = self._instance.secret_key
+                else:
+                    _k = (os.environ.get("ALPACA_API_KEY")
+                          or os.environ.get("APCA_API_KEY_ID", ""))
+                    _s = (os.environ.get("ALPACA_SECRET_KEY")
+                          or os.environ.get("APCA_API_SECRET_KEY", ""))
                 if _k and _s:
                     self._historical_warmup = HistoricalWarmup(
                         self._gpu_discovery.provider, make_sip_fetch_fn(_k, _s),
@@ -1233,7 +1512,10 @@ class MarketEngine:
                         sink=self._regime_pipeline.sink,
                         price_ticks_fn=runtime_state_for_bridge.price_ticks,
                         authorization=authorization,
-                        max_route=int(os.environ.get("CENGINE_MAX_CONCURRENT_ENTRIES", "10")))
+                        max_route=int(os.environ.get("CENGINE_MAX_CONCURRENT_ENTRIES", "10")),
+                        # M11.6: account-scope correlation ids with the verified acceptance identity
+                        # so cross-account attribution can never collide in a shared store.
+                        account_key=self._acceptance_account_key)
                     # Compose execution-evidence emission onto the OrderManager audit
                     # chain so bridge orders produce ack/fill/risk decision events.
                     self._bridge_audit_handler = make_decision_audit_handler(
@@ -1916,6 +2198,16 @@ class MarketEngine:
             self.kill_switch(f"startup reconciliation failed: {exc}")
             raise
         self.state.transition(EngineState.READY, "broker state agrees")
+        # M11.3-B §7: durable execution-acceptance recovery runs here — AFTER broker
+        # reconciliation (the net is authoritative in the PositionBook) and BEFORE new-order
+        # eligibility is granted (ordering_enabled is still False in READY, so recovery cannot race
+        # new entries). It reconstructs strategy attribution + inventory from durable accepted facts
+        # and seeds symbol quarantine. A recovery failure keeps the engine non-RUNNING (fail-safe).
+        try:
+            await self._recover_execution_acceptance()
+        except Exception as exc:  # noqa: BLE001
+            self.kill_switch(f"execution-acceptance recovery failed: {exc}")
+            raise
         if self.archive is not None:
             self.archive.start()
         self.state.transition(EngineState.RUNNING, "all startup gates passed")
@@ -1999,6 +2291,17 @@ class MarketEngine:
             self._atpi_research_task = asyncio.create_task(
                 self._run_atpi_research(self._stop), name="atpi-research")
 
+        # Session-aware feed orchestration (DETACHED, stop-driven, CLOCK-driven). Auto-
+        # transitions SIP/BOATS/IEX by session even with no incoming events. NOT in the
+        # FIRST_COMPLETED set — it can neither trigger nor block shutdown. Only when enabled
+        # (default off -> account01 never starts it). It gates elective entries fail-closed
+        # during a transition via the eligibility contract; protective exits + reconciliation
+        # run independently and are never affected by a transition.
+        self._feed_orch_task: Optional[asyncio.Task[None]] = None
+        if self._feed_orchestrator is not None:
+            self._feed_orch_task = asyncio.create_task(
+                self._feed_orchestrator.run(self._stop), name="session-feed-orchestration")
+
         factor_task: Optional[asyncio.Task[None]] = None
         if self.factor_source is not None:
             factor_task = asyncio.create_task(
@@ -2075,6 +2378,9 @@ class MarketEngine:
             atpi_research_task = getattr(self, "_atpi_research_task", None)
             if atpi_research_task is not None and not atpi_research_task.done():
                 atpi_research_task.cancel()
+            feed_orch_task = getattr(self, "_feed_orch_task", None)
+            if feed_orch_task is not None and not feed_orch_task.done():
+                feed_orch_task.cancel()
 
             await asyncio.gather(
                 *tasks,
@@ -2085,12 +2391,17 @@ class MarketEngine:
                 *( [learning_task] if learning_task is not None else [] ),
                 *( [atpi_task] if atpi_task is not None else [] ),
                 *( [atpi_research_task] if atpi_research_task is not None else [] ),
+                *( [feed_orch_task] if feed_orch_task is not None else [] ),
                 return_exceptions=True,
             )
 
             if self.archive is not None:
                 self.archive.close(drain=True)
             self.journal.close()
+            # M10 DuckDB (§3): close the account's canonical DB after the authoritative
+            # journal is durably closed above (the engine owns its lifecycle).
+            if getattr(self, "_trading_db", None) is not None:
+                self._trading_db.close()
 
             # Final out-of-band lakehouse flush so the session's last buffered
             # observations + decision events are captured. Analytical only — after the
@@ -2127,35 +2438,118 @@ class MarketEngine:
             native_engine.activate_kill_switch()
         self.journal.append("kill_switch", time.time_ns(), {"reason": reason})
 
+    def _mark_projection_applied(self, projection: str, acceptance) -> None:
+        """Durably record that ``projection`` applied this accepted economic point (idempotent).
+        No-op when durable persistence is unavailable."""
+        if self._acceptance_store is None:
+            return
+        try:
+            self._acceptance_store.mark_projection_applied(
+                projection=projection, client_order_id=acceptance.client_order_id,
+                cumulative_accepted=acceptance.cumulative_accepted, applied_ns=acceptance.event_ns)
+        except Exception:  # noqa: BLE001 - projection tracking is additive; never crash the engine
+            LOGGER.exception("durable projection marking failed (%s)", projection)
+
+    async def _recover_execution_acceptance(self) -> None:
+        """Startup recovery (M11.3-B §7): reconstruct strategy attribution + inventory from durable
+        accepted facts, bounded by the broker-authoritative net already reconciled into the
+        PositionBook, and seed symbol quarantine. Runs AFTER broker reconciliation and BEFORE
+        new-order eligibility is granted. Fail-safe: on error the engine stays non-RUNNING (the
+        caller kills the switch); it never fabricates ownership."""
+        if self._acceptance_store is None or self.portfolio is None:
+            return
+        from cengine.execution_acceptance_recovery import reconstruct_projections
+        result = reconstruct_projections(
+            store=self._acceptance_store, position_book=self.portfolio,
+            strategy_state=self.strategy_state, now_ns=time.time_ns())
+        # Enforce any quarantine durable from before the restart, plus any contradiction found now.
+        for scope in self._acceptance_store.quarantined_scopes():
+            if scope.startswith("symbol:"):
+                self._quarantined_symbols.add(scope.split(":", 1)[1])
+        self.journal.append("execution_recovery", time.time_ns(), {
+            "reattributed": list(result.reattributed_symbols),
+            "quarantined": list(result.quarantined_symbols),
+            "fills_replayed": result.fills_replayed,
+        })
+        LOGGER.info(
+            "execution-acceptance recovery: %d fills replayed, reattributed=%s, quarantined=%s",
+            result.fills_replayed, result.reattributed_symbols, result.quarantined_symbols)
+
     async def reconcile_execution(
         self,
         update: ExecutionUpdate,
     ) -> None:
-        """Entry point for authoritative broker/order-book execution updates."""
-        order = await self.order_manager.reconcile(update)
-        if self.portfolio is not None:
-            self.portfolio.apply_execution(order, update)
-        self.strategy_state.reconcile(order, update)
-        # Notify the owning legacy strategy of its new position. Orders whose
-        # strategy_id is a routing identity rather than a StrategyName — notably the
-        # protective exit ('protective_exit'), whose positions are tracked by the
-        # native state + protective exit, not the coordinator — are intentionally
-        # skipped. The coordinator already no-ops strategies it does not manage; the
-        # id→StrategyName conversion must likewise not raise, or a single
-        # protective-exit (or other non-legacy) fill would crash the reconciliation
-        # loop and tear down the engine and its independent protection.
+        """Authoritative execution-update entry point (M11.3). Every update is validated, classified
+        and accepted BEFORE any economic state changes: the canonical OrderManager reconcile
+        computes the authoritative cumulative-fill state; the typed acceptance derives the
+        incremental economic delta; and ONLY an ACCEPTED_FILL applies that incremental to the
+        downstream economic consumers (PositionBook / StrategyState / strategy notification).
+        Duplicate / stale / status-only updates advance order lifecycle but never re-apply an
+        economic effect; a malformed update is REJECTED + quarantined, never crashing the engine."""
+        account_key = self._acceptance_account_key
+        # Prior accepted cumulative + status for this order (account/order-scoped).
         try:
-            strategy_name = StrategyName(order.intent.strategy_id)
-        except ValueError:
-            strategy_name = None
-        if strategy_name is not None:
-            self.strategies.on_position(
-                strategy_name,
-                order.intent.symbol,
-                self.strategy_state.quantity(
-                    order.intent.strategy_id, order.intent.symbol
-                ),
-            )
+            prior = self.order_manager.snapshot(update.client_order_id)
+        except Exception:  # noqa: BLE001 - unknown order -> prior is nothing
+            prior = None
+        prior_cum = prior.cumulative_filled_quantity if prior is not None else 0
+        prior_status = prior.status if prior is not None else None
+        # §6/§12 cross-restart idempotency: after a restart the OrderManager has forgotten the
+        # order, but the DURABLE accepted cumulative remembers what was economically applied. Taking
+        # the max makes a replayed provider update classify as DUPLICATE/STALE (incremental <= 0) so
+        # the economic effect is never applied twice.
+        if self._acceptance_store is not None:
+            prior_cum = max(
+                prior_cum, self._acceptance_store.accepted_cumulative(update.client_order_id))
+
+        try:
+            order = await self.order_manager.reconcile(update)
+        except ReconciliationError as exc:
+            acceptance = classify_acceptance(
+                account_key=account_key, update=update, prior_cumulative=prior_cum,
+                order_after=None, prior_status=prior_status, error=exc)
+            self._acceptance_ledger.register(acceptance)
+            self.journal.append("execution_acceptance", update.event_ns, acceptance.as_record())
+            LOGGER.warning("execution update REJECTED + quarantined: coid=%s reason=%s",
+                           update.client_order_id, exc)
+            return  # quarantine: no economic effect; the engine is NOT torn down by a bad update
+
+        acceptance = classify_acceptance(
+            account_key=account_key, update=update, prior_cumulative=prior_cum,
+            order_after=order, prior_status=prior_status, error=None)
+        self._acceptance_ledger.register(acceptance)
+
+        if acceptance.is_economic_fill:
+            # Apply ONLY the canonical incremental economic delta (never the raw provider
+            # last-fill), so a duplicate/stale delivery cannot double-apply to positions/inventory.
+            # Each projection is durably marked applied AFTER it runs (idempotent projection
+            # identity), so an interrupted projection is detectable + recoverable after a crash.
+            if self.portfolio is not None:
+                self.portfolio.apply_accepted_fill(
+                    order, acceptance.incremental_quantity, acceptance.fill_price_ticks,
+                    acceptance.event_ns)
+                self._mark_projection_applied("position_book", acceptance)
+            self.strategy_state.reconcile_accepted(order, acceptance.incremental_quantity)
+            self._mark_projection_applied("strategy_state", acceptance)
+            # Notify the owning legacy strategy of its new position. A routing identity that is not
+            # a StrategyName (notably 'protective_exit') is intentionally skipped; the conversion
+            # must not raise, or a single non-legacy fill would crash reconciliation + the engine.
+            try:
+                strategy_name = StrategyName(order.intent.strategy_id)
+            except ValueError:
+                strategy_name = None
+            if strategy_name is not None:
+                self.strategies.on_position(
+                    strategy_name, order.intent.symbol,
+                    self.strategy_state.quantity(order.intent.strategy_id, order.intent.symbol))
+        else:
+            # Status-only / duplicate / stale: keep order lifecycle tracked; no economic effect.
+            if self.portfolio is not None:
+                self.portfolio.track_order(order)
+            if order.status in {OrderStatus.REJECTED, OrderStatus.RISK_REJECTED}:
+                self.strategy_state.record_rejection(order)
+
+        self.journal.append("execution_acceptance", update.event_ns, acceptance.as_record())
         self.journal.append("execution_update", update.event_ns, update)
 
     async def _reconciliation_loop(self) -> None:
@@ -2166,6 +2560,7 @@ class MarketEngine:
             raise RuntimeError("execution venue lacks runtime reconciliation")
         while not self._stop.is_set():
             try:
+                self._connectivity.on_attempt()  # DEGRADED/RECOVERING -> RECONCILING
                 for order in self.order_manager.open_orders():
                     if order.venue_order_id is None:
                         continue
@@ -2174,14 +2569,43 @@ class MarketEngine:
                 if not callable(reconcile_snapshot):
                     raise RuntimeError("execution venue lacks broker snapshot reconciliation")
                 await reconcile_snapshot()
+                # Successful AUTHENTICATED reconciliation -> HEALTHY (re-enables new-order
+                # eligibility; a bare reconnect would not). Protective orders were never cancelled.
+                was_degraded = self._connectivity.new_orders_suspended
+                self._connectivity.on_success()
+                if was_degraded:
+                    self.journal.append("broker_connectivity", time.time_ns(),
+                                        self._connectivity.status())
+                    LOGGER.info("broker connectivity RECOVERED -> HEALTHY")
                 if self.metrics is not None:
                     metrics = self.metrics.snapshot()
                     self.journal.append("portfolio_metrics", metrics.timestamp_ns, metrics)
                     if self._on_metrics is not None:
                         self._on_metrics(metrics)
-            except Exception as exc:
-                self.kill_switch(f"runtime reconciliation failed: {exc}")
-                raise
+            except Exception as exc:  # noqa: BLE001 — resilience decision below (fail-closed)
+                # M10-O.2 §7/§8: classify transient vs authoritative. A TRANSIENT failure degrades
+                # (new orders suspended, protective orders preserved) and retries with bounded
+                # backoff; an AUTHORITATIVE failure or an exhausted retry budget is FAILED_SAFE
+                # (kill switch). The native RiskEngine stays authoritative throughout.
+                decision = self._connectivity.on_failure(exc)
+                self.health.market_data_errors += 0  # (reconciliation errors tracked via journal)
+                self.journal.append("broker_connectivity", time.time_ns(),
+                                    {**self._connectivity.status(),
+                                     "failure_class": decision.failure_class.value})
+                if decision.failed_safe:
+                    self.kill_switch(
+                        f"runtime reconciliation failed-safe "
+                        f"({decision.failure_class.value}): {type(exc).__name__}")
+                    raise
+                LOGGER.warning(
+                    "broker connectivity DEGRADED (%s); new entries suspended, protective orders "
+                    "preserved; retry in %.1fs", decision.failure_class.value, decision.delay_s)
+                # Stop-aware backoff: a shutdown during backoff exits promptly.
+                try:
+                    await asyncio.wait_for(self._stop.wait(), timeout=decision.delay_s)
+                except asyncio.TimeoutError:
+                    pass
+                continue
             await asyncio.sleep(self.config.reconciliation_interval_seconds)
 
     async def _publish_market_event(
@@ -2224,6 +2648,14 @@ class MarketEngine:
             channel = "trade"
         else:
             channel = "index"
+        # M10-F §7 (G14): derive account-neutral provenance for this observation at the
+        # normalization boundary so feed/session/connection-generation/origin/data-quality
+        # travel with it into persistence (the bronze source_feed below reflects the LIVE feed)
+        # and runtime health. Only under session-aware operation (account02) — account01's hot
+        # path is byte-identical. Never raises into ingestion. getattr-guarded so partial-
+        # construction test harnesses are unaffected.
+        if getattr(self, "_session_aware_feed", False):
+            self._last_provenance = self.current_provenance(event, channel=channel)
         self.market_gate.observe(event.symbol, event.timestamp_ns, channel=channel)
         # High-frequency quote/trade ticks persist to HDF5 (the archive) and
         # drive the gate/strategies, but are NOT written to the audit journal:
@@ -2288,7 +2720,16 @@ class MarketEngine:
         native 10000-tick scale; availability time = receipt time (point-in-time)."""
         ts = int(getattr(event, "timestamp_ns", 0))
         recv = int(getattr(event, "received_ns", ts) or ts)
-        feed = self._lakehouse.source_feed if self._lakehouse is not None else "internal"
+        # M10-F §7: prefer the LIVE per-event provenance feed (SIP/BOATS/IEX/overnight) during
+        # session-aware operation so the persisted bronze source_feed reflects the actual feed
+        # the observation came from, not a static session-start label. account01 (no provenance)
+        # keeps the lakehouse's configured source_feed — byte-identical. getattr-guarded for
+        # partial-construction test harnesses.
+        prov = getattr(self, "_last_provenance", None)
+        if prov is not None:
+            feed = prov.feed
+        else:
+            feed = self._lakehouse.source_feed if self._lakehouse is not None else "internal"
         base = {"symbol_id": event.symbol, "event_timestamp_ns": ts,
                 "receipt_timestamp_ns": recv, "availability_timestamp_ns": max(ts, recv),
                 "source_feed": feed, "sequence": int(getattr(event, "sequence", 0) or 0),
@@ -2538,6 +2979,23 @@ class MarketEngine:
         # feature/discovery) runs UNCONDITIONALLY. A closed session or a paused engine
         # must NEVER drop data or terminate the consumer — the engine runs 24/7 and only
         # ELECTIVE order routing is session-gated, as a nonfatal decision below (B1).
+        #
+        # M10-F §5/§6: the ONE exception is an in-flight session-aware feed transition. While
+        # the orchestrator is replacing/verifying a feed (not yet STEADY) this bar may be a
+        # stale/obsolete observation from the connection being torn down; feeding it into the
+        # recursive indicators (ATR/DMI/VWAP via _bar_observer + strategies.on_bar) would
+        # contaminate the state that was just reseeded for the target feed, and routing on it
+        # would act on unverified data. So shed it from the EXECUTION-grade path (counted, not
+        # silent). Independent ingestion continues: _publish_market_event already archived/
+        # journaled this event + derived its provenance on the publish side, and the freshness
+        # gate reads raw stream health, so VERIFYING still completes. After the transition
+        # resumes, bars rebuild the indicators on the new feed. account01 (no orchestrator) is
+        # unaffected — byte-identical. getattr-guarded so partial-construction test harnesses
+        # (which never build the orchestrator) are unaffected.
+        orch = getattr(self, "_feed_orchestrator", None)
+        if orch is not None and not orch.execution_ready:
+            self.health.transition_shed_bars += 1
+            return
         self.market_gate.require_fresh(event.symbol, event.received_ns)
         bar = Bar(
             symbol=event.symbol,
@@ -2612,6 +3070,170 @@ class MarketEngine:
             self.health.routing_blocked += 1
         else:  # equity_session_closed / crypto_unavailable / future reasons
             self.health.session_blocked += 1
+
+    # ------------------------------------------------------------------ G11/G14 hooks
+    async def _await_feed_fresh(self, feed: str) -> bool:
+        """Transition freshness gate: wait (bounded) for the new feed to deliver data
+        within the configured max feed age. Returns False on timeout (fail-closed)."""
+        timeout = _env_float("CENGINE_FEED_FRESH_TIMEOUT_S", 20.0)
+        max_age_ns = self.config.max_feed_age_ns
+        deadline = time.monotonic() + max(0.001, timeout)
+        while time.monotonic() < deadline:
+            try:
+                age = self.stream.health().data_age_ns(time.time_ns())
+            except Exception:  # noqa: BLE001
+                age = None
+            if age is not None and age <= max_age_ns:
+                return True
+            await asyncio.sleep(min(1.0, timeout / 10.0))
+        return False
+
+    def _on_feed_suspended(self, reason: str) -> None:
+        """Transition START (coordinator step 1, fail-closed): execution eligibility is
+        already suspended, so now DROP the feed-contaminable recursive indicator state —
+        DMI/ADX/ATR Wilder smoothing and session VWAP — so they rebuild from the TARGET feed
+        only (M10-F §5/§8). This clears the observation counters too, so the directive's
+        failure mode ("retain previous-feed smoothing merely because the target-feed counter
+        reached its threshold") cannot occur. Positions and protective orders are NOT touched;
+        each strategy stays window-gated and volatility sizing falls back to configured shares
+        until the new feed re-warms the indicators. Records that a reconstruction ran so the
+        resume gate (_feed_indicators_ready) has evidence before execution resumes. Never
+        raises into the transition driver.
+
+        FAIL-CLOSED (M10-C §6): the reconstruction flag is set ONLY if BOTH reseeds ran clean —
+        a failed reseed leaves _feed_indicators_ready False so the transition stays suspended
+        rather than resuming on possibly-contaminated indicator state. In addition, any
+        pre-transition observations still buffered in the strategy-event queue are drained here
+        so a FIFO-buffered OLD-feed bar cannot be consumed AFTER the transition resumes (STEADY)
+        and contaminate the reseeded target-feed indicators (closes the buffered-before-switch
+        gap the execution_ready-based shed guard alone leaves open)."""
+        reseeded_ok = True
+        try:
+            self.strategies.reseed()
+        except Exception as exc:  # noqa: BLE001 - reseed must never crash the transition
+            reseeded_ok = False
+            LOGGER.warning("strategy indicator reseed failed on '%s': %s", reason, exc)
+        if self._atr_reseeder is not None:
+            try:
+                self._atr_reseeder(None)  # reseed ALL symbols (whole-feed transition)
+            except Exception as exc:  # noqa: BLE001
+                reseeded_ok = False
+                LOGGER.warning("ATR reseed failed on '%s': %s", reason, exc)
+        # Drain buffered pre-transition observations (get_nowait is synchronous -> atomic vs the
+        # concurrent consumer on the same single-threaded loop). Shedding during the transition
+        # window is already the policy; this additionally drops anything queued BEFORE the switch
+        # so it cannot be processed post-STEADY on the new feed.
+        drained = 0
+        try:
+            _q = self.strategy_events.queue
+            while True:
+                try:
+                    _q.get_nowait()
+                    _q.task_done()
+                    drained += 1
+                except asyncio.QueueEmpty:
+                    break
+        except Exception as exc:  # noqa: BLE001
+            LOGGER.warning("strategy-event drain on suspend failed: %s", exc)
+        self._indicators_reseeded = reseeded_ok
+        LOGGER.info("indicators reseeded=%s drained=%d for feed transition (%s)",
+                    reseeded_ok, drained, reason)
+
+    def _feed_indicators_ready(self, feed: str) -> bool:
+        """Resume gate for a feed transition (coordinator step 9; G11/§7/§8 hook).
+
+        Confirms indicator state was RECONSTRUCTED for the target feed before execution
+        resumes: returns True iff a reseed has run for this transition (clean recursive state
+        on the new feed; prior-feed smoothing dropped). After a reseed the indicators are empty
+        or partial, so a strategy CANNOT emit a signal (DIBB needs its full bar window; ATR
+        returns None -> volatility sizing falls back) — resuming the feed is therefore safe,
+        and each strategy independently stays execution-ineligible until it re-warms on the new
+        feed. The evidence-backed per-indicator readiness contract (compatible feed/timeframe,
+        sufficient compatible observations, recursive initialization, current connection
+        generation, execution-grade data quality) is `cengine.indicator_context.IndicatorReadiness`,
+        realized downstream as each strategy's window-fill + the None-ATR fallback. Returns
+        False (fail-closed) if no reconstruction has been recorded — never resume on possibly
+        contaminated prior-feed state."""
+        if not self._indicators_reseeded:
+            return False
+        self._indicators_reseeded = False  # consume; the next transition must reseed again
+        return True
+
+    def _on_feed_resumed(self, feed: str) -> None:
+        """Called when a transition reaches STEADY: record the active feed session so the
+        lakehouse envelope + provenance carry a real session id (not None)."""
+        try:
+            from cengine.session_feed import classify_feed_session
+            self._active_feed_session = classify_feed_session(time.time_ns()).value
+            self.session_id = f"{feed}:{self._active_feed_session}"
+        except Exception:  # noqa: BLE001
+            self.session_id = feed
+
+    def current_provenance(self, event: "MarketEvent", *, channel: str) -> MarketDataProvenance:
+        """Derive the account-NEUTRAL provenance of a live observation at the ingestion
+        boundary (G14/§7). Carries feed/session/connection-generation/origin/data-quality so
+        provenance survives normalization, aggregation and persistence; it NEVER carries a
+        consuming-account id (strategy/risk/order/execution records are stamped with the
+        verified account separately — §6e). Data quality is execution-grade only for a real-time
+        streaming, registry-execution-grade feed; the derived ``overnight`` feed / delayed feeds
+        are classified non-execution-grade so the eligibility layer blocks execution-grade action
+        on them. Never raises into ingestion."""
+        try:
+            from cengine.feed_registry import is_execution_grade
+            from cengine.session_feed import classify_feed_session
+            feed = (self.stream.feed or self.config.alpaca_feed or "internal")
+            ts = int(getattr(event, "timestamp_ns", 0) or 0)
+            recv = int(getattr(event, "received_ns", ts) or ts)
+            session = classify_feed_session(ts).value if ts > 0 else ""
+            execution_grade = is_execution_grade(feed)
+            quality = (DataQuality.REALTIME_EXECUTABLE if execution_grade
+                       else DataQuality.DERIVED)
+            if channel == "bar":
+                agg = AggregationStatus.NATIVE
+            else:
+                agg = AggregationStatus.NOT_APPLICABLE
+            gen = 0
+            if self._feed_orchestrator is not None:
+                gen = int(getattr(self._feed_orchestrator, "connection_generation", 0) or 0)
+            else:
+                gen = int(getattr(self.stream, "connection_generation", 0) or 0)
+            eid = getattr(event, "trade_id", None)
+            return MarketDataProvenance(
+                symbol=event.symbol, provider="alpaca", feed=feed, session=session,
+                exchange_timestamp_ns=ts, ingestion_timestamp_ns=recv,
+                origin=EventOrigin.STREAMING, data_quality=quality,
+                aggregation_status=agg, connection_generation=gen,
+                event_id=str(eid) if eid is not None else None,
+                trade_conditions=tuple(getattr(event, "conditions", ()) or ()),
+            )
+        except Exception:  # noqa: BLE001 - provenance derivation must never block ingestion
+            return MarketDataProvenance(
+                symbol=getattr(event, "symbol", ""), provider="alpaca",
+                feed=(self.config.alpaca_feed or "internal"), session="",
+                exchange_timestamp_ns=int(getattr(event, "timestamp_ns", 0) or 0),
+                ingestion_timestamp_ns=int(getattr(event, "received_ns", 0) or 0),
+                origin=EventOrigin.STREAMING, data_quality=DataQuality.DERIVED)
+
+    def runtime_feed_status(self) -> dict:
+        """Account-neutral runtime feed/transition health (G11/§6 reporting). Exposes the
+        orchestrator transition state, active feed/session, connection generation, execution
+        readiness and the transition-shed counter so the transition is observable through health
+        reporting. account01 (no orchestrator) reports session_aware=False + legacy feed."""
+        orch = self._feed_orchestrator
+        prov = self._last_provenance
+        return {
+            "session_aware": bool(self._session_aware_feed),
+            "feed": (self.stream.feed if self.stream is not None else None),
+            "session_id": getattr(self, "session_id", None),
+            "transition_state": (orch.state.value if orch is not None else "steady"),
+            "execution_ready": (orch.execution_ready if orch is not None else True),
+            "connection_generation": (
+                int(getattr(orch, "connection_generation", 0)) if orch is not None else 0),
+            "transition_shed_bars": self.health.transition_shed_bars,
+            "last_provenance_feed": (prov.feed if prov is not None else None),
+            "last_provenance_execution_grade": (
+                prov.is_execution_grade() if prov is not None else None),
+        }
 
     async def _audit_order(
         self,
@@ -2762,6 +3384,23 @@ class ATRTracker:
         if value is None:
             return None
         return max(1, int(value))
+
+    def reseed(self, symbol: Optional[str] = None) -> None:
+        """Drop recursive ATR state so it re-initializes from fresh bars after a feed
+        transition — previous-feed Wilder smoothing never contaminates the new feed
+        (M10-F §5/§8). ``symbol=None`` reseeds ALL symbols (whole-feed transition). Until the
+        window refills, ``atr_ticks`` returns None, so volatility-scaled sizing falls back to
+        its configured shares and the strategy stays eligibility-gated; existing protective
+        orders are untouched."""
+        if symbol is None:
+            self._prev_close.clear()
+            self._window.clear()
+            self._atr.clear()
+            return
+        sym = symbol.strip().upper()
+        self._prev_close.pop(sym, None)
+        self._window.pop(sym, None)
+        self._atr.pop(sym, None)
 
 
 class VolatilityScaledQuantityPolicy:
@@ -3171,6 +3810,49 @@ def load_runtime_env() -> None:
     _mirror_env("MONGODB_URI", "CENGINE_MONGODB_URI")
 
 
+def apply_instance_selection() -> InstanceConfig:
+    """Resolve the active account (``CENGINE_ACCOUNT``) into an immutable
+    :class:`InstanceConfig` and make the process environment account-correct.
+
+    M10 §2 — the primary isolation mechanism is EXPLICIT credential injection
+    (the returned object is threaded into the venue/stream/scanner/warm-up via
+    ``EngineConfig.instance``). This function additionally force-aligns the
+    canonical env names for the SECONDARY account so any not-yet-threaded legacy
+    consumer is account-correct too — a compatibility bridge, never the sole guard.
+
+    account01 is left byte-for-byte on its legacy env (the bridge is a no-op) so
+    the live primary runtime is unaffected. account02 OVERWRITES the canonical
+    credential/endpoint/namespace env names with its own resolved values so a
+    primary credential loaded from the shared .env can never leak into it. Called
+    only on the paper/live/shadow execution path (where credentials are required
+    and :func:`resolve_instance_config` fails closed), never during offline
+    ``--validate``.
+    """
+    account_id = account_id_from_env()
+    instance = resolve_instance_config(account_id)
+    if account_id != ACCOUNT01:
+        # Secondary account: overwrite the canonical env names so legacy env
+        # readers resolve THIS account (and never the primary pair from the shared
+        # .env). Credentials are set under both the ALPACA_* and APCA_* spellings.
+        os.environ["ALPACA_API_KEY"] = instance.api_key
+        os.environ["ALPACA_SECRET_KEY"] = instance.secret_key
+        os.environ["APCA_API_KEY_ID"] = instance.api_key
+        os.environ["APCA_API_SECRET_KEY"] = instance.secret_key
+        os.environ["ALPACA_TRADING_BASE_URL"] = instance.trading_base_url
+        os.environ["CENGINE_JOURNAL_PATH"] = instance.journal_path
+        os.environ["CENGINE_MARKET_DATA_ROOT"] = instance.market_data_root
+        os.environ["CENGINE_LAKEHOUSE_ROOT"] = instance.lakehouse_root
+        os.environ["CENGINE_MONGODB_DATABASE"] = instance.mongodb_database
+        if instance.data_feed:
+            os.environ["CENGINE_ALPACA_FEED"] = instance.data_feed
+    LOGGER.info(
+        "instance selected account=%s key=%s endpoint=%s journal=%s",
+        instance.account_id, instance.masked_key(), instance.trading_base_url,
+        instance.journal_path,
+    )
+    return instance
+
+
 def _env_str(name: str, default: str) -> str:
     value = os.environ.get(name)
     return value if value is not None and value.strip() else default
@@ -3243,6 +3925,7 @@ def config_from_env() -> EngineConfig:
         mongodb_timeout_ms=_env_int("CENGINE_MONGODB_TIMEOUT_MS", 5000),
         alpaca_url=feed.url,
         alpaca_feed=feed.name,
+        session_aware_feed=_env_bool("CENGINE_SESSION_AWARE_FEED", False),
     )
 
 
@@ -3258,6 +3941,10 @@ async def run_engine(
     on_metrics: Optional[Callable[[PortfolioMetrics], None]] = None,
     on_order_event: Optional[Callable[[str, ManagedOrder], None]] = None,
     on_portfolio: Optional[Callable[[object, dict], None]] = None,
+    persistence_identity: "Optional[DatabaseIdentity]" = None,
+    persistence_root: Optional[str] = None,
+    duckdb_persistence: bool = False,
+    atr_reseeder: Optional[Callable[[Optional[str]], None]] = None,
 ) -> None:
     """Programmatic activation entry point.
 
@@ -3276,6 +3963,10 @@ async def run_engine(
         on_metrics=on_metrics,
         on_order_event=on_order_event,
         on_portfolio=on_portfolio,
+        persistence_identity=persistence_identity,
+        persistence_root=persistence_root,
+        duckdb_persistence=duckdb_persistence,
+        atr_reseeder=atr_reseeder,
     )
 
     loop = asyncio.get_running_loop()
@@ -3339,6 +4030,56 @@ def _print_gpu_startup_section() -> None:
     print(f"GPU health                : {'READY' if backend.available else 'CPU-FALLBACK'}")
 
 
+def _resolve_account_number_best_effort(config: EngineConfig) -> Optional[str]:
+    """Verify the brokerage account number via a read-only GET /v2/account (M10 §1).
+
+    This is authorized by the OPERATOR starting the runtime; it submits no order and
+    performs no mutation. Best-effort: any failure (no network, missing entitlement,
+    timeout, live-gate) returns None so runtime ownership falls back to the legacy
+    key-id key and NEVER blocks trading. Requires an explicit per-instance config
+    (credentials injected, not env-resolved).
+    """
+    inst = config.instance
+    if inst is None:
+        return None
+    try:
+        from cengine.execution import AlpacaExecutionVenue
+
+        venue = AlpacaExecutionVenue(
+            api_key=inst.api_key,
+            secret_key=inst.secret_key,
+            base_url=inst.trading_base_url,
+        )
+        identity = asyncio.run(venue.fetch_account_identity())
+        return identity.account_number or None
+    except Exception as exc:  # noqa: BLE001 - identity verification must never block
+        LOGGER.warning(
+            "brokerage account-number verification unavailable (%s); runtime "
+            "ownership will use the legacy key-id key", exc)
+        return None
+
+
+def _build_database_identity(
+    instance: InstanceConfig, account_number: str, endpoint: str
+) -> "DatabaseIdentity":
+    """Build the account's DuckDB identity from the verified account number (M10 §3).
+
+    Keyed on the same non-secret account_ownership_key as the runtime-ownership lease
+    so database identity and exclusive ownership agree on who owns the account. Holds
+    no credentials.
+    """
+    from cengine.persistence.account_db import DatabaseIdentity
+    from cengine.runtime_ownership import account_ownership_key, canonical_environment
+
+    env = canonical_environment(endpoint)
+    return DatabaseIdentity(
+        account_key=account_ownership_key(account_number, env),
+        brokerage_account_id=account_number,
+        environment=env,
+        owner=f"{instance.account_id}:{os.getpid()}",
+    )
+
+
 def _engine_composition_root() -> None:
     """Engine composition root: run the paper engine and stream live.
 
@@ -3366,7 +4107,11 @@ def _engine_composition_root() -> None:
     # fails closed otherwise.
     verify_source_integrity(strict=_env_bool("CENGINE_STRICT_SOURCE_INTEGRITY"))
 
-    config = config_from_env()
+    # M10 §2: resolve the account identity + credentials ONCE (fail-closed), align
+    # the env for legacy consumers, and carry the immutable InstanceConfig on the
+    # config for EXPLICIT credential injection into the venue/stream/scanner/warm-up.
+    instance = apply_instance_selection()
+    config = replace(config_from_env(), instance=instance)
     config.validate()
 
     missing = [
@@ -3428,42 +4173,62 @@ def _engine_composition_root() -> None:
             fallback_shares,
         )
 
-    # Account-scoped runtime ownership (§9): detect a competing C-Engine runtime on
-    # the SAME account + journal BEFORE initiating financial operations. The lock is
-    # keyed by (endpoint, key-id), so running a DIFFERENT account concurrently is
-    # fine. Identity is (account, pid, process-start token) — never PID alone — so a
-    # recycled PID or a wedged (stale-heartbeat) owner is correctly reclaimed. A
-    # genuine live conflict refuses to start; any lock-infrastructure error degrades
-    # to a warning and never blocks trading. Opt out with CENGINE_RUNTIME_OWNERSHIP=0.
+    # Account-scoped runtime ownership (M10 §1): detect a competing C-Engine runtime
+    # on the SAME brokerage account BEFORE initiating financial operations. The lock
+    # is keyed on the VERIFIED brokerage account number + canonical environment (not
+    # the API key), so two DIFFERENT keys for the SAME account cannot both run and an
+    # endpoint alias cannot bypass it; a DIFFERENT account runs concurrently. Identity
+    # is (account, pid, process-start token) — never PID alone — so a recycled PID or
+    # a wedged (stale-heartbeat) owner is correctly reclaimed. A legacy (key-id-based)
+    # lock held by an active owner (e.g. the live account01 runtime) is RESPECTED and
+    # never rewritten. If the account number cannot be verified, ownership falls back
+    # to the legacy key-id key (warned). A genuine conflict or an account-identity
+    # mismatch refuses to start; any lock-infrastructure error degrades to a warning
+    # and never blocks trading. Opt out with CENGINE_RUNTIME_OWNERSHIP=0.
+    # Verify the brokerage account number ONCE (read-only, operator-authorized,
+    # best-effort). Reused for runtime-ownership keying AND DuckDB persistence
+    # identity. None -> ownership falls back to the legacy key; DuckDB stays off.
+    _endpoint = os.environ.get("ALPACA_TRADING_BASE_URL", "")
+    _acct_number = _resolve_account_number_best_effort(config)
     ownership = None
     ownership_stop = None
     if _env_bool("CENGINE_RUNTIME_OWNERSHIP", True):
         try:
-            from cengine.runtime_ownership import RuntimeOwnershipGuard, account_key
+            from cengine.runtime_ownership import RuntimeOwnershipGuard, plan_ownership
 
-            _endpoint = os.environ.get("ALPACA_TRADING_BASE_URL", "")
             _key_id = (os.environ.get("ALPACA_API_KEY")
                        or os.environ.get("APCA_API_KEY_ID", ""))
-            _acct = account_key(_endpoint, _key_id)
-            _lock_path = Path(config.journal_path).resolve().parent / (
-                f"runtime-ownership-{_acct}.json")
+            _lock_dir = Path(config.journal_path).resolve().parent
+            _expected = (config.instance.expected_account_number
+                         if config.instance is not None else None)
+            _plan = plan_ownership(
+                lock_dir=_lock_dir, endpoint=_endpoint, key_id=_key_id,
+                account_number=_acct_number, expected_account_number=_expected)
+            if _plan.mismatch:
+                LOGGER.error(
+                    "ACCOUNT IDENTITY MISMATCH: %s; refusing to start. The configured "
+                    "expected account does not match the account these credentials "
+                    "resolve to. Fix CENGINE_EXPECTED_ACCOUNT_NUMBER[2] or the "
+                    "credentials.", _plan.mismatch)
+                return
             ownership = RuntimeOwnershipGuard(
-                lock_path=_lock_path, account_key=_acct,
+                lock_path=_plan.lock_path, account_key=_plan.account_key,
                 journal_path=config.journal_path,
-                stale_after_ns=_env_int("CENGINE_OWNERSHIP_STALE_NS", 30_000_000_000))
+                stale_after_ns=_env_int("CENGINE_OWNERSHIP_STALE_NS", 30_000_000_000),
+                legacy_lock_paths=_plan.legacy_lock_paths)
             _res = ownership.acquire()
             if not _res.acquired:
                 _ex = _res.existing
                 LOGGER.error(
-                    "DUPLICATE RUNTIME: another C-Engine already owns this account "
+                    "DUPLICATE RUNTIME (%s): another C-Engine already owns this account "
                     "(pid=%s host=%s journal=%s); refusing to start a second financial "
                     "runtime. Stop the other instance, or set CENGINE_RUNTIME_OWNERSHIP=0 "
                     "to override.",
-                    getattr(_ex, "owner_pid", "?"), getattr(_ex, "hostname", "?"),
-                    getattr(_ex, "journal_path", "?"))
+                    _res.reason, getattr(_ex, "owner_pid", "?"),
+                    getattr(_ex, "hostname", "?"), getattr(_ex, "journal_path", "?"))
                 return
-            LOGGER.info("runtime ownership acquired (%s) account=%s pid=%d",
-                        _res.reason, _acct, os.getpid())
+            LOGGER.info("runtime ownership acquired (%s, keyed_by=%s) pid=%d",
+                        _res.reason, _plan.keyed_by, os.getpid())
 
             _hb_stop = threading.Event()
 
@@ -3483,6 +4248,25 @@ def _engine_composition_root() -> None:
             ownership = None
             ownership_stop = None
 
+    # M10 DuckDB (§3): canonical per-account persistence. Default ON for account02+,
+    # OFF for account01 (preserve the live primary persistence until an authorized
+    # migration); overridable with CENGINE_DUCKDB_PERSISTENCE. Requires a verified
+    # brokerage account number for the DB identity — if unverified, defer (JSONL +
+    # Parquet remain authoritative) rather than bind an unidentified database.
+    _persistence_identity = None
+    _duckdb_persistence = _env_bool(
+        "CENGINE_DUCKDB_PERSISTENCE",
+        config.instance is not None and config.instance.account_id != ACCOUNT01,
+    )
+    if _duckdb_persistence and config.instance is not None and _acct_number:
+        _persistence_identity = _build_database_identity(
+            config.instance, _acct_number, _endpoint)
+    elif _duckdb_persistence and not _acct_number:
+        LOGGER.warning(
+            "DuckDB persistence requested but the brokerage account number is "
+            "unverified; deferring (JSONL + Parquet journal remain authoritative)")
+        _duckdb_persistence = False
+
     try:
         asyncio.run(
             run_engine(
@@ -3495,6 +4279,13 @@ def _engine_composition_root() -> None:
                 on_metrics=stream.on_metrics,
                 on_order_event=stream.on_order_event,
                 on_portfolio=stream.on_portfolio,
+                persistence_identity=_persistence_identity,
+                persistence_root=(
+                    config.instance.state_dir if config.instance is not None else None),
+                duckdb_persistence=_duckdb_persistence and _persistence_identity is not None,
+                # M10-F §5/§8: the composition-root ATRTracker is also the bar_observer;
+                # hand the engine its reseed so a feed transition drops prior-feed smoothing.
+                atr_reseeder=atr.reseed,
             )
         )
     except KeyboardInterrupt:
@@ -3881,6 +4672,15 @@ def run_autonomous(mode: str) -> int:
     from canonical_universe import CanonicalUniverseManager
 
     paper = mode != "live"
+    # M10 §2: select the account FIRST so every pre-check (credentials, live
+    # endpoint) and the shadow ScannerHost use the correct account. Fail-closed for
+    # the secondary account (missing *2 credentials) with a friendly CLI error, not
+    # a traceback. The composition root re-resolves idempotently for injection.
+    try:
+        apply_instance_selection()
+    except InstanceConfigError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     # P0.3: paper mode is the zero-arg default; authorize PAPER_RESEARCH execution of
     # uncertified strategies so orders flow out-of-the-box. The technical entry
     # contract + native RiskEngine still gate every order and live stays disabled.
@@ -4046,6 +4846,16 @@ def main(argv: list[str] | None = None) -> int:
 
     # Load .env for every mode except where we explicitly want a pristine env.
     load_runtime_env()
+
+    # M10 §2: make read-only admin modes account-aware so `trade2.py --status` /
+    # `--validate` reflect the SECONDARY account (credentials + namespaces) rather
+    # than the primary. Best-effort and non-fatal here: offline --validate must run
+    # credential-free (CI), so a missing/ambiguous account config only warns.
+    if opts.mode in ("status", "validate"):
+        try:
+            apply_instance_selection()
+        except InstanceConfigError as exc:
+            logger.warning("account alignment skipped for %s mode: %s", opts.mode, exc)
 
     if opts.mode == "validate":
         return run_validate()

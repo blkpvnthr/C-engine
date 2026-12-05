@@ -26,7 +26,76 @@ class Position:
     symbol: str
     quantity: int = 0
     cost_ticks: int = 0
+    # Strategy-attributed quantities, derived SOLELY from accepted execution evidence (fills).
     strategy_quantities: dict[str, int] = field(default_factory=dict)
+    # M11.1: exposure NOT attributable to any strategy — established through documented broker
+    # imports / verified reconciliation events (pre-existing holdings, external trades, corporate
+    # actions). The accounting invariant is: quantity == sum(strategy_quantities) + unattributed.
+    unattributed: int = 0
+
+
+def _sign(x: int) -> int:
+    return (x > 0) - (x < 0)
+
+
+def _reduce_toward_zero(value: int, remaining: int) -> tuple[int, int]:
+    """Reduce ``value`` toward 0 using opposite-signed ``remaining``; returns (new_value,
+    new_remaining). No-op unless value and remaining have opposite signs."""
+    if value == 0 or remaining == 0 or _sign(value) == _sign(remaining):
+        return value, remaining
+    amount = min(abs(value), abs(remaining))
+    return value - _sign(value) * amount, remaining + _sign(value) * amount
+
+
+def _allocate_fill(position: "Position", strategy: str, signed: int) -> None:
+    """Attribute a signed fill to economic ownership (M11.5), separating EXECUTION ROUTING identity
+    from economic ownership. A fill that EXTENDS the net position (same direction, or opening from
+    flat) is attributed to the routing strategy. A fill that REDUCES the net position reduces the
+    EXISTING exposure — the routing strategy's own holding first, then unattributed, then others —
+    instead of creating artificial opposite-signed ownership under the routing identity (e.g. a
+    protective exit closing an unattributed holding must zero the unattributed, not book
+    protective_exit = -N). Preserves quantity == sum(strategy_quantities) + unattributed; call it
+    BEFORE updating position.quantity (it reads the pre-fill net)."""
+    sq = position.strategy_quantities
+    remaining = signed
+    if remaining != 0 and position.quantity != 0 and _sign(remaining) != _sign(position.quantity):
+        # Reduction: routing strategy's own holding first.
+        new_own, remaining = _reduce_toward_zero(sq.get(strategy, 0), remaining)
+        if strategy in sq or new_own != 0:
+            sq[strategy] = new_own
+            if sq[strategy] == 0:
+                sq.pop(strategy, None)
+        # Then unattributed exposure.
+        position.unattributed, remaining = _reduce_toward_zero(position.unattributed, remaining)
+        # Then other strategies (stable order).
+        for other in list(sq.keys()):
+            if remaining == 0:
+                break
+            if other == strategy:
+                continue
+            new_o, remaining = _reduce_toward_zero(sq[other], remaining)
+            sq[other] = new_o
+            if sq[other] == 0:
+                sq.pop(other, None)
+    # Extension (or residual opening from flat) -> attribute to the routing strategy.
+    if remaining != 0:
+        sq[strategy] = sq.get(strategy, 0) + remaining
+        if sq[strategy] == 0:
+            sq.pop(strategy, None)
+
+
+def _attributed_contained(attributed: int, broker_quantity: int) -> bool:
+    """True iff the strategy-attributed exposure is contained within the broker total in the SAME
+    direction (M11.1). Strategy attribution is hard fill evidence; if the broker holds less than, or
+    opposite to, the attributed exposure, the strategies claim exposure the broker does not hold —
+    an UNEXPLAINED discrepancy that must fail rather than be absorbed into negative unattributed."""
+    if attributed == 0:
+        return True
+    if broker_quantity == 0:
+        return False
+    if (attributed > 0) != (broker_quantity > 0):
+        return False
+    return abs(attributed) <= abs(broker_quantity)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +176,28 @@ class PositionBook:
             else:
                 self._open_orders[order.client_order_id] = replace(order)
 
+    def _apply_signed(self, order: ManagedOrder, signed: int, price_ticks: int,
+                      event_ns: int, venue_order_id: str) -> None:
+        """Apply a signed economic delta: allocate ownership against the PRE-fill net (M11.5 —
+        reduction reduces existing exposure, extension attributes to the routing strategy), then
+        update totals + record the fill. Shared by the raw (apply_execution) and accepted
+        (apply_accepted_fill) paths so there is exactly one economic-application code path."""
+        strategy = order.intent.strategy_id
+        symbol = order.intent.symbol
+        fill = Fill(order.client_order_id, venue_order_id, strategy, symbol,
+                    order.intent.side, abs(signed), price_ticks, event_ns)
+        with self._lock:
+            position = self._positions.setdefault(symbol, Position(symbol))
+            _allocate_fill(position, strategy, signed)
+            position.quantity += signed
+            position.cost_ticks += signed * price_ticks
+            self._fills.append(fill)
+            self.track_order(order)
+
     def apply_execution(self, order: ManagedOrder, update: ExecutionUpdate) -> None:
+        """Raw per-update application (direct-test / legacy path). The engine economic path uses
+        apply_accepted_fill with the canonical incremental delta (M11.3) so duplicates/stale updates
+        cannot double-apply."""
         if update.last_fill_quantity == 0:
             self.track_order(order)
             return
@@ -118,27 +208,23 @@ class PositionBook:
             if order.intent.side is Side.BUY
             else -update.last_fill_quantity
         )
-        strategy = order.intent.strategy_id
-        symbol = order.intent.symbol
-        fill = Fill(
-            order.client_order_id,
-            update.venue_order_id,
-            strategy,
-            symbol,
-            order.intent.side,
-            update.last_fill_quantity,
-            update.last_fill_price_ticks,
-            update.event_ns,
-        )
-        with self._lock:
-            position = self._positions.setdefault(symbol, Position(symbol))
-            position.quantity += signed
-            position.cost_ticks += signed * update.last_fill_price_ticks
-            position.strategy_quantities[strategy] = (
-                position.strategy_quantities.get(strategy, 0) + signed
-            )
-            self._fills.append(fill)
+        self._apply_signed(order, signed, update.last_fill_price_ticks, update.event_ns,
+                           update.venue_order_id)
+
+    def apply_accepted_fill(self, order: ManagedOrder, incremental_quantity: int,
+                            price_ticks: Optional[int], event_ns: int) -> None:
+        """Apply ONLY the authoritative incremental economic delta of an ACCEPTED execution (M11.3).
+        ``incremental_quantity`` is a magnitude; the sign comes from the order side. Idempotency /
+        duplicate-/stale-rejection is enforced upstream by the acceptance ledger + the OrderManager
+        cumulative authority, so this method is only ever called for a genuine new economic fill."""
+        if incremental_quantity <= 0:
             self.track_order(order)
+            return
+        if price_ticks is None:
+            raise ValueError("priced fill required")
+        signed = incremental_quantity if order.intent.side is Side.BUY else -incremental_quantity
+        self._apply_signed(order, signed, price_ticks, event_ns,
+                           order.venue_order_id or "")
 
     def quantity(self, symbol: str, strategy_id: Optional[str] = None) -> int:
         with self._lock:
@@ -150,9 +236,14 @@ class PositionBook:
             return position.strategy_quantities.get(strategy_id, 0)
 
     def unattributed_quantity(self, symbol: str) -> int:
-        """Pre-existing broker-held quantity for ``symbol`` that no strategy owns."""
+        """Live pre-existing broker-held quantity for ``symbol`` that no strategy owns.
+
+        Returns the current unattributed residual (the same value as :meth:`unattributed`);
+        ``self._unattributed`` holds the FIXED first-observation baseline used solely by the
+        reconciliation drift guard, not the live exposure, so this reads the position field."""
         with self._lock:
-            return self._unattributed.get(symbol.strip().upper(), 0)
+            position = self._positions.get(symbol.strip().upper())
+            return 0 if position is None else position.unattributed
 
     def replace_from_broker(
         self,
@@ -160,22 +251,27 @@ class PositionBook:
         orders: tuple[BrokerOrder, ...],
         observed_ns: int,
     ) -> None:
-        """Replace broker-owned totals; strategy ownership is never fabricated.
+        """Reconcile to the authoritative broker totals (M11.1/M11.2 + the M11-P0 drift guard).
 
-        The broker is authoritative for *total* exposure, which may include pre-existing
-        holdings that no C-Engine strategy owns. These are tracked explicitly as
-        *unattributed* quantity, and the reconciliation invariant is::
+        Two independent invariants, both fail-closed and atomic:
 
-            attributed (verified strategy ownership) + unattributed == broker total
+        * **Attribution containment (M11.1).** Strategy ownership (attributed) is hard fill
+          evidence and is NEVER fabricated. It must sit within the broker-authoritative net in
+          the same direction; attributed exposure the broker does not hold is an UNEXPLAINED
+          discrepancy and fails (never absorbed into negative unattributed).
+        * **Unattributed drift guard (M11-P0).** The residual ``broker_total - attributed`` is
+          pre-existing exposure no strategy owns. Its baseline is captured the first time the
+          broker reports the symbol and held FIXED thereafter — and RETAINED even if the symbol
+          is later omitted from a snapshot (Alpaca's ``/v2/positions`` lists only non-zero
+          positions, so a momentarily-flat symbol simply disappears). The unowned residual may
+          only shrink (shares no strategy owns being liquidated externally); an unexplained
+          INCREASE beyond the fixed baseline is phantom exposure and is rejected as "diverged
+          from broker" — a single incomplete snapshot can never disarm the guard.
 
-        The unattributed baseline for a symbol is captured the first time the broker
-        reports it and then held fixed; any later broker total that cannot be explained
-        by (fixed unattributed baseline + current strategy ownership) is a genuine
-        unexplained discrepancy and is rejected.
-
-        Validation runs entirely against local state and only commits once every symbol
-        passes, so a rejected reconciliation leaves the book exactly as it was (no partial
-        mutation).
+        A complete candidate snapshot (positions + baselines) is built and fully validated before
+        any committed state is mutated, so a rejected reconciliation leaves the book exactly as it
+        was (no partial mutation). ``Position.unattributed`` carries the live residual; the fixed
+        baseline is private drift-guard state.
         """
         if observed_ns <= 0:
             raise ValueError("broker observation timestamp must be positive")
@@ -184,44 +280,85 @@ class PositionBook:
                 raise ValueError("stale broker portfolio snapshot")
             internal_symbols = set(self._positions)
             broker_symbols = {position.symbol for position in positions}
-
-            # --- validate everything into local state before committing (atomic) ---
-            next_positions: dict[str, Position] = {}
-            next_unattributed: dict[str, int] = {}
+            # Build + validate the FULL candidate before mutating any committed state (atomic).
+            # Carry every known baseline forward: a symbol absent from this snapshot keeps its
+            # fixed baseline (an incomplete / non-zero-only broker listing must not disarm the
+            # drift guard on the symbol's reappearance).
+            candidate: dict[str, Position] = {}
+            next_unattributed: dict[str, int] = dict(self._unattributed)
             for position in positions:
                 existing = self._positions.get(position.symbol)
                 ownership = {} if existing is None else dict(existing.strategy_quantities)
                 attributed = sum(ownership.values())
-                if position.symbol in self._unattributed:
-                    # Baseline already established: it is fixed, so the broker total must
-                    # equal attributed + baseline. Anything else is unexplained.
-                    unattributed = self._unattributed[position.symbol]
-                else:
-                    # First broker observation: any exposure beyond verified strategy
-                    # ownership is a pre-existing, unattributed holding.
-                    unattributed = position.quantity - attributed
-                if attributed + unattributed != position.quantity:
+                broker_qty = position.quantity
+                # (1) attribution containment — strategy ownership ⊆ broker net, same direction.
+                if not _attributed_contained(attributed, broker_qty):
                     raise RuntimeError(
-                        f"strategy ownership diverged from broker for {position.symbol}"
+                        f"strategy ownership diverged from broker for {position.symbol}: "
+                        f"strategy-attributed {attributed} not contained in broker {broker_qty}"
                     )
-                next_unattributed[position.symbol] = unattributed
-                next_positions[position.symbol] = Position(
+                residual = broker_qty - attributed
+                # (2) unattributed drift guard — baseline fixed at first observation; the unowned
+                #     residual may only shrink, never grow unexplained.
+                baseline = self._unattributed.get(position.symbol)
+                if baseline is None:
+                    baseline = residual  # first observation establishes the fixed baseline
+                elif not _attributed_contained(residual, baseline):
+                    raise RuntimeError(
+                        f"strategy ownership diverged from broker for {position.symbol}: "
+                        f"unattributed residual {residual} exceeds fixed baseline {baseline}"
+                    )
+                next_unattributed[position.symbol] = baseline
+                candidate[position.symbol] = Position(
                     symbol=position.symbol,
-                    quantity=position.quantity,
-                    cost_ticks=position.quantity * position.average_entry_price_ticks,
+                    quantity=broker_qty,
+                    cost_ticks=broker_qty * position.average_entry_price_ticks,
                     strategy_quantities=ownership,
+                    unattributed=residual,
                 )
+            # Internal positions absent from the broker snapshot reconcile to flat (broker_qty=0):
+            # a purely-unattributed holding closed externally drops cleanly, but a position the
+            # STRATEGIES still claim (attributed != 0) vanishing at the broker is an UNEXPLAINED
+            # discrepancy -> fail-closed (candidate discarded, committed state untouched).
             for symbol in internal_symbols - broker_symbols:
-                # A nonzero internal position the broker no longer reports is a genuine
-                # discrepancy; a zero-quantity position simply drops (not carried over).
-                if self._positions[symbol].quantity != 0:
-                    raise RuntimeError(f"broker is missing internal position {symbol}")
-
-            # --- commit (no exceptions past this point) ---
-            self._positions = next_positions
+                attributed = sum(self._positions[symbol].strategy_quantities.values())
+                if not _attributed_contained(attributed, 0):
+                    raise RuntimeError(
+                        f"unexplained ownership discrepancy for {symbol}: strategy-attributed "
+                        f"{attributed} but broker holds no position (diverged from broker)"
+                    )
+            # Commit atomically only after the entire candidate validated.
+            self._positions = candidate
             self._unattributed = next_unattributed
             self._broker_orders = {order.client_order_id: order for order in orders}
             self._broker_revision_ns = observed_ns
+
+    def reattribute_within_net(self, symbol: str, strategy_quantities: dict[str, int]) -> bool:
+        """Recovery (M11.3-B §7): re-attribute the broker-authoritative net to the given strategy
+        ownership rebuilt from durable accepted fills, WITHOUT changing the net. Enforces the M11.1
+        invariant — the rebuilt attribution must be contained within the current net in the same
+        direction; the residual becomes unattributed. Returns False (and leaves state unchanged)
+        when the symbol is unknown or the attribution is NOT contained (a contradiction with the
+        broker-authoritative snapshot), so the caller can quarantine rather than fabricate it.
+        Never adds to the net — it only redistributes between attributed and unattributed."""
+        key = symbol.strip().upper()
+        cleaned = {s: q for s, q in strategy_quantities.items() if q != 0}
+        attributed = sum(cleaned.values())
+        with self._lock:
+            position = self._positions.get(key)
+            if position is None:
+                return False
+            if not _attributed_contained(attributed, position.quantity):
+                return False
+            position.strategy_quantities = dict(cleaned)
+            position.unattributed = position.quantity - attributed
+            return True
+
+    def unattributed(self, symbol: str) -> int:
+        """Exposure not attributed to any strategy (M11.1); 0 for an unknown symbol."""
+        with self._lock:
+            position = self._positions.get(symbol.strip().upper())
+            return 0 if position is None else position.unattributed
 
     def assert_consistent(self) -> None:
         with self._lock:
@@ -255,6 +392,7 @@ class PositionBook:
                     item.quantity,
                     item.cost_ticks,
                     dict(item.strategy_quantities),
+                    item.unattributed,
                 )
                 for item in self._positions.values()
             )

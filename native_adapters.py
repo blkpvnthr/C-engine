@@ -184,5 +184,22 @@ def build_risk_engine() -> NativeRiskAdapter:
     return NativeRiskAdapter()
 
 
-def build_execution_venue() -> AlpacaExecutionVenue:
-    return AlpacaExecutionVenue(account_state=STATE.account, position_book=STATE.positions)
+def build_execution_venue(
+    credentials: "tuple[str, str] | None" = None,
+    base_url: "str | None" = None,
+) -> AlpacaExecutionVenue:
+    """Build the Alpaca execution venue bound to the shared RuntimeState.
+
+    M10 §2: when ``credentials``/``base_url`` are supplied (by the account-aware
+    composition root) they are injected EXPLICITLY so the venue binds the intended
+    account rather than silently resolving the process-global ALPACA_* names. When
+    omitted (legacy/tests) the venue retains its prior env-based resolution.
+    """
+    api_key, secret_key = credentials if credentials is not None else (None, None)
+    return AlpacaExecutionVenue(
+        api_key=api_key,
+        secret_key=secret_key,
+        base_url=base_url,
+        account_state=STATE.account,
+        position_book=STATE.positions,
+    )

@@ -87,6 +87,16 @@ class EvidenceProvenance(str, Enum):
     PAPER_POSITION_OUTCOME = "paper_position_outcome"      # matured paper round-trip
     COUNTERFACTUAL = "counterfactual"
     GENUINE_LIVE = "genuine_live"                          # live-capital execution
+    # --- M10 multi-asset / session market-data observations (§M10.3) ---
+    # These are market-data OBSERVATIONS, not executions. Crypto is an
+    # intelligence-only input for M10; overnight BOATS data is 15-min delayed /
+    # indicative. None of them is GENUINE_LIVE, so none may back a profitability
+    # claim — they feed research/intelligence only.
+    HISTORICAL_CRYPTO_REPLAY = "historical_crypto_replay"
+    LIVE_CRYPTO_OBSERVATION = "live_crypto_observation"      # 24/7 live crypto market data
+    LIVE_CRYPTO_ORDERBOOK = "live_crypto_orderbook"          # reconstructed L2 book (observed)
+    HISTORICAL_BOATS_REPLAY = "historical_boats_replay"      # overnight (delayed) replay
+    LIVE_OVERNIGHT_INDICATIVE = "live_overnight_indicative"  # BOATS indicative / 15-min delayed
 
     @property
     def profitability_claim_allowed(self) -> bool:
@@ -100,6 +110,15 @@ class EvidenceProvenance(str, Enum):
         return self in (EvidenceProvenance.PAPER_ORDER, EvidenceProvenance.PAPER_ACK,
                         EvidenceProvenance.PAPER_FILL,
                         EvidenceProvenance.PAPER_POSITION_OUTCOME)
+
+    @property
+    def is_delayed(self) -> bool:
+        """Delayed/indicative observations (Alpaca overnight/BOATS is 15-min delayed).
+
+        Delayed data must never be treated as real-time for execution, nor presented
+        as realized live performance."""
+        return self in (EvidenceProvenance.LIVE_OVERNIGHT_INDICATIVE,
+                        EvidenceProvenance.HISTORICAL_BOATS_REPLAY)
 
 
 @dataclass
