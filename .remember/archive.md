@@ -1,5 +1,8 @@
 # Archive
 
+## Week of 2026-12-01
+Session-gate critical routing bug fixed (PR #14, ExecutionEligibility + NYSE calendar gating). M9 ATPI subsystem delivered (1,222✓). Dynamic-universe-rotation P1-P4 complete (1,009✓). M10 baseline authorized (1.4GB lakehouse, 9 preliminary deliverables).
+
 ## Week of 2026-11-16
 Paper engine live with streaming metrics, intraday P&L, event-loop saturation journaling. GPU portfolio optimization (5 modules, 638✓) and execution engine (microstructure/TCA, 82✓) integrated; adaptive lakehouse (DuckDB, 5 gold datasets) validated on 262k bars. M7 cert validated (894✓, 23-symbol 5m), M8 P0 audit completed (DD 80.3%, no directional edge), dynamic-universe-rotation Decision Core shipped (26✓), M9 runtime baseline initialized.
 
