@@ -1512,7 +1512,10 @@ class MarketEngine:
                         sink=self._regime_pipeline.sink,
                         price_ticks_fn=runtime_state_for_bridge.price_ticks,
                         authorization=authorization,
-                        max_route=int(os.environ.get("CENGINE_MAX_CONCURRENT_ENTRIES", "10")))
+                        max_route=int(os.environ.get("CENGINE_MAX_CONCURRENT_ENTRIES", "10")),
+                        # M11.6: account-scope correlation ids with the verified acceptance identity
+                        # so cross-account attribution can never collide in a shared store.
+                        account_key=self._acceptance_account_key)
                     # Compose execution-evidence emission onto the OrderManager audit
                     # chain so bridge orders produce ack/fill/risk decision events.
                     self._bridge_audit_handler = make_decision_audit_handler(
