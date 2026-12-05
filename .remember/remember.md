@@ -1,91 +1,69 @@
-# Handoff — M11.3-B durable execution acceptance + crash recovery (done + validated)
+# Handoff — M11.4 fractional-quantity FOUNDATION + M10-C.2 convergence matrix (this cycle)
 
-**Status: M11.3-B complete + independently validated. M11.0–M11.3, M11.3-B, M11.5 done;
-M11.4/6/7/8/9 remain.**
+**Status: M11.4 FOUNDATION done + validated; full M11.4 integration + M11.6/7/8/9 + M10-C.2 merge
++ OPS gates remain. The accelerated-completion directive was executed as far as is SAFELY completable
+in one cycle without breaking the 1811 baseline or weakening risk controls; the rest is honestly
+scoped below and in reports/m11/M11_CONSOLIDATED_COMPLETION.md.**
 
-Checkpoint tag `m11-execution-durability-validated-local` @ `7e1617d` (tree `ed4534e`) on branch
-`m11-portfolio-accounting` (isolated worktree `.claude/worktrees/m11`), built directly ON
-`m11-execution-acceptance-validated-local` @ `3e677af` (**UNMOVED**), which sits on
-`m11-accounting-remediation-local` @ `9155c29` (**UNMOVED**) and `m11-baseline-local` @ `311002c`.
-Clean linear history: `311002c → 9155c29 → 3e677af → 7e1617d`.
+Branch `m11-portfolio-accounting` (isolated worktree `m11`). HEAD `513ddd1` (docs). Code checkpoint
+tag `m11-fractional-quantity-foundation-local` @ `fa0cfbc` (tree 75b6c41), built on
+`m11-execution-durability-validated-local` @ `7e1617d` (UNMOVED). All prior M10/M11 tags preserved.
+Full regression **1840 passed / 19 skipped / 0 failed** (1811 baseline + 29 new, purely additive).
 
-Full regression **1811 passed / 19 skipped / 0 failed** (+36 vs the 1775 baseline = the new
-durability tests; every prior test preserved). Ruff clean except the 4 pre-existing ATPI E501s in
-trade.py (`83688a6d`). No secrets/binaries. No native rebuild (no defect at the boundary), no
-production DB migration, no service/brokerage/account state touched, no push/merge to main.
+## Done + validated this cycle
+- **M11.4 canonical fixed-point Quantity (FOUNDATION)**, Python + native C++, isolated rebuild,
+  Python↔C++ round-trip. Scale = **1e-9 nano-units (9 dp)** from authoritative Alpaca docs (fractional
+  equity + crypto both 9 dp max; qty truncated toward zero; wire = decimal string).
+  - `cengine/quantity.py`: int64 units, INT64_MIN excluded (neg/abs always safe), exact Decimal
+    `parse` (rejects >9dp as UnsupportedQuantityPrecision + rejects binary float), checked arithmetic
+    (QuantityOverflow), separate `quantize()` for order sizing (truncate toward zero, matches venue),
+    `notional_ticks` via Python bigint round-half-up, int-compatible comparisons.
+  - `quantity/quantity.hpp`: `trading::Quantity` native mirror (int64 units, `__int128` notional +
+    checked `narrow()`); bound in `bindings/python_bindings.cpp` (QuantityError→ValueError).
+  - Isolated build: `cmake -S . -B build-m11 -DCENGINE_COMPILE_METAL=OFF -DCENGINE_BUILD_PYTHON=ON
+    -DPython_EXECUTABLE=.venv/bin/python -Dpybind11_DIR=$(.venv/bin/python -m pybind11 --cmakedir)
+    && cmake --build build-m11 --target _cengine_native`. `build*/` gitignored; **venv .so NOT
+    rebuilt** (installing the binding needs a native rebuild).
+  - §8 STALE-BINARY HAZARD (real): the editable skbuild meta_path finder shadows sys.path for the
+    top-level `_cengine_native`, so a naive import loads the STALE venv .so. `tests/test_quantity_
+    native.py` loads the isolated `build-m11` .so in a CLEAN SUBPROCESS by explicit path and asserts
+    `__file__` is that build. 29 tests (28 numerical/overflow/property seed=20261204 + 1 round-trip
+    over 10k seeded cases).
+  - Report: `reports/m11/M11_FRACTIONAL_QUANTITY_ACCOUNTING.md` (provider evidence, inventory,
+    capacity analysis, interface contract, and the STAGED migration plan §7).
+- **M10-C.2 convergence conflict matrix** (Workstream D, read-only, NO merge): 7-domain blob-hash +
+  `git merge-tree` analysis. DECISIVE: the ONLY content conflict between main(8ff988b) and m11 across
+  the whole tree is `cengine/portfolio.py` (parallel DIA fix); merge-tree main+m10 and m10+m11 CLEAN.
+  m11 is the canonical SUPERSET base; m10's portfolio.py == baseline (still defective — never take).
+  Reconcile = base on m11 + PRESERVE main's stricter fixed-baseline unexplained-drift guard (main
+  rejects later unexplained unattributed drift; m11 absorbs it as residual) — deliberate ONE-FILE
+  reviewed merge, NOT fast-forward. Report: `reports/m11/M11_CONSOLIDATED_COMPLETION.md`.
 
-## What M11.3-B delivered (makes M11.3 acceptance DURABLE)
-Pre-M11.3-B the acceptance ledger was in-memory: idempotent within a process only. M11.3-B persists
-it to the canonical per-account DuckDB with cross-restart idempotency, projection recovery, verified
-identity, enforced quarantine, and direct native-boundary validation.
+## Already engineered + tested on this lineage (M10/M11.3-B — NOT re-done)
+Dual-account: `trade.py`/`trade2.py` share ONE canonical `trade.main` (trade2 pins
+CENGINE_ACCOUNT=account02); per-account fail-closed credentials + verified identity
+(CENGINE_EXPECTED_ACCOUNT_NUMBER2) + runtime-ownership exclusivity + per-account DuckDB identity +
+durable quarantine. Tests: 22 broker-resilience, 23 read-only-observation-boundary, 10 concurrency
+(test_stage8_concurrency), 6 subscription-capacity, account02 service template. launchd templates
+`deploy/launchd/com.cengine.{runtime,account02}.plist.template` (inactive). Decision-attribution
+foundation: `decision_events.py` decision_id/correlation_id.
 
-- **Schema (`cengine/persistence/schema.py`)**: 4 ADDITIVE append-only tables in a SEPARATE
-  `EXECUTION_DURABILITY_TABLES` dict (NOT merged into `TABLES`, so `schema_migrations._V1` — which
-  renders `schema.TABLES` dynamically — keeps a stable checksum). Wired into
-  `TradingDatabase._ensure_schema` (creates them on open → seamless additive forward migration for
-  M10/M11.3 DBs at the SAME `SCHEMA_VERSION`, no fail-close) + `_stamp` + a frozen `_V3` migration.
-  Tables: `execution_acceptances` (idempotency PK account_key,client_order_id,cumulative_accepted),
-  `execution_recovery_watermarks` (SCOPED per-order — the provider sequence orders per-order, an
-  account-max is NOT a valid replay cursor), `execution_quarantine` (append-only event log, latest
-  event = state), `execution_projection_state` (idempotent projection completion).
-- **`cengine/persistence/execution_acceptance_store.py` (new)** `DurableExecutionAcceptanceStore`:
-  single-account, append-only, idempotent (`ON CONFLICT DO NOTHING`), max()/presence reads, reuses
-  the single writer. APIs: accepted_cumulative / already_applied / watermark / quarantine /
-  release_quarantine / mark_projection_applied / accepted_fills / incomplete_projections.
-- **`cengine/execution_acceptance.py`**: `ExecutionAcceptanceLedger(store=)` write-through on
-  register + rehydrate on construction; `ExecutionAcceptance` now carries
-  `cumulative_avg_price_ticks` (authoritative provider average, §8). `store=None` path is
-  byte-identical to the old in-memory ledger (all 9 original acceptance tests unchanged).
-- **`cengine/execution_acceptance_recovery.py` (new)** `reconstruct_projections`: rebuilds strategy
-  attribution + inventory from durable accepted facts BOUNDED by the broker-authoritative net
-  (`PositionBook.reattribute_within_net` + M11.1 containment); a contradiction (durable attribution
-  not contained in the broker net) is QUARANTINED, never fabricated. Also added
-  `PositionBook.reattribute_within_net` and `StrategyStateBook.restore_inventory`.
-- **`trade.py`**: §4 `resolve_acceptance_account_key` → acceptance `account_key` == the verified DB
-  identity (`account_ownership_key(account_number, environment)`, hashed) so a DB/account mismatch
-  fails CLOSED at `AccountDatabase.bind`; durable store created when persistence on. Chokepoint
-  `reconcile_execution` seeds `prior_cum = max(OrderManager, durable accepted)` (cross-restart
-  idempotency) and durably marks each projection. §7 `_recover_execution_acceptance` runs in `run()`
-  between READY (2144) and RUNNING (2147), fail-safe (error → kill switch, stays non-RUNNING). §9
-  `_quarantine_gate` APPENDED to `SessionAwareEligibility.extra_checks` (blocks entries, never exits;
-  durable + rehydrated at startup; release needs an explicit reconciliation reason).
+## STAGED / NOT done (honest)
+- **M11.4 full integration** (high blast radius — reports §7): int→Quantity across ~40 Python fields
+  + **native RiskEngine limit rescaling in LOCKSTEP** (the dangerous step — mis-scaling silently
+  weakens risk controls; gate behind a dedicated fractional-limit TDD pass) + DuckDB `_V4` data
+  migration of PK cols (execution_acceptances/execution_projection_state cumulative_accepted) +
+  SCHEMA_VERSION bump (ambiguity tripwire) + ~hundreds-of-tests migration + fractional crash recovery.
+- **M11.6** collision-free attribution cert; **M11.7** dedicated exclusive-execution cert (components
+  exist); **§19** full 30-scenario unified concurrent cert; **M11.8** cross-subsystem cert; **M11.9**
+  unified release freeze; the **reviewed one-file M10-C.2 portfolio.py merge** (prohibited this cycle).
+- **OPS / live (BLOCKED, owner-gated):** G18 concurrent authenticated provider connectivity, BOATS
+  entitlement + overnight reception, G20 account02 real-money (read-only authorized ONLY), production
+  deploy/DB-migration. None attempted. Do NOT create the m11-{fractional-accounting,decision-
+  attribution,exclusive-execution,dual-account-runtime,unified-certification,canonical-release-frozen}
+  -validated-local tags until their actual acceptance requirements pass.
 
-## Tests (+36, all real components / isolated DBs)
-`test_execution_durability_store.py` (9), `test_execution_crash_recovery.py` (5, incl. subprocess
-`os._exit(9)` against an isolated DB), `test_execution_durability_identity.py` (7),
-`test_native_risk_acceptance_boundary.py` (5, real `_cengine_native.RiskEngine`),
-`test_execution_quarantine_and_lifecycle.py` (10). 10 `multi_account` feed-transition tests updated
-for the appended §9 quarantine gate (len 3→4; `[_connectivity, _quarantine]`) — documented semantic
-addition, no test deleted. Report: `reports/m11/M11_EXECUTION_DURABILITY.md` (consumer traceability
-matrix + three-lineage inventory).
-
-## Honest limitations (read §13 of the report)
-- At-least-once, NOT exactly-once (no such claim).
-- Durable store active only when DuckDB persistence is on (account01 default-off = in-memory).
-- Strategy-attribution recovery bounded by broker net; contradictions quarantined (need
-  authoritative reconciliation to release).
-- OrderManager registry not persisted (open orders re-pulled from broker).
-- Quantity still integer-ticks (fractional = M11.4).
-
-## THREE-LINEAGE CONVERGENCE (§16, read-only inventory — NO merge performed)
-Directive's commit refs were STALE. Actual tips: `main` @ `56c0551` (contains the P0 DIA fix
-`8f24b1b` = tag `m11-p0-runtime-restored`, but LACKS the ~60-commit M10 integration baseline);
-`m10-canonical-integration` @ `60c090d`; this lineage `m11-portfolio-accounting` @ `7e1617d`. 3-way
-merge base `7c1f0da`; `mb(m10ci, m11)=311002c`. **Parallel DIA fix is a real semantic conflict** in
-`PositionBook.replace_from_broker`: main = fixed-baseline `self._unattributed` dict +
-`unattributed_quantity()` (rejects unexplained broker increase); m11 = residual `Position.unattributed`
-field + `unattributed()` (absorbs, guarded by `_attributed_contained`). M10-C.2 convergence must be a
-DELIBERATE reviewed merge (pick/reconcile one invariant + unify accessor), NOT a fast-forward; the
-M11.3 + M11.3-B layers are additive and carry forward. Details:
-scratchpad `m11_3b_lineage_inventory.md` + report §11.
-
-## Remaining M11
-- **M11.4** canonical fractional quantity (Python + C++ fixed-point across native boundary — needs
-  native rebuild + overflow analysis). Do NOT start until M11.3-B is accepted.
-- **M11.6** decision-attribution correlation collisions.
-- **M11.7** account-scoped exclusive execution + quarantine (extends `cengine/runtime_ownership.py`).
-- **M11.8** certification + read-only brokerage evidence on the historical DIA incident.
-- **M11.9** consolidated release-candidate tag.
-- Boundaries: no brokerage mutation / deploy / service-restart / account-activation /
-  protective-order change / risk-weakening / production DB migration / push-merge-to-main without
-  operator approval.
+## Boundaries honored
+No production deploy/DB-migration, no brokerage mutation, no real-money, no account/service
+activation, no protective-order change, no risk weakening, no lineage merge, no push/merge to main,
+no destructive rollback. qq-trader + account01 runtime untouched.
