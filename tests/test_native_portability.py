@@ -18,9 +18,9 @@ from __future__ import annotations
 import sys
 import types
 
+import _cengine_native as native
 import pytest
 
-import _cengine_native as native
 from cengine.certification.contracts import CertificationVerdict
 from cengine.certification.native_cert import (
     _OPTIONAL_NATIVE_METAL,

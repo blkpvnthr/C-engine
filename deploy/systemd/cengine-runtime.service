@@ -1,0 +1,68 @@
+# ============================================================================
+# cengine-runtime.service  —  C-Engine continuous runtime (Linux / systemd)
+# ----------------------------------------------------------------------------
+# OCI ARM64 port of the macOS LaunchAgent com.cengine.runtime (addendum §2).
+# Keeps `python -m cengine.runtime run` alive 24/7, restarting on crash. This is
+# the off-session research + continuous-governance loop; it is NOT a trading
+# engine and places NO live orders by itself (acquisition stays dry-run and no
+# order runner is wired here — identical to the LaunchAgent behavioural ref).
+#
+# TEMPLATE: __REPO__, __VENV_PYTHON__, __USER__, __GROUP__ are substituted by
+# scripts/cengine_systemd.sh install (defaults: /opt/cengine, the repo venv,
+# ubuntu, ubuntu). Do not put secrets here — credentials load from
+# EnvironmentFile=__REPO__/.env (mode 0600).
+# ============================================================================
+[Unit]
+Description=C-Engine continuous runtime (research + governance, no live orders)
+Documentation=file://__REPO__/docs/deployment/OCI_LINUX_ARM64.md
+After=network-online.target
+Wants=network-online.target
+# Crash-loop backstop: if it fails 5 times within 120s, stop trying (mirrors the
+# LaunchAgent ThrottleInterval intent, surfaced as a failure instead of a storm).
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=__USER__
+Group=__GROUP__
+WorkingDirectory=__REPO__
+# Protected credentials; `-` => missing file is non-fatal for this research loop.
+EnvironmentFile=-__REPO__/.env
+Environment=PYTHONUNBUFFERED=1
+# Acquisition stays dry-run and no live trading runner is wired by default.
+Environment=CENGINE_RUNTIME_ENABLE_FETCH=0
+ExecStart=__VENV_PYTHON__ -m cengine.runtime run
+
+# Restart on crash only (not on a clean exit), throttled — mirrors KeepAlive
+# {SuccessfulExit=false} + ThrottleInterval=30 in the LaunchAgent.
+Restart=on-failure
+RestartSec=30
+
+# Resource containment on the 3-CPU / 17 GiB OCI box: research yields CPU to the
+# traders and is memory-bounded so it can never starve the order path (§ "no
+# excessive resource contention"). MemoryMax ceilings across all three services
+# sum to 16 GiB (< 17 GiB), with 4 GiB swap as headroom.
+Nice=10
+CPUWeight=30
+IOWeight=30
+MemoryHigh=3G
+MemoryMax=4G
+
+# Hardening — least privilege for a long-lived background daemon.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=__REPO__
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cengine-runtime
+
+[Install]
+WantedBy=multi-user.target

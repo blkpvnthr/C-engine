@@ -1,0 +1,71 @@
+# ============================================================================
+# cengine-account02.service  —  C-Engine SECONDARY trading instance (LIVE, GATED)
+# ----------------------------------------------------------------------------
+# OCI ARM64 port of the macOS LaunchAgent com.cengine.account02 (M10 §12).
+# Account02 runs trade2.py through the one shared canonical runtime, bound to the
+# secondary Alpaca account via CENGINE_ACCOUNT=account02 (ALPACA_API_KEY2 /
+# ALPACA_SECRET_KEY2, resolved fail-closed with NO fallback to the primary pair).
+#
+# LIVE, BUT DOUBLY GATED — never activates during development/testing:
+#   1. This unit is installed DISABLED (not enabled, not started) by default.
+#   2. ConditionPathExists below means that even an explicit `systemctl start`
+#      is a NO-OP until an operator creates the live-authorization sentinel via
+#      `scripts/cengine_systemd.sh activate-live --confirm` (which also requires
+#      the live Alpaca endpoint to be configured). This mirrors the LaunchAgent
+#      "INERT until activate --confirm" opt-in exactly: installing the unit never
+#      submits an order.
+# trade.py additionally refuses --live unless ALPACA_TRADING_BASE_URL is the live
+# endpoint, so live execution needs BOTH the sentinel AND live credentials.
+#
+# TEMPLATE: __REPO__, __VENV_PYTHON__, __USER__, __GROUP__ substituted by
+# scripts/cengine_systemd.sh install. No secret material here.
+# ============================================================================
+[Unit]
+Description=C-Engine account02 trading instance (trade2.py, LIVE — operator-gated)
+Documentation=file://__REPO__/docs/deployment/OCI_LINUX_ARM64.md
+After=network-online.target
+Wants=network-online.target
+# Fail-closed live gate: without this sentinel the service will not execute.
+ConditionPathExists=__REPO__/state/account02/LIVE_AUTHORIZED
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=__USER__
+Group=__GROUP__
+WorkingDirectory=__REPO__
+EnvironmentFile=__REPO__/.env
+Environment=PYTHONUNBUFFERED=1
+# Immutable secondary-account identity; selects the secondary credentials. The
+# trade2.py entry point re-pins this before delegating, so it cannot be
+# redirected to account01 by a stray CENGINE_ACCOUNT.
+Environment=CENGINE_ACCOUNT=account02
+ExecStart=__VENV_PYTHON__ trade2.py --live
+
+Restart=on-failure
+RestartSec=60
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+CPUWeight=100
+IOWeight=100
+MemoryHigh=5G
+MemoryMax=6G
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=__REPO__
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cengine-account02
+
+[Install]
+WantedBy=multi-user.target

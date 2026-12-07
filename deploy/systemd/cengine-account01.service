@@ -1,0 +1,69 @@
+# ============================================================================
+# cengine-account01.service  —  C-Engine PRIMARY trading instance (PAPER)
+# ----------------------------------------------------------------------------
+# Account01 runs trade.py in PAPER mode through the one shared canonical runtime.
+# There is no macOS LaunchAgent for account01 (on macOS the primary runs as a
+# legacy com.quantumquant.* service); this unit is the Linux/OCI analog the
+# production deployment requires, and it mirrors the account02 LaunchAgent
+# behaviour: own identity, own logs, own lifecycle, graceful SIGTERM shutdown.
+#
+# PAPER by design: ExecStart passes --paper, so this instance never submits live
+# orders regardless of credentials. Switching account01 to live is NOT supported
+# by this unit (that is account02's deliberately-gated role).
+#
+# TEMPLATE: __REPO__, __VENV_PYTHON__, __USER__, __GROUP__ substituted by
+# scripts/cengine_systemd.sh install. Credentials load from __REPO__/.env
+# (ALPACA_API_KEY / ALPACA_SECRET_KEY select the primary account); never stored
+# here.
+# ============================================================================
+[Unit]
+Description=C-Engine account01 trading instance (trade.py, PAPER)
+Documentation=file://__REPO__/docs/deployment/OCI_LINUX_ARM64.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=__USER__
+Group=__GROUP__
+WorkingDirectory=__REPO__
+# Required: missing .env aborts startup (fail-closed on credentials).
+EnvironmentFile=__REPO__/.env
+Environment=PYTHONUNBUFFERED=1
+# Explicit primary-account identity. The engine's single-instance lock +
+# exclusive ownership lease (per account) prevent duplicate execution if a
+# manual trade.py is also started.
+Environment=CENGINE_ACCOUNT=account01
+ExecStart=__VENV_PYTHON__ trade.py --paper
+
+# Restart on crash only; give the SIGTERM handler time to flush, reconcile and
+# release the ownership lease before SIGKILL (mirrors ExitTimeOut=30).
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Trader priority > research runtime; memory-bounded (ceilings sum to 16 GiB).
+CPUWeight=100
+IOWeight=100
+MemoryHigh=5G
+MemoryMax=6G
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=__REPO__
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cengine-account01
+
+[Install]
+WantedBy=multi-user.target

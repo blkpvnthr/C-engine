@@ -1,0 +1,179 @@
+# C-Engine — OCI Linux ARM64 Deployment (Ubuntu 24.04 / Python 3.11)
+
+Reproducible install, service management, and upgrade procedure for the C-Engine
+trading runtime on an Oracle Cloud (OCI) **ARM64 / AArch64** instance.
+
+| Target | Value |
+| --- | --- |
+| OS | Ubuntu 24.04 LTS (ARM64 / AArch64) |
+| CPU / RAM / swap | 3 cores / 17 GiB / 4 GiB |
+| Python | **3.11** (see FinVADER note below) |
+| Repository | `/opt/cengine` |
+| Virtualenv | `/opt/cengine/.venv` |
+| Service user | `ubuntu` |
+| Credentials | `/opt/cengine/.env` (mode `0600`, never committed) |
+
+The native extension builds **CPU-only** on Linux — Apple Metal is absent and
+`xcrun metal` is not found, so `CENGINE_COMPILE_METAL` defaults OFF. The discovery
+pipeline runs on the validated CPU reference path (`screen_market_cpu`,
+`technical_features_cpu`, `market_breadth_cpu`, `compact_entry_candidates_cpu`,
+`rank_scores_cpu`); GPU acceleration is simply not applicable and certification
+reports the Metal checks `NOT_APPLICABLE` rather than failing.
+
+> **FinVADER / Python 3.11 requirement.** The sentiment tier depends on
+> `finvader` (1.0.4), which declares `Requires-Python: ">=3.8,<3.12"` — it has **no
+> wheel for Python 3.12+** and will fail to install there. Ubuntu 24.04 ships
+> Python 3.12 by default, so the deployment **must** use Python 3.11 (matching the
+> project's `requires-python = ">=3.11"`). Install it explicitly (`deadsnakes` PPA
+> or `uv`/`pyenv`) and build the venv from that interpreter.
+
+---
+
+## 1. Reproducible install
+
+```bash
+# --- system toolchain (as ubuntu, with sudo) --------------------------------
+sudo apt-get update
+sudo apt-get install -y git cmake ninja-build build-essential \
+     software-properties-common
+# Python 3.11 (Ubuntu 24.04 default is 3.12 — FinVADER needs <3.12)
+sudo add-apt-repository -y ppa:deadsnakes/ppa
+sudo apt-get update
+sudo apt-get install -y python3.11 python3.11-venv python3.11-dev
+
+# --- repository ------------------------------------------------------------
+sudo mkdir -p /opt/cengine && sudo chown ubuntu:ubuntu /opt/cengine
+git clone <your-remote> /opt/cengine
+cd /opt/cengine
+
+# --- virtualenv + build the CPU-only native extension ----------------------
+python3.11 -m venv /opt/cengine/.venv
+source /opt/cengine/.venv/bin/activate
+python -m pip install --upgrade pip pybind11 scikit-build-core
+# Editable install triggers the CMake/pybind11 native build (Metal auto-OFF).
+pip install -e '.[dev,scan,learning,research,sentiment]'
+
+# --- credentials (never committed; mode 0600) ------------------------------
+install -m 600 /dev/null /opt/cengine/.env
+$EDITOR /opt/cengine/.env   # ALPACA_API_KEY/SECRET_KEY (acct01), *_KEY2 (acct02), ALPACA_TRADING_BASE_URL
+```
+
+### Verify the build before installing services
+
+```bash
+cd /opt/cengine
+python -c "import _cengine_native as n; print('metal_available=', n.metal_available)"   # -> False on Linux
+python scripts/verify_native_portability.py        # CPU contract + backend-aware certification
+pytest -q -m "not live"                            # full offline regression suite
+```
+
+`verify_native_portability.py` must print `OK: native portability verified` with
+`backend : cpu` and `metal/parity=not_applicable/not_applicable`.
+
+---
+
+## 2. Services
+
+Three systemd units (templates in `deploy/systemd/`, rendered to
+`/etc/systemd/system/` by `scripts/cengine_systemd.sh`):
+
+| Unit | Runs | Mode | Default |
+| --- | --- | --- | --- |
+| `cengine-runtime` | `python -m cengine.runtime run` | research + governance, **no orders** | enabled |
+| `cengine-account01` | `trade.py --paper` | **paper** (primary) | enabled |
+| `cengine-account02` | `trade2.py --live` | **live** (secondary) | **INERT / gated** |
+
+Independence is preserved exactly as on macOS: distinct identities, per-account
+credentials (`CENGINE_ACCOUNT`, fail-closed, no fallback), own logs, own
+lifecycle, own state/persistence namespaces, and the engine's single-instance
+lock + exclusive ownership lease prevent duplicate execution. Research yields CPU
+to the traders (`CPUWeight` 30 vs 100) and every unit is memory-bounded
+(`MemoryMax` 4 + 6 + 6 GiB = 16 GiB < 17 GiB, with 4 GiB swap headroom) so no
+service can starve the order path.
+
+### Install / operate
+
+```bash
+sudo scripts/cengine_systemd.sh install  --confirm   # render + enable runtime+acct01; acct02 INERT
+sudo scripts/cengine_systemd.sh start    --confirm   # start runtime + account01 (paper)
+     scripts/cengine_systemd.sh status                # read-only
+     scripts/cengine_systemd.sh validate              # offline readiness — never trades
+     scripts/cengine_systemd.sh logs account01        # journalctl -u cengine-account01
+sudo scripts/cengine_systemd.sh restart  --confirm
+sudo scripts/cengine_systemd.sh stop     --confirm
+```
+
+Every mutating command requires `--confirm`; the script only ever touches
+`cengine-*.service` units.
+
+### account02 LIVE activation (operator opt-in only)
+
+account02 is installed **disabled** and additionally gated by a
+`ConditionPathExists` sentinel, so installing or even `systemctl start`-ing it is
+a no-op until an operator explicitly authorizes live trading **and** the live
+Alpaca endpoint is configured:
+
+```bash
+# Only after successful paper validation + explicit production authorization:
+sudo scripts/cengine_systemd.sh activate-live   --confirm   # writes state/account02/LIVE_AUTHORIZED, enables+starts
+sudo scripts/cengine_systemd.sh deactivate-live --confirm   # stop + disable + remove sentinel
+```
+
+`trade.py` independently refuses `--live` unless `ALPACA_TRADING_BASE_URL` is the
+live endpoint — live execution requires **both** the sentinel and live credentials.
+
+### Rollback
+
+```bash
+sudo scripts/cengine_systemd.sh rollback --confirm   # stop + disable + remove all 3 units (keeps logs/state/data)
+```
+
+---
+
+## 3. OCI upgrade (pull → rebuild native extension → verify)
+
+```bash
+cd /opt/cengine
+sudo scripts/cengine_systemd.sh stop --confirm        # quiesce (releases ownership leases)
+git fetch origin && git checkout main && git pull --ff-only
+
+source /opt/cengine/.venv/bin/activate
+# REQUIRED: recompile the native extension (CMake/pybind11) against the new source.
+pip install -e '.[dev,scan,learning,research,sentiment]'
+# Force a clean native rebuild if cached: rm -rf build/ _skbuild/ && pip install -e . --no-build-isolation
+
+# ---- post-install verification (MUST pass before restart) ----
+python -c "import _cengine_native as n; assert n.metal_available is False"
+python scripts/verify_native_portability.py
+pytest -q -m "not live"
+
+sudo scripts/cengine_systemd.sh install --confirm     # re-render units if deploy/systemd changed
+sudo scripts/cengine_systemd.sh start   --confirm     # runtime + account01 (paper)
+     scripts/cengine_systemd.sh status
+```
+
+Restart account02 (if it was live) only after the above verification and a fresh
+explicit `activate-live --confirm`.
+
+---
+
+## 4. Logging & troubleshooting
+
+```bash
+journalctl -u cengine-runtime   -f          # live tail
+journalctl -u cengine-account01 -n 200
+journalctl -u cengine-account02 --since today
+systemctl status cengine-account01
+```
+
+- **`_cengine_native` import error / missing `screen_market_cpu`** → native
+  extension not rebuilt after pull: re-run `pip install -e .` and
+  `scripts/verify_native_portability.py`.
+- **`native.module NOT_CERTIFIED`** → a required CPU export is missing (hard
+  failure). Rebuild; do not start services.
+- **account02 won't start** → expected unless `state/account02/LIVE_AUTHORIZED`
+  exists (`activate-live --confirm`) and `ALPACA_TRADING_BASE_URL` is live.
+- **Memory pressure** → confirm `MemoryMax` ceilings with
+  `systemctl show -p MemoryMax cengine-account01`; the three units are sized to
+  fit 17 GiB + 4 GiB swap.
+```
