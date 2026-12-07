@@ -97,6 +97,39 @@ class BrokerReader:
         except SourceUnavailable:
             return None
 
+    def snapshots(self, symbols: list[str]) -> dict[str, dict[str, Any]]:
+        """Latest price + daily % change for a set of symbols (one data-API call).
+
+        Returns {symbol: {"price": float|None, "change_pct": float|None, "stale": bool}}.
+        Never raises — a missing/unavailable symbol yields nulls (honest, not fabricated).
+        """
+        syms = [s.upper().strip() for s in symbols if s.strip()][:50]
+        if not syms:
+            return {}
+        try:
+            data = self._get(
+                f"{self._data_base}/v2/stocks/snapshots?symbols={','.join(syms)}&feed=iex"
+            )
+        except SourceUnavailable:
+            return {s: {"price": None, "change_pct": None, "stale": True} for s in syms}
+        out: dict[str, dict[str, Any]] = {}
+        snaps = data if isinstance(data, dict) else {}
+        for sym in syms:
+            snap = snaps.get(sym) or {}
+            last = (snap.get("latestTrade") or {}).get("p")
+            daily = snap.get("dailyBar") or {}
+            prev = snap.get("prevDailyBar") or {}
+            base = daily.get("o") or prev.get("c")
+            price = float(last) if last is not None else (float(daily.get("c")) if daily.get("c") else None)
+            change_pct = None
+            if price is not None and base:
+                try:
+                    change_pct = round((price - float(base)) / float(base) * 100.0, 2)
+                except (TypeError, ValueError, ZeroDivisionError):
+                    change_pct = None
+            out[sym] = {"price": price, "change_pct": change_pct, "stale": price is None}
+        return out
+
 
 # ------------------------------------------------------------------------ lakehouse
 

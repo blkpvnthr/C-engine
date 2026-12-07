@@ -379,6 +379,21 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
         data = await run_in_threadpool(_build)
         return Envelope(account="assets", state=DataState.OK, source="broker", data=data)
 
+    @app.get("/api/trading/quote", response_model=Envelope)
+    async def quote(
+        symbols: str = Query(..., min_length=1),
+        account: str = Query("account01", pattern=r"^account0[12]$"),
+        principal: Principal = Depends(rate_limit),
+    ) -> Envelope:
+        if account not in settings.accounts or not principal.may_access(account):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"not authorized for {account!r}")
+        rt = resolve_account(account, home=settings.home)
+        syms = [s for s in symbols.split(",") if s.strip()]
+        data = await run_in_threadpool(BrokerReader(rt).snapshots, syms)
+        any_stale = any(v.get("stale") for v in data.values()) if data else True
+        return Envelope(account=account, state=DataState.STALE if any_stale else DataState.OK,
+                        source="broker:data", as_of_ns=time.time_ns(), data=data)
+
     # ---- watchlist (per-account, gateway-local JSON) ----------------------------
     def _watchlist_path() -> Path:
         return settings.home / "state" / "gateway_watchlists.json"
