@@ -197,4 +197,87 @@ systemctl status cengine-account01
 - **Memory pressure** → confirm `MemoryMax` ceilings with
   `systemctl show -p MemoryMax cengine-account01`; the three units are sized to
   fit 17 GiB + 4 GiB swap.
+
+---
+
+## 5. Historical data recovery (1-minute bar gaps)
+
+`scripts/oci_data_recovery.sh` reconciles the acquisition universe against the
+canonical trading universe (`universe.txt`), refreshes missing historical 1Min
+bars via the supported Alpaca **SIP** path, and validates the lakehouse. It is
+**append-only and checkpoint-resumable** — existing data, models and checkpoints
+are preserved; nothing is deleted. Indicator warm-up then happens automatically
+on engine (re)start from the now-complete lakehouse.
+
+```bash
+scripts/oci_data_recovery.sh                 # DRY-RUN: gap report + universe reconcile (read-only)
+scripts/oci_data_recovery.sh --confirm       # + fetch missing 1Min bars, then validate DuckDB + quality
+#   optional: --start 2026-11-15T00:00:00Z   (defaults to ~21 days back, covering the 6-16 day gaps)
 ```
+
+Prevents decisions on stale data: the engine's `ExecutionEligibility`/feed-age
+gates refuse to act on insufficient or stale bars, and the re-run gap report must
+show the canonical universe fully covered before the paper instance is started.
+
+## 6. Operational acceptance
+
+`scripts/oci_acceptance.sh` runs every acceptance check that does not place an
+order (native certification, systemd unit verification, lakehouse validation,
+**read-only broker positions/orders for BOTH accounts**, offline readiness, and
+the endpoint/identity + lease preflight), then prints the operator-gated runtime
+steps. It exits non-zero if any automatable check fails.
+
+```bash
+scripts/oci_acceptance.sh        # read-only + offline battery; no services started, no live order
+```
+
+Account01 execution state is recovered from the migrated journal on engine start
+(`execution_recovery` in the journal); account02 broker positions are reconciled
+**without inventing strategy ownership** (`PositionBook.replace_from_broker` keeps
+the unattributed residual as a fixed baseline). account02 is activated LIVE only
+after successful reconciliation and explicit authorization.
+
+## 7. Consolidated install + operational acceptance sequence
+
+Run as `ubuntu` on the OCI box, in order. Nothing places a live order until the
+final `activate-live` (which itself re-verifies the live endpoint + identity).
+
+```bash
+cd /opt/cengine
+
+# -- 0. PRE-CUTOVER: confirm NO Mac runtime holds execution ownership ----------
+#    On the Mac:  scripts/uninstall_runtime_service.sh
+#                 scripts/account02_service.sh shutdown --confirm
+#                 launchctl list | grep -E 'com\.cengine|com\.quantumquant'   # expect empty
+scripts/cengine_systemd.sh preflight
+
+# -- 1. BUILD + VERIFY NATIVE (CPU-only; no Metal on Linux) --------------------
+source /opt/cengine/.venv/bin/activate
+pip install -e '.[dev,scan,learning,research,sentiment]'
+python scripts/verify_native_portability.py          # backend=cpu, all 26 CPU symbols
+pytest -q -m "not live"                               # full offline regression suite
+
+# -- 2. HISTORICAL DATA RECOVERY ----------------------------------------------
+scripts/oci_data_recovery.sh                          # dry-run report
+scripts/oci_data_recovery.sh --confirm                # fetch missing 1Min bars + validate
+
+# -- 3. INSTALL -> ENABLE (units; account02 stays INERT) ----------------------
+sudo scripts/cengine_systemd.sh install --confirm
+sudo scripts/cengine_systemd.sh enable  --confirm
+
+# -- 4. OPERATIONAL ACCEPTANCE (read-only + offline) --------------------------
+scripts/oci_acceptance.sh
+
+# -- 5. START PAPER + OBSERVE -------------------------------------------------
+sudo scripts/cengine_systemd.sh start --confirm       # runtime + account01 (paper)
+scripts/cengine_systemd.sh status
+journalctl -u cengine-account01 -n 200 | grep -E 'RECONCIL|READY|execution_recovery'
+journalctl -u cengine-account01 -f                    # bars -> candidates -> risk gate -> paper fills
+
+# -- 6. account02 LIVE (ONLY after reconciliation + explicit authorization) ---
+export CENGINE_ACCOUNT02_EXPECTED_ACCOUNT=<live-account-number>
+sudo scripts/cengine_systemd.sh activate-live --confirm   # verifies live endpoint+identity, then starts
+```
+
+Rollback at any point: `sudo scripts/cengine_systemd.sh rollback --confirm`
+(stops/disables/removes units; keeps `logs/`, `state/`, `data/`).
