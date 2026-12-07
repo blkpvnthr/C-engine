@@ -1,0 +1,9 @@
+numpy
+pandas
+scipy
+scikit-learn
+requests
+beautifulsoup4
+transformers
+torch
+sentence-transformers
