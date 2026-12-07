@@ -38,11 +38,15 @@ def _symbols_from_args(args) -> list:
     if getattr(args, "symbols", None):
         syms += [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
     if getattr(args, "symbols_file", None) and os.path.exists(args.symbols_file):
+        # Reuse the canonical universe parser so a symbols file in ANY supported
+        # form works identically to the trading engine: one-per-line, comma-
+        # separated, and the quoted comma-separated single line that
+        # write_canonical_universe emits into universe.txt (e.g. "'SPY', 'QQQ'").
+        # The previous line-by-line reader treated that whole line as one garbage
+        # symbol, so --symbols-file universe.txt ingested nothing usable.
+        from universe import _parse_universe_text
         with open(args.symbols_file, encoding="utf-8") as fh:
-            for line in fh:
-                s = line.strip().upper()
-                if s and not s.startswith("#"):
-                    syms.append(s)
+            syms += _parse_universe_text(fh.read())
     if not syms:
         env = os.environ.get("CENGINE_SYMBOLS", "")
         syms += [s.strip().upper() for s in env.split(",") if s.strip()]
@@ -113,7 +117,16 @@ def cmd_compact(args, config: LakehouseConfig) -> int:
 
 def cmd_quality(args, config: LakehouseConfig) -> int:
     from cengine.lakehouse.quality import DataQualityValidator
-    _print(DataQualityValidator(config).profile())
+    profile = DataQualityValidator(config).profile()
+    _print(profile)
+    failed = int(profile.get("failed", 0) or 0)
+    # Mandatory data-quality errors MUST propagate: a validation command exits
+    # non-zero when any check fails, so operational acceptance (which runs this)
+    # cannot pass over a failing lakehouse. Escape hatch for ad-hoc inspection
+    # only: CENGINE_QUALITY_ALLOW_FAILURES=1.
+    if failed and os.environ.get("CENGINE_QUALITY_ALLOW_FAILURES") != "1":
+        print(f"data-quality FAILED: {failed} check(s) did not pass", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -75,6 +75,24 @@ class DataQualityValidator:
                                            f"{leak} rows with availability < event time", leak))
                 results.append(CheckResult("row_count", dataset, total >= 0,
                                            f"{total} rows", total))
+            # market_bars has no event_id; its natural key is
+            # (symbol_id, timeframe, event_timestamp_ns). Re-ingested/overlapping
+            # content-hashed parts can duplicate it — detect that here (the
+            # consumption view dedups it; physical compaction is reversible
+            # remediation).
+            mb = self._glob("bronze", "market_bars")
+            if mb is not None:
+                src = f"read_parquet('{mb}', union_by_name=true)"
+                total = self._count(con, f"SELECT count(*) FROM {src}")
+                dup = self._count(
+                    con, f"SELECT count(*) FROM (SELECT symbol_id, timeframe, "
+                         f"event_timestamp_ns FROM {src} GROUP BY 1,2,3 "
+                         f"HAVING count(*) > 1)")
+                results.append(CheckResult(
+                    "bar_key_uniqueness", "market_bars", dup == 0,
+                    f"{dup} duplicate (symbol,timeframe,event_ts) bar keys", dup))
+                results.append(CheckResult("row_count", "market_bars", total >= 0,
+                                           f"{total} rows", total))
         finally:
             con.close()
         return results

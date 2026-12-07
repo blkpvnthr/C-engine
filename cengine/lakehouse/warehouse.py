@@ -63,6 +63,18 @@ _VIEWS = {
     "universe_selection_training": ("gold", "universe_selection"),
 }
 
+# Views whose physical Parquet parts may contain row-level DUPLICATES of a
+# natural key — e.g. historical bars re-ingested across differently-composed,
+# content-hashed parts when a checkpoint is reset or an earlier --start is used.
+# The consumption view collapses duplicates to one row per key (latest written
+# wins), so every reader is idempotent regardless of physical duplication.
+# Physical compaction is a separate, reversible remediation
+# (scripts/lakehouse_remediate_bars.py). Each entry: view -> (key_cols, order_col).
+_DEDUP = {
+    "market_bars": (("symbol_id", "timeframe", "event_timestamp_ns"),
+                    "availability_timestamp_ns"),
+}
+
 
 class DuckDBWarehouse:
     def __init__(self, config: Optional[LakehouseConfig] = None) -> None:
@@ -88,9 +100,16 @@ class DuckDBWarehouse:
                 if not self._has_parts(layer, dataset):
                     continue
                 glob = self._glob(layer, dataset).replace("'", "''")
-                con.execute(f"CREATE OR REPLACE VIEW {view} AS "
-                            f"SELECT * FROM read_parquet('{glob}', union_by_name=true, "
-                            f"filename=true)")
+                base = (f"SELECT * FROM read_parquet('{glob}', union_by_name=true, "
+                        f"filename=true)")
+                if view in _DEDUP:
+                    key_cols, order_col = _DEDUP[view]
+                    partition = ", ".join(key_cols)
+                    # Idempotent reads: keep one row per natural key, latest written
+                    # (by availability, then filename for determinism).
+                    base += (f" QUALIFY row_number() OVER (PARTITION BY {partition} "
+                             f"ORDER BY {order_col} DESC NULLS LAST, filename DESC) = 1")
+                con.execute(f"CREATE OR REPLACE VIEW {view} AS {base}")
                 created.append(view)
         finally:
             con.close()

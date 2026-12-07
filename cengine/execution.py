@@ -69,6 +69,21 @@ def _validate_base_url(url: str) -> None:
         )
 
 
+def _validate_base_url_readonly(url: str) -> None:
+    """Endpoint check for a READ-ONLY venue (account/positions/orders GET only).
+
+    Read-only inspection submits no order, so it does NOT require the three
+    live-execution gates — it only requires a genuine Alpaca endpoint. This lets
+    an operator inspect a LIVE account before authorizing live execution without
+    first arming the execution gates (OCI deployment defect 3). The read-only
+    venue still refuses every order-mutating method.
+    """
+    if url not in (PAPER_URL, LIVE_URL):
+        raise ExecutionConfigurationError(
+            "trading endpoint must be the Alpaca paper or live URL"
+        )
+
+
 class AlpacaExecutionVenue:
     def __init__(
         self,
@@ -79,11 +94,20 @@ class AlpacaExecutionVenue:
         on_update: Optional[Callable[[ExecutionUpdate], Awaitable[None]]] = None,
         account_state: Optional[AccountState] = None,
         position_book: Optional[PositionBook] = None,
+        read_only: bool = False,
     ) -> None:
         self.api_key = api_key or os.environ.get("ALPACA_API_KEY", "")
         self.secret_key = secret_key or os.environ.get("ALPACA_SECRET_KEY", "")
-        self.base_url = (base_url or trading_base_url()).rstrip("/")
-        _validate_base_url(self.base_url)
+        # NOTE: a read-only venue sets base_url explicitly (never falls back to the
+        # gate-enforcing trading_base_url()) so live inspection needs no live gates.
+        self.base_url = (base_url or ("" if read_only else trading_base_url())).rstrip("/")
+        self.read_only = bool(read_only)
+        if self.read_only:
+            if not self.base_url:
+                self.base_url = PAPER_URL
+            _validate_base_url_readonly(self.base_url)
+        else:
+            _validate_base_url(self.base_url)
         if not self.api_key or not self.secret_key:
             raise ExecutionConfigurationError("Alpaca credentials are required")
         self.on_update = on_update
@@ -164,7 +188,14 @@ class AlpacaExecutionVenue:
             self.position_book.assert_consistent()
         return account, positions, orders
 
+    def _require_writable(self, op: str) -> None:
+        if self.read_only:
+            raise ExecutionConfigurationError(
+                f"venue is read-only; {op} is disabled (inspection-only instance)"
+            )
+
     async def submit(self, intent: OrderIntent) -> ExecutionAck:
+        self._require_writable("order submission")
         payload: dict[str, Any] = {
             "symbol": intent.symbol,
             "qty": str(intent.quantity),
@@ -181,6 +212,7 @@ class AlpacaExecutionVenue:
         return ExecutionAck(intent.client_order_id, str(data["id"]), time.time_ns())
 
     async def cancel(self, *, client_order_id: str, venue_order_id: str) -> None:
+        self._require_writable("order cancellation")
         await self._request("DELETE", f"/v2/orders/{venue_order_id}")
 
     async def replace(
@@ -191,6 +223,7 @@ class AlpacaExecutionVenue:
         limit_price_ticks: Optional[int] = None,
         stop_price_ticks: Optional[int] = None,
     ) -> dict[str, Any]:
+        self._require_writable("order replacement")
         payload: dict[str, Any] = {}
         if quantity is not None:
             if quantity <= 0:

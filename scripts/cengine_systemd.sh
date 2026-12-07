@@ -79,6 +79,43 @@ _render() {
   echo "rendered ${dst}"
 }
 
+# Defect 2: under ProtectHome=yes, /home and /root are masked. If the venv's BASE
+# interpreter (sys.base_prefix) or the real python binary lives under a home path
+# (e.g. a pyenv-built venv), the service cannot start. Expose ONLY those paths
+# read-only via a drop-in — keeping ProtectHome=yes (no hardening weakened). If
+# the interpreter lives under /opt (the documented layout), no drop-in is made.
+_interpreter_access_dropins() {
+  local base real realdir p
+  base="$("${VENV_PY}" -c 'import sys;print(sys.base_prefix)' 2>/dev/null || true)"
+  real="$(readlink -f "${VENV_PY}" 2>/dev/null || echo "${VENV_PY}")"
+  realdir="$(dirname "${real}")"
+  local binds=""
+  for p in "${base}" "${realdir}"; do
+    case "${p}" in
+      /home/*|/root/*) case " ${binds} " in *" ${p} "*) : ;; *) binds="${binds} ${p}" ;; esac ;;
+    esac
+  done
+  binds="$(echo "${binds}" | sed 's/^ *//;s/ *$//')"
+  if [ -n "${binds}" ]; then
+    for u in "${UNITS[@]}"; do
+      mkdir -p "${UNIT_DIR}/${u}.service.d"
+      {
+        echo "[Service]"
+        echo "# Auto-generated (cengine_systemd.sh install): the venv base interpreter"
+        echo "# lives under a ProtectHome=yes-masked path; expose it read-only so the"
+        echo "# interpreter resolves without weakening ProtectHome. Preferred permanent"
+        echo "# fix: rebuild the venv from /usr/bin/python3.11 (no home dependency)."
+        echo "BindReadOnlyPaths=${binds}"
+      } > "${UNIT_DIR}/${u}.service.d/10-interpreter-access.conf"
+    done
+    echo "NOTE: base interpreter under home; wrote BindReadOnlyPaths drop-ins for: ${binds}"
+    echo "      (preferred permanent fix: rebuild the venv from /usr/bin/python3.11)"
+  else
+    # Clean up any stale drop-in if the interpreter was relocated out of home.
+    for u in "${UNITS[@]}"; do rm -f "${UNIT_DIR}/${u}.service.d/10-interpreter-access.conf"; done
+  fi
+}
+
 case "${cmd}" in
   install)
     _require_confirm
@@ -99,6 +136,7 @@ case "${cmd}" in
         >/dev/null 2>&1 || echo "note: NLTK corpora pre-download skipped (offline or not required)"
     fi
     for u in "${UNITS[@]}"; do _render "${u}"; done
+    _interpreter_access_dropins
     systemctl daemon-reload
     echo "INSTALLED units (not enabled, not started). account02 is INERT (LIVE, gated)."
     echo "Next: sudo scripts/cengine_systemd.sh enable --confirm && sudo scripts/cengine_systemd.sh start --confirm"
@@ -189,6 +227,7 @@ case "${cmd}" in
       systemctl stop "${u}.service" 2>/dev/null || true
       systemctl disable "${u}.service" 2>/dev/null || true
       rm -f "${UNIT_DIR}/${u}.service"
+      rm -rf "${UNIT_DIR}/${u}.service.d"
     done
     rm -f "${LIVE_SENTINEL}"
     systemctl daemon-reload

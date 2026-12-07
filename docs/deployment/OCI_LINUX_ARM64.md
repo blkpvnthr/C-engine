@@ -215,9 +215,27 @@ scripts/oci_data_recovery.sh --confirm       # + fetch missing 1Min bars, then v
 #   optional: --start 2026-11-15T00:00:00Z   (defaults to ~21 days back, covering the 6-16 day gaps)
 ```
 
+The symbols file parses identically to the trading engine (`universe.txt`'s
+quoted comma-separated form, one-per-line, or comma-separated all work) — the
+canonical universe is no longer mis-read as a single token.
+
 Prevents decisions on stale data: the engine's `ExecutionEligibility`/feed-age
 gates refuse to act on insufficient or stale bars, and the re-run gap report must
 show the canonical universe fully covered before the paper instance is started.
+
+### Duplicate-bar idempotency & reversible remediation
+
+Re-ingesting bars across differently-composed parts can leave row-level
+duplicates of the natural key `(symbol_id, timeframe, event_timestamp_ns)`. Reads
+are already idempotent — the DuckDB `market_bars` view keeps one row per key — and
+`cengine.lakehouse quality` now reports a `bar_key_uniqueness` check. Physical
+compaction is reversible and operator-gated:
+
+```bash
+scripts/lakehouse_remediate_bars.py                 # DRY-RUN: report duplicate rows (read-only)
+scripts/lakehouse_remediate_bars.py --confirm       # compact affected partitions (originals backed up, not deleted)
+scripts/lakehouse_remediate_bars.py --restore <run_tag>   # undo a prior --confirm
+```
 
 ## 6. Operational acceptance
 
@@ -237,47 +255,71 @@ Account01 execution state is recovered from the migrated journal on engine start
 the unattributed residual as a fixed baseline). account02 is activated LIVE only
 after successful reconciliation and explicit authorization.
 
-## 7. Consolidated install + operational acceptance sequence
+## 7. Consolidated OCI deployment sequence (cengine-oci-deploy-v2)
 
 Run as `ubuntu` on the OCI box, in order. Nothing places a live order until the
-final `activate-live` (which itself re-verifies the live endpoint + identity).
+final `activate-live` (which re-verifies the live endpoint + identity read-only).
 
 ```bash
 cd /opt/cengine
 
-# -- 0. PRE-CUTOVER: confirm NO Mac runtime holds execution ownership ----------
-#    On the Mac:  scripts/uninstall_runtime_service.sh
-#                 scripts/account02_service.sh shutdown --confirm
-#                 launchctl list | grep -E 'com\.cengine|com\.quantumquant'   # expect empty
-scripts/cengine_systemd.sh preflight
+# -- 1. FAST-FORWARD SYNCHRONIZATION ------------------------------------------
+git fetch origin && git checkout main && git pull --ff-only     # -> cengine-oci-deploy-v2
 
-# -- 1. BUILD + VERIFY NATIVE (CPU-only; no Metal on Linux) --------------------
+# -- 2. PYTHON INTERPRETER ACCESSIBILITY (ProtectHome correction) --------------
+#    If the venv's base interpreter lives under /home (e.g. pyenv), either rebuild
+#    the venv from a system interpreter (preferred, no home dependency):
+#        python3.11 -m venv /opt/cengine/.venv && source .venv/bin/activate
+#        pip install -e '.[dev,scan,learning,research,sentiment]'
+#    or rely on the installer's auto BindReadOnlyPaths drop-in (step 6), which
+#    exposes only the interpreter read-only while keeping ProtectHome=yes.
+python -c "import sys; print('base_prefix:', sys.base_prefix)"   # confirm NOT under /home for the simplest config
+
+# -- 3. DEPENDENCY UPDATES ONLY WHERE NECESSARY + native recompile -------------
 source /opt/cengine/.venv/bin/activate
-pip install -e '.[dev,scan,learning,research,sentiment]'
-python scripts/verify_native_portability.py          # backend=cpu, all 26 CPU symbols
-pytest -q -m "not live"                               # full offline regression suite
+pip install -e '.[dev,scan,learning,research,sentiment]'         # recompiles the CPU-only native ext
 
-# -- 2. HISTORICAL DATA RECOVERY ----------------------------------------------
-scripts/oci_data_recovery.sh                          # dry-run report
-scripts/oci_data_recovery.sh --confirm                # fetch missing 1Min bars + validate
+# -- 4. LAKEHOUSE REMEDIATION (dry-run, then confirmed repair if needed) -------
+scripts/lakehouse_remediate_bars.py                              # DRY-RUN: report duplicate bars
+scripts/lakehouse_remediate_bars.py --confirm                    # only if duplicates found (reversible)
 
-# -- 3. INSTALL -> ENABLE (units; account02 stays INERT) ----------------------
-sudo scripts/cengine_systemd.sh install --confirm
-sudo scripts/cengine_systemd.sh enable  --confirm
+# -- 5. NATIVE CERTIFICATION ---------------------------------------------------
+python scripts/verify_native_portability.py                      # backend=cpu, all 26 CPU symbols
+pytest -q -m "not live"                                          # full offline regression suite
 
-# -- 4. OPERATIONAL ACCEPTANCE (read-only + offline) --------------------------
+# -- 6. BROKER IDENTITY + RECONCILIATION CHECKS (read-only) + NO-MAC preflight -
+#    On the Mac first: scripts/uninstall_runtime_service.sh ;
+#                      scripts/account02_service.sh shutdown --confirm
+scripts/cengine_systemd.sh preflight                             # local procs + per-account endpoint/identity/lease
+CENGINE_ACCOUNT=account01 python trade.py --status               # account01 broker positions/orders (read-only)
+python trade2.py --status                                        # account02 broker positions/orders (read-only)
+
+# -- 7. SYSTEMD INSTALL + NAMESPACE VERIFICATION -------------------------------
+sudo scripts/cengine_systemd.sh install --confirm                # render + chown + interpreter drop-in (no start)
+sudo scripts/cengine_systemd.sh enable  --confirm                # boot persistence: runtime + account01 only
+systemctl cat cengine-runtime cengine-account01 cengine-account02 | \
+  grep -E 'CENGINE_ACCOUNT|WorkingDirectory|EnvironmentFile|ConditionPathExists'   # verify per-account namespaces
+
+# -- 8. OPERATIONAL ACCEPTANCE (read-only + offline; propagates data-quality errors)
 scripts/oci_acceptance.sh
 
-# -- 5. START PAPER + OBSERVE -------------------------------------------------
-sudo scripts/cengine_systemd.sh start --confirm       # runtime + account01 (paper)
+# -- 9. PERSISTENT RESEARCH + PAPER SERVICE ACTIVATION -------------------------
+sudo scripts/cengine_systemd.sh start --confirm                  # runtime (research) + account01 (paper)
 scripts/cengine_systemd.sh status
 journalctl -u cengine-account01 -n 200 | grep -E 'RECONCIL|READY|execution_recovery'
-journalctl -u cengine-account01 -f                    # bars -> candidates -> risk gate -> paper fills
+journalctl -u cengine-account01 -f                               # bars -> candidates -> risk gate -> paper fills
 
-# -- 6. account02 LIVE (ONLY after reconciliation + explicit authorization) ---
+# -- 10. SEPARATE, EXPLICITLY-AUTHORIZED LIVE SERVICE ACTIVATION ---------------
+#    Only after successful reconciliation + explicit production authorization:
 export CENGINE_ACCOUNT02_EXPECTED_ACCOUNT=<live-account-number>
-sudo scripts/cengine_systemd.sh activate-live --confirm   # verifies live endpoint+identity, then starts
+sudo scripts/cengine_systemd.sh activate-live --confirm          # re-verifies live endpoint+identity, then starts
+
+# -- 11. RESTART + REBOOT VERIFICATION ----------------------------------------
+sudo systemctl restart cengine-runtime cengine-account01 && scripts/cengine_systemd.sh status
+sudo reboot
+#    after reboot: enabled services auto-start; account02 stays gated by its sentinel.
+scripts/cengine_systemd.sh status                                # runtime + account01 active; account02 per authorization
 ```
 
 Rollback at any point: `sudo scripts/cengine_systemd.sh rollback --confirm`
-(stops/disables/removes units; keeps `logs/`, `state/`, `data/`).
+(stops/disables/removes units + drop-ins; keeps `logs/`, `state/`, `data/`).

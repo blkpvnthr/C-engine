@@ -170,6 +170,11 @@ class HistoricalSIPIngestion:
             high_water = int(ckpt.get(key, 0))
             new_high = high_water
             ingested_any = False
+            # In-batch idempotency: a bar is identified by (symbol, timeframe,
+            # event_timestamp_ns); never emit the same key twice from one fetch
+            # (first occurrence wins). Cross-run duplicates are additionally
+            # collapsed by the checkpoint and the dedup consumption view.
+            seen_ns: set = set()
             for b in bars:
                 open_ns = _iso_to_ns(b.get("t"))
                 if open_ns <= 0:
@@ -177,6 +182,9 @@ class HistoricalSIPIngestion:
                 if open_ns <= high_water:
                     report.skipped_resumed += 1
                     continue
+                if open_ns in seen_ns:
+                    continue
+                seen_ns.add(open_ns)
                 close_ns = open_ns + tf_secs * 1_000_000_000
                 rows.append({
                     "symbol_id": sym, "timeframe": timeframe,

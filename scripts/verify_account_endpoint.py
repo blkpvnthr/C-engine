@@ -62,10 +62,16 @@ def _resolve(account: str):
 
 
 def _fetch_identity(cfg):
-    """Read-only GET /v2/account via the venue; returns AccountIdentity or raises."""
+    """Read-only GET /v2/account via a READ-ONLY venue; returns AccountIdentity.
+
+    read_only=True lets this inspect a LIVE account without arming the three
+    live-execution gates (OCI defect 3): inspection places no order, and the
+    read-only venue refuses every order-mutating method.
+    """
     from cengine.execution import AlpacaExecutionVenue
     venue = AlpacaExecutionVenue(
-        api_key=cfg.api_key, secret_key=cfg.secret_key, base_url=cfg.trading_base_url)
+        api_key=cfg.api_key, secret_key=cfg.secret_key,
+        base_url=cfg.trading_base_url, read_only=True)
     return asyncio.run(venue.fetch_account_identity())
 
 
@@ -122,10 +128,8 @@ def _require_live(account: str, expected_override: str | None) -> int:
 
     try:
         ident = _fetch_identity(cfg)
-    except Exception as exc:  # noqa: BLE001 - venue gate or network/auth failure
+    except Exception as exc:  # noqa: BLE001 - network/auth failure (read-only; no gates needed)
         print(f"FAIL: live identity fetch for {account} failed: {exc}")
-        print("      (the LIVE URL also requires CENGINE_ENABLE_LIVE / "
-              "CENGINE_LIVE_CONFIRMATION / CENGINE_LIVE_RECONCILIATION_CERTIFIED)")
         return 1
 
     if ident.account_number != str(expected):

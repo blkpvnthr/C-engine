@@ -68,9 +68,14 @@ echo "   universe=${UNIVERSE_FILE}  start=${START}  feed=sip"
   --start "${START}" \
   --feed sip
 
-echo "== [4/5] validate lakehouse (DuckDB views + data quality) =="
+echo "== [4/5] validate lakehouse (DuckDB views + data quality + dedup) =="
 "${PY}" -m cengine.lakehouse warehouse
-"${PY}" -m cengine.lakehouse quality
+# Duplicate-bar idempotency: report first (read-only). The consumption view
+# already dedups reads; physical compaction is reversible and operator-gated.
+"${PY}" scripts/lakehouse_remediate_bars.py || true
+echo "   to physically compact duplicates (reversible): scripts/lakehouse_remediate_bars.py --confirm"
+# Data-quality is a REPORT here (non-fatal); operational acceptance enforces it.
+CENGINE_QUALITY_ALLOW_FAILURES=1 "${PY}" -m cengine.lakehouse quality || true
 
 echo "== [5/5] re-report gaps (should be closed) + feed-config validation =="
 "${PY}" -m cengine.runtime status || true
