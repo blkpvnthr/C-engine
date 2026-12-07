@@ -1,5 +1,5 @@
 
-## 22:58 | worktree-account2
-M11.3-B durability validated (1811 baseline); M11.4 Qty-foundation, M11.6 decision-attr, M11.7 exclusive-exec certified (40 new tests @ 1851); convergence matrix: portfolio.py single-file conflict; atomic fractional migration in isolated worktree (native RiskEngine nano-units, econ-equiv testing); tags/main unmoved.
-## 00:14 | worktree-M10
-CASPI-RC delivered (8/8 gates ✓, 1949 passed, trading-1.4.0, 25 tables): typed artifacts + reconstruction + frontier + numerical review (6/7 modules CORRECT vs trusted refs); benchmarking → acceleration NOT warranted; P0 defect: SessionAwareEligibility empty-extra_checks; pending: eligibility wiring + adv-CASPI/CASPI.7-11 audit + dataset inventory.
+## 14:06 | main
+Verified trade engines ready; deployed discovery bindings Linux ARM64 fix, LIVE_ARMING_RUNBOOK, research to origin/main
+## 14:08 | worktree-fronend
+Began C-Engine dashboard assessment: found BLKPVNTHR-OS (Vite/React/Tailwind/recharts), C-engine (Python), OCI c-engine (account01 paper/running, account02 gated), systemd+journald infrastructure, no existing HTTP ops gateway — continuing.

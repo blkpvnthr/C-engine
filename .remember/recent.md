@@ -4,11 +4,14 @@
 
 # Recent
 
-## 2026-12-03
-M10 Account02 canonical converged (1710✓, frozen); G3/G8 account02 LIVE verified. Workstream A comp-root DI A1-A4 + sentiment/news/options wiring (CAPOE/frontier/capital-semantics, 1805✓). M11 portfolio remediation begun. ExecutionAcceptance contract implemented.
+## 2026-12-06
+Fixed session-gate bypass (ExecutionEligibility canonical route) and established account-scoped runtime ownership; reverted Finding B; initiated protective-exit TDD. 1254✓, stable.
 
-## 2026-12-02
-Session-gate routing bug fixed and merged (PR #14, ExecutionEligibility contract + NYSE calendar-aware gating). M10 DuckDB persistence redesigned: Mongo decommissioned, phases A–B.2 (account identity, journal/WAL, order recovery) TDD'd with 140+ tests (1222→1346✓). Security audit cleared M10 research modules. Parallel worktree-account2 discovered mid-integration; isolated for convergence on m10-account2-persist-converged-local.
+## 2026-12-05
+Delivered CASPI RC caspi-rc-final (1949 tests, gates #1–#8 IMPL+OFFLINE). Merged cengine-unified-v1 (portfolio.py TDD-reconciled dual-DIA, 1855 tests). Fixed portfolio.py drift-guard defect; published cengine-unified-runtime-v1→aef1b38. Published LIVE_ARMING_RUNBOOK (3-gate enforcement, 1% cap).
+
+## 2026-12-04
+M10/CASPI RC delivered (8/8 gates ✓, 1949 tests, 25 typed artifacts). M11.4 Quantity foundation validated (1e-9 scale, Python+C++, 1840 tests). Five parallel workstreams converged (1861 passed). P0 SessionAwareEligibility defect identified and fixed on main.
 
 ## Identity Candidates
 - IDENTITY CANDIDATE: Autonomous multi-track convergence—parallel M10/account2 stacks discovered during integration, isolated for deterministic reconciliation
