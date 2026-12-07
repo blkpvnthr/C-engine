@@ -13,7 +13,16 @@ failure merely because Metal is absent.
 """
 from __future__ import annotations
 
+import os
 import sys
+
+# Resolve the repository root dynamically (parent of this script's directory) and
+# put it FIRST on sys.path, so `import _cengine_native` and `import cengine...`
+# resolve regardless of the current working directory or a PYTHONPATH export.
+# This permanently removes the `PYTHONPATH=/opt/cengine` invocation workaround.
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 _CPU_CONTRACT = (
     "screen_market_cpu", "technical_features_cpu", "market_breadth_cpu",

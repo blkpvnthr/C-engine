@@ -41,6 +41,18 @@ Environment=PYTHONUNBUFFERED=1
 # trade2.py entry point re-pins this before delegating, so it cannot be
 # redirected to account01 by a stray CENGINE_ACCOUNT.
 Environment=CENGINE_ACCOUNT=account02
+# Repo-root import resolution (independent of cwd).
+Environment=PYTHONPATH=__REPO__
+# Writable HOME + caches under hardening (own paths; never shared with account01).
+Environment=HOME=__REPO__/.home
+Environment=XDG_CACHE_HOME=__REPO__/.cache
+Environment=NLTK_DATA=__REPO__/.nltk_data
+# Latency-stable: 1 native thread per math library (no BLAS oversubscription).
+Environment=OMP_NUM_THREADS=1
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=MKL_NUM_THREADS=1
+Environment=NUMEXPR_NUM_THREADS=1
+Environment=VECLIB_MAXIMUM_THREADS=1
 ExecStart=__VENV_PYTHON__ trade2.py --live
 
 Restart=on-failure

@@ -79,48 +79,68 @@ Three systemd units (templates in `deploy/systemd/`, rendered to
 
 | Unit | Runs | Mode | Default |
 | --- | --- | --- | --- |
-| `cengine-runtime` | `python -m cengine.runtime run` | research + governance, **no orders** | enabled |
-| `cengine-account01` | `trade.py --paper` | **paper** (primary) | enabled |
+| `cengine-runtime` | `python -m cengine.runtime run` | research + governance, **no orders** | enabled on `enable` |
+| `cengine-account01` | `trade.py --paper` | **paper** (primary) | enabled on `enable` |
 | `cengine-account02` | `trade2.py --live` | **live** (secondary) | **INERT / gated** |
 
 Independence is preserved exactly as on macOS: distinct identities, per-account
 credentials (`CENGINE_ACCOUNT`, fail-closed, no fallback), own logs, own
-lifecycle, own state/persistence namespaces, and the engine's single-instance
-lock + exclusive ownership lease prevent duplicate execution. Research yields CPU
-to the traders (`CPUWeight` 30 vs 100) and every unit is memory-bounded
-(`MemoryMax` 4 + 6 + 6 GiB = 16 GiB < 17 GiB, with 4 GiB swap headroom) so no
-service can starve the order path.
+lifecycle, own state/persistence namespaces, own writable `HOME`/cache dirs, and
+the engine's single-instance lock + exclusive ownership lease prevent duplicate
+execution. Each unit sets `PYTHONPATH=/opt/cengine` (cwd-independent imports),
+repo-local `HOME`/`XDG_CACHE_HOME`/`NLTK_DATA` (so matplotlib/HuggingFace/NLTK
+work under `ProtectHome=yes`/`ProtectSystem=strict`), and bounded BLAS/OpenMP
+threads for the 3-vCPU box (research = 2, each trader = 1). Research yields CPU to
+the traders (`CPUWeight` 30 vs 100) and every unit is memory-bounded (`MemoryMax`
+4 + 6 + 6 GiB = 16 GiB < 17 GiB, with 4 GiB swap headroom) so no service can
+starve the order path.
 
-### Install / operate
+### Install → enable → activate (three separate phases)
 
 ```bash
-sudo scripts/cengine_systemd.sh install  --confirm   # render + enable runtime+acct01; acct02 INERT
-sudo scripts/cengine_systemd.sh start    --confirm   # start runtime + account01 (paper)
+# 1. INSTALL — render units, create+chown runtime dirs, pre-provision NLTK data.
+#    Does NOT enable or start anything. Fatal if the venv interpreter or any unit
+#    template is missing.
+sudo scripts/cengine_systemd.sh install  --confirm
+# 2. ENABLE — boot persistence for runtime + account01 only (account02 never).
+sudo scripts/cengine_systemd.sh enable   --confirm
+# 3. START  — start runtime + account01 (paper).
+sudo scripts/cengine_systemd.sh start    --confirm
+
      scripts/cengine_systemd.sh status                # read-only
-     scripts/cengine_systemd.sh validate              # offline readiness — never trades
+     scripts/cengine_systemd.sh validate              # offline readiness — FATAL on failure, never trades
+     scripts/cengine_systemd.sh preflight             # pre-cutover: no stray/Mac runtime, lease check
      scripts/cengine_systemd.sh logs account01        # journalctl -u cengine-account01
 sudo scripts/cengine_systemd.sh restart  --confirm
 sudo scripts/cengine_systemd.sh stop     --confirm
 ```
 
 Every mutating command requires `--confirm`; the script only ever touches
-`cengine-*.service` units.
+`cengine-*.service` units. Installation chowns `logs/`, `state/`, `data/runtime/`
+and the repo-local `HOME`/cache/`NLTK_DATA` dirs to the service user so a `sudo`
+install never leaves them root-owned and unwritable.
 
 ### account02 LIVE activation (operator opt-in only)
 
 account02 is installed **disabled** and additionally gated by a
-`ConditionPathExists` sentinel, so installing or even `systemctl start`-ing it is
-a no-op until an operator explicitly authorizes live trading **and** the live
-Alpaca endpoint is configured:
+`ConditionPathExists` sentinel, so installing, enabling, or even
+`systemctl start`-ing it is a no-op until an operator explicitly authorizes it.
+`activate-live` first runs a **read-only live endpoint + broker-identity
+verification** (`scripts/verify_account_endpoint.py`) and refuses to authorize
+unless `ALPACA_TRADING_BASE_URL` is the live endpoint and the secondary
+credentials authenticate to the **expected** live account:
 
 ```bash
-# Only after successful paper validation + explicit production authorization:
-sudo scripts/cengine_systemd.sh activate-live   --confirm   # writes state/account02/LIVE_AUTHORIZED, enables+starts
+# Only after successful paper validation, reconciliation + explicit authorization.
+# Optionally pin the expected broker account number:
+export CENGINE_ACCOUNT02_EXPECTED_ACCOUNT=<live-account-number>
+sudo scripts/cengine_systemd.sh activate-live   --confirm   # verifies endpoint+identity, writes sentinel, enables+starts
 sudo scripts/cengine_systemd.sh deactivate-live --confirm   # stop + disable + remove sentinel
 ```
 
 `trade.py` independently refuses `--live` unless `ALPACA_TRADING_BASE_URL` is the
-live endpoint — live execution requires **both** the sentinel and live credentials.
+live endpoint — live execution requires the sentinel, live credentials, AND the
+identity check.
 
 ### Rollback
 
@@ -147,13 +167,14 @@ python -c "import _cengine_native as n; assert n.metal_available is False"
 python scripts/verify_native_portability.py
 pytest -q -m "not live"
 
-sudo scripts/cengine_systemd.sh install --confirm     # re-render units if deploy/systemd changed
-sudo scripts/cengine_systemd.sh start   --confirm     # runtime + account01 (paper)
+sudo scripts/cengine_systemd.sh install --confirm     # re-render units + re-chown dirs (safe to re-run)
+sudo scripts/cengine_systemd.sh start   --confirm     # runtime + account01 (paper); already enabled
      scripts/cengine_systemd.sh status
 ```
 
-Restart account02 (if it was live) only after the above verification and a fresh
-explicit `activate-live --confirm`.
+Restart account02 (if it was live) only after the above verification, a fresh
+reconciliation, and a fresh explicit `activate-live --confirm` (re-runs the live
+endpoint/identity check).
 
 ---
 

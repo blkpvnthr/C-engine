@@ -32,6 +32,23 @@ EnvironmentFile=-__REPO__/.env
 Environment=PYTHONUNBUFFERED=1
 # Acquisition stays dry-run and no live trading runner is wired by default.
 Environment=CENGINE_RUNTIME_ENABLE_FETCH=0
+# Repo-root import resolution so `import cengine...`/top-level modules resolve
+# regardless of how systemd launches the interpreter (not just via cwd).
+Environment=PYTHONPATH=__REPO__
+# Writable HOME + caches under ProtectHome=yes / ProtectSystem=strict: matplotlib,
+# huggingface, and NLTK must never touch /home or /usr. All live under __REPO__
+# (ReadWritePaths) and are created + chowned by the installer.
+Environment=HOME=__REPO__/.home
+Environment=XDG_CACHE_HOME=__REPO__/.cache
+Environment=NLTK_DATA=__REPO__/.nltk_data
+# Bound native BLAS/OpenMP threading on the 3-vCPU box. Research does the heavy
+# matrix math, so it gets 2 threads; the traders stay latency-stable at 1 each,
+# keeping the aggregate off a hard oversubscription cliff (CPUWeight arbitrates).
+Environment=OMP_NUM_THREADS=2
+Environment=OPENBLAS_NUM_THREADS=2
+Environment=MKL_NUM_THREADS=2
+Environment=NUMEXPR_NUM_THREADS=2
+Environment=VECLIB_MAXIMUM_THREADS=2
 ExecStart=__VENV_PYTHON__ -m cengine.runtime run
 
 # Restart on crash only (not on a clean exit), throttled — mirrors KeepAlive
