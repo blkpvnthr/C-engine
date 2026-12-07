@@ -231,6 +231,56 @@ def test_inbox_writes_fsynced_jsonl(tmp_path):
 
 # ---------------------------------------------- fastapi-gated app smoke (runs on OCI)
 
+def test_snapshot_cache_roundtrip(tmp_path):
+    from opsgateway.cache import SnapshotCache
+    c = SnapshotCache(tmp_path)
+    assert c.read("account01", "portfolio") is None
+    c.write("account01", "portfolio", {"equity": 100.0})
+    result = c.read("account01", "portfolio")
+    assert result is not None
+    payload, as_of = result
+    assert payload == {"equity": 100.0}
+    assert as_of > 0
+    # account isolation: account02 does not see account01's snapshot
+    assert c.read("account02", "portfolio") is None
+
+
+def test_portfolio_serves_cached_snapshot_when_broker_unavailable(tmp_path):
+    # Market closed / broker unreachable: the last broker-confirmed snapshot is served
+    # back marked STALE with its capture time — persistence without fabrication.
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from opsgateway.app import create_app
+    from opsgateway.cache import SnapshotCache
+
+    cache = SnapshotCache(tmp_path)
+    cache.write("account01", "portfolio",
+                {"account": "account01", "environment": "paper", "equity": 9811.72, "cash": 9013.72})
+
+    settings = GatewaySettings(host="127.0.0.1", dev_allow_anon=True, home=tmp_path)
+    client = TestClient(create_app(settings))
+    r = client.get("/api/trading/account01/portfolio")  # no network → broker unavailable
+    assert r.status_code == 200
+    body = r.json()
+    assert body["state"] == "stale"
+    assert body["source"] == "cache"
+    assert body["data"]["equity"] == 9811.72
+    assert body["as_of_ns"] and body["as_of_ns"] > 0
+
+
+def test_portfolio_unavailable_when_no_cache(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from opsgateway.app import create_app
+
+    settings = GatewaySettings(host="127.0.0.1", dev_allow_anon=True, home=tmp_path)
+    client = TestClient(create_app(settings))
+    r = client.get("/api/trading/account02/portfolio")  # no creds, no cache
+    assert r.status_code == 200
+    body = r.json()
+    assert body["state"] == "unavailable"  # honest — never fabricated
+
+
 def test_app_health_and_accounts_with_dev_anon():
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient

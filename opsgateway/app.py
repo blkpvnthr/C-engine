@@ -33,6 +33,7 @@ from fastapi.responses import JSONResponse
 
 from . import __version__
 from .accounts import AccountResolutionError, AccountRuntime, resolve_account
+from .cache import SnapshotCache
 from .auth import DEV_ANON_PRINCIPAL, Principal, build_auth_dependency
 from .config import GatewaySettings, load_settings
 from .models import (
@@ -115,6 +116,7 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
         openapi_url="/openapi.json",
     )
     app.state.settings = settings
+    cache = SnapshotCache(settings.home)
 
     if settings.allowed_origins:
         app.add_middleware(
@@ -221,9 +223,23 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
                 broker_account_status=acct.get("status"),
                 pattern_day_trader=acct.get("pattern_day_trader"),
             )
-        data = await run_in_threadpool(_build)
+        try:
+            data = await run_in_threadpool(_build)
+        except SourceUnavailable as exc:
+            # Market closed / broker unreachable / gateway restart: serve the last
+            # broker-confirmed snapshot, clearly marked stale with its real capture time.
+            cached = await run_in_threadpool(cache.read, rt.account_id, "portfolio")
+            if cached:
+                payload, as_of = cached
+                return Envelope(account=rt.account_id, state=DataState.STALE, source="cache",
+                                as_of_ns=as_of or None,
+                                detail=f"showing last broker-confirmed snapshot (live unavailable: {redact(str(exc))})",
+                                data=payload)
+            raise  # no persisted snapshot yet → honest unavailable (global handler)
+        payload = data.model_dump()
+        await run_in_threadpool(cache.write, rt.account_id, "portfolio", payload)
         return Envelope(account=rt.account_id, state=DataState.OK, source="broker",
-                        as_of_ns=time.time_ns(), data=data.model_dump())
+                        as_of_ns=time.time_ns(), data=payload)
 
     @app.get("/api/trading/{account}/portfolio/history", response_model=Envelope)
     async def portfolio_history(
@@ -271,7 +287,18 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
                     unrealized_intraday_plpc=_f(p.get("unrealized_intraday_plpc")),
                 ).model_dump())
             return rows
-        data = await run_in_threadpool(_build)
+        try:
+            data = await run_in_threadpool(_build)
+        except SourceUnavailable as exc:
+            cached = await run_in_threadpool(cache.read, rt.account_id, "positions")
+            if cached:
+                payload, as_of = cached
+                return Envelope(account=rt.account_id, state=DataState.STALE, source="cache",
+                                as_of_ns=as_of or None,
+                                detail=f"showing last broker-confirmed positions (live unavailable: {redact(str(exc))})",
+                                data=payload)
+            raise
+        await run_in_threadpool(cache.write, rt.account_id, "positions", data)
         return Envelope(account=rt.account_id, state=DataState.OK, source="broker",
                         as_of_ns=time.time_ns(), data=data)
 
