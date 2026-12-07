@@ -45,6 +45,7 @@ class EventEnvelope:
     regime_version: Optional[str]
     feature_version: Optional[str]
     configuration_version: Optional[str]
+    account_id: Optional[str] = None     # owning account (account01/account02); part of identity
     quality_flags: tuple = ()
     payload: dict = field(default_factory=dict)
 
@@ -68,6 +69,7 @@ class EventEnvelope:
             "strategy_family": self.strategy_family, "strategy_version": self.strategy_version,
             "regime_version": self.regime_version, "feature_version": self.feature_version,
             "configuration_version": self.configuration_version,
+            "account_id": self.account_id,
             "quality_flags": list(self.quality_flags),
             # payload stored as a JSON string (schema-flexible; the typed columns above
             # carry the stable, queryable identity + time fields).
@@ -77,17 +79,26 @@ class EventEnvelope:
 
 
 def _stable_event_id(event_type: str, ts_ns: int, payload: dict,
-                     decision_id: Optional[str]) -> str:
-    """Deterministic id from identity fields -> idempotent dedup across restarts."""
-    basis = f"{event_type}|{ts_ns}|{decision_id}|" + json.dumps(
-        payload, default=str, sort_keys=True)
+                     decision_id: Optional[str], *, symbol_id: Optional[str] = None,
+                     account_id: Optional[str] = None) -> str:
+    """Deterministic, ACCOUNT-AWARE id from identity fields -> idempotent dedup.
+
+    The basis now includes ``account_id`` and ``symbol_id`` so (a) the SAME logical
+    event on two accounts gets DISTINCT ids (account-aware identity), and (b) two
+    genuinely-different events that previously shared
+    ``(event_type, ts, decision_id, payload)`` but differed only by symbol no longer
+    collide. Ordering of the basis fields is fixed for cross-restart stability.
+    """
+    basis = (f"{account_id}|{event_type}|{ts_ns}|{symbol_id}|{decision_id}|"
+             + json.dumps(payload, default=str, sort_keys=True))
     return hashlib.sha256(basis.encode()).hexdigest()[:32]
 
 
 def envelope_from_decision_row(row: dict, *, session_id: Optional[str] = None,
                                run_id: Optional[str] = None,
                                source_feed: Optional[str] = None,
-                               now_ns: Optional[int] = None) -> EventEnvelope:
+                               now_ns: Optional[int] = None,
+                               account_id: Optional[str] = None) -> EventEnvelope:
     """Wrap a DecisionEventSink ``to_row()`` dict in the canonical envelope, reusing
     its identifiers. The decision event's timestamp is both the event time and the
     availability time (decisions are computed from already-available observations).
@@ -97,8 +108,10 @@ def envelope_from_decision_row(row: dict, *, session_id: Optional[str] = None,
     event_type = str(row.get("event_type", "unknown"))
     decision_id = row.get("decision_id")
     corr = payload.get("correlation_id")
+    symbol_id = row.get("symbol_id")
     return EventEnvelope(
-        event_id=_stable_event_id(event_type, ts, payload, decision_id),
+        event_id=_stable_event_id(event_type, ts, payload, decision_id,
+                                  symbol_id=symbol_id, account_id=account_id),
         event_type=event_type, schema_version=ENVELOPE_SCHEMA_VERSION,
         source_system="cengine", source_feed=source_feed, session_id=session_id,
         run_id=run_id, symbol_id=row.get("symbol_id"),
@@ -119,5 +132,6 @@ def envelope_from_decision_row(row: dict, *, session_id: Optional[str] = None,
         regime_version=row.get("regime_version"),
         feature_version=row.get("feature_version"),
         configuration_version=payload.get("configuration_version"),
+        account_id=account_id,
         quality_flags=tuple(payload.get("quality_flags", ()) or ()),
         payload=payload)

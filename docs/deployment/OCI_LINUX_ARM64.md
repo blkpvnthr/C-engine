@@ -223,19 +223,29 @@ Prevents decisions on stale data: the engine's `ExecutionEligibility`/feed-age
 gates refuse to act on insufficient or stale bars, and the re-run gap report must
 show the canonical universe fully covered before the paper instance is started.
 
-### Duplicate-bar idempotency & reversible remediation
+### Duplicate idempotency & reversible remediation (bars + event streams)
 
-Re-ingesting bars across differently-composed parts can leave row-level
-duplicates of the natural key `(symbol_id, timeframe, event_timestamp_ns)`. Reads
-are already idempotent — the DuckDB `market_bars` view keeps one row per key — and
-`cengine.lakehouse quality` now reports a `bar_key_uniqueness` check. Physical
-compaction is reversible and operator-gated:
+Two duplicate classes are handled, both idempotent on read and reversibly
+remediated on disk:
+
+* **market_bars** — natural key `(symbol_id, timeframe, event_timestamp_ns)`.
+* **bronze event streams** — `event_id`, now **account-aware** (the id includes
+  account + symbol, so the same logical event on two accounts never collides and
+  symbol-distinct decisions no longer alias). The ingestion sink is idempotent
+  (identical re-persists skipped) and quarantines true `event_id` conflicts.
+
+Reads are idempotent via the DuckDB dedup views, and `cengine.lakehouse quality`
+reports `bar_key_uniqueness` + per-dataset `pk_uniqueness`. Physical compaction is
+reversible (originals backed up, never deleted; source journals untouched):
 
 ```bash
-scripts/lakehouse_remediate_bars.py                 # DRY-RUN: report duplicate rows (read-only)
-scripts/lakehouse_remediate_bars.py --confirm       # compact affected partitions (originals backed up, not deleted)
-scripts/lakehouse_remediate_bars.py --restore <run_tag>   # undo a prior --confirm
+scripts/lakehouse_remediate_bars.py                   # DRY-RUN: duplicate bars
+scripts/lakehouse_remediate_bars.py --confirm         # compact (reversible)   / --restore <run_tag>
+scripts/lakehouse_remediate_events.py                 # DRY-RUN: duplicate event_ids per dataset
+scripts/lakehouse_remediate_events.py --confirm       # dedup + quarantine conflicts (reversible) / --restore <run_tag>
 ```
+
+After remediation, `cengine.lakehouse quality` exits 0 with no bypass flag.
 
 ## 6. Operational acceptance
 
@@ -282,6 +292,9 @@ pip install -e '.[dev,scan,learning,research,sentiment]'         # recompiles th
 # -- 4. LAKEHOUSE REMEDIATION (dry-run, then confirmed repair if needed) -------
 scripts/lakehouse_remediate_bars.py                              # DRY-RUN: report duplicate bars
 scripts/lakehouse_remediate_bars.py --confirm                    # only if duplicates found (reversible)
+scripts/lakehouse_remediate_events.py                            # DRY-RUN: report duplicate event_ids
+scripts/lakehouse_remediate_events.py --confirm                  # dedup + quarantine conflicts (reversible)
+#   => after this, `python -m cengine.lakehouse quality` exits 0 with NO bypass flag
 
 # -- 5. NATIVE CERTIFICATION ---------------------------------------------------
 python scripts/verify_native_portability.py                      # backend=cpu, all 26 CPU symbols

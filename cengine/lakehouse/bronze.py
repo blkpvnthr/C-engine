@@ -10,6 +10,9 @@ represented as explicit records — bronze is never silently rewritten.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -75,6 +78,7 @@ class IngestionStats:
     ingested: int = 0
     written: int = 0
     dropped: int = 0          # could not be written (disk/cap) — explicitly recorded
+    deduped: int = 0          # identical re-persist of an already-seen event_id — skipped
     quarantined: int = 0
     by_dataset: dict = field(default_factory=dict)
     losses: list = field(default_factory=list)
@@ -85,15 +89,45 @@ class AnalyticalIngestionSink:
 
     def __init__(self, config: Optional[LakehouseConfig] = None, *,
                  session_id: Optional[str] = None, run_id: Optional[str] = None,
-                 source_feed: Optional[str] = None, overflow_capacity: int = 500_000) -> None:
+                 source_feed: Optional[str] = None, account: Optional[str] = None,
+                 overflow_capacity: int = 500_000, seen_capacity: int = 500_000) -> None:
         self.config = config or LakehouseConfig.from_env()
         self.writer = ParquetWriter(self.config)
         self.writer.recover_incomplete()
         self.session_id = session_id
         self.run_id = run_id
         self.source_feed = source_feed
+        # Owning account — part of event identity so the SAME logical event on two
+        # accounts never collides. Defaults to the active CENGINE_ACCOUNT.
+        self.account = account or os.environ.get("CENGINE_ACCOUNT") or "account01"
         self._pending: deque = deque(maxlen=overflow_capacity)  # spill buffer if a flush fails
+        # Idempotent persistence + replay protection: remember a bounded set of
+        # already-written event_ids with their content hash. A re-persist of the
+        # SAME id+content is skipped (idempotent); the SAME id with DIFFERENT
+        # content is quarantined (conflict), never silently overwritten.
+        self._seen_cap = max(1, int(seen_capacity))
+        self._seen: dict[str, str] = {}
+        self._seen_order: deque = deque()
         self.stats = IngestionStats()
+
+    def _mark_seen(self, event_id: str, content_hash: str) -> None:
+        self._seen[event_id] = content_hash
+        self._seen_order.append(event_id)
+        if len(self._seen_order) > self._seen_cap:
+            evicted = self._seen_order.popleft()
+            if evicted != event_id:
+                self._seen.pop(evicted, None)
+
+    # Fields set at INGESTION time (not part of the event's content); excluded from
+    # the content hash so an identical event re-drained at a different wall-clock
+    # is recognised as a re-persist, not a conflict.
+    _VOLATILE_FIELDS = ("processing_timestamp_ns",)
+
+    @classmethod
+    def _content_hash(cls, row: dict) -> str:
+        stable = {k: v for k, v in row.items() if k not in cls._VOLATILE_FIELDS}
+        return hashlib.sha256(
+            json.dumps(stable, default=str, sort_keys=True).encode()).hexdigest()
 
     def ingest_decision_rows(self, rows: list, *, now_ns: Optional[int] = None) -> IngestionStats:
         """Wrap decision rows in envelopes, route to bronze datasets, write Parquet."""
@@ -104,9 +138,23 @@ class AnalyticalIngestionSink:
             try:
                 env = envelope_from_decision_row(
                     row, session_id=self.session_id, run_id=self.run_id,
-                    source_feed=self.source_feed, now_ns=now_ns)
+                    source_feed=self.source_feed, now_ns=now_ns, account_id=self.account)
                 dataset = _EVENT_DATASET.get(env.event_type, "engine_decisions")
-                by_dataset.setdefault(dataset, []).append(env.to_row())
+                erow = env.to_row()
+                chash = self._content_hash(erow)
+                prev = self._seen.get(env.event_id)
+                if prev is not None:
+                    if prev == chash:
+                        # Idempotent re-persist of the identical event — skip.
+                        self.stats.deduped += 1
+                        continue
+                    # Same event_id, DIFFERENT content -> conflict; quarantine it
+                    # (never overwrite, never drop silently).
+                    self.stats.quarantined += 1
+                    self.writer.quarantine(dataset, [erow], "event_id_conflict")
+                    continue
+                self._mark_seen(env.event_id, chash)
+                by_dataset.setdefault(dataset, []).append(erow)
             except Exception as exc:  # noqa: BLE001 — bad record -> quarantine, never crash
                 self.stats.quarantined += 1
                 self.writer.quarantine("engine_decisions", [row],

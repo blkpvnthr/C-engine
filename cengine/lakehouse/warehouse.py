@@ -73,6 +73,16 @@ _VIEWS = {
 _DEDUP = {
     "market_bars": (("symbol_id", "timeframe", "event_timestamp_ns"),
                     "availability_timestamp_ns"),
+    # Bronze event streams are keyed on a unique event_id; collapse any physical
+    # duplicates to one row per id (latest written wins) so direct view readers are
+    # idempotent. Physical remediation: scripts/lakehouse_remediate_events.py.
+    "engine_decisions": (("event_id",), "availability_timestamp_ns"),
+    "risk_decisions": (("event_id",), "availability_timestamp_ns"),
+    "order_events": (("event_id",), "availability_timestamp_ns"),
+    "fill_events": (("event_id",), "availability_timestamp_ns"),
+    "position_events": (("event_id",), "availability_timestamp_ns"),
+    "portfolio_decision_events": (("event_id",), "availability_timestamp_ns"),
+    "execution_plan_events": (("event_id",), "availability_timestamp_ns"),
 }
 
 
