@@ -1,52 +1,51 @@
 // ============================================================================
 // discovery_bindings.cpp
 // ----------------------------------------------------------------------------
-// pybind11 surface for the native Objective-C++ Metal runtime + kernel registry.
-// This is a plain C++ translation unit: the PIMPL headers keep all Objective-C /
-// Metal types out of the binding, so only metal_runtime.mm / metal_buffers.mm
-// pull in the frameworks. The GIL is released around on-device dispatch so the
-// Python supervisor is never blocked by GPU work (directive §14 boundary rules).
+// pybind11 surface for the native opportunity-discovery layer.
 //
-// On non-Apple builds (no Metal), register_discovery() is a documented no-op so
-// the single _cengine_native module still links everywhere.
+// This translation unit has TWO distinct registration halves (Linux ARM64
+// portability fix):
+//
+//   1. register_discovery_cpu()  — ALWAYS compiled, on every platform. It binds
+//      the pure-C++ screening / technical-feature / breadth / ranking POD
+//      contracts (screening_types.hpp) and the validated CPU reference
+//      implementations (cpu_reference.hpp / cpu_reference.cpp). These are the
+//      mandatory shared qualification + fallback path the production discovery
+//      pipeline depends on (directive §4/§12/§13); cpu_reference.cpp is already
+//      linked into cengine_core independent of Metal, so this surface is
+//      platform-independent and MUST be exported on Linux and macOS alike.
+//
+//   2. register_discovery_metal() — compiled ONLY when CENGINE_WITH_METAL is
+//      defined (Apple + Metal toolchain present). It binds the Objective-C++
+//      Metal runtime, its telemetry, and the on-device kernel registry. These
+//      are genuinely device-dependent: metal_runtime.hpp pulls in the PIMPL for
+//      MTLDevice / command queues / pipelines, so the binding only links where
+//      the frameworks exist. The GIL is released around on-device dispatch so
+//      the Python supervisor is never blocked by GPU work (directive §14).
+//
+// register_discovery() composes them: the CPU contract is unconditional, the
+// Metal runtime is additive, and `metal_available` reports which backend the
+// single _cengine_native module was built with. A Metal-disabled build (Linux,
+// or macOS with -DCENGINE_COMPILE_METAL=OFF) therefore exposes the full CPU
+// discovery contract and degrades to it, instead of exposing nothing.
 // ============================================================================
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
-namespace py = pybind11;
-
-#if defined(CENGINE_WITH_METAL)
-
-#include <memory>
-#include <string>
+#include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "opportunity_discovery/cpu_reference.hpp"
-#include "opportunity_discovery/kernel_registry.hpp"
-#include "opportunity_discovery/metal_runtime.hpp"
 #include "opportunity_discovery/screening_types.hpp"
 
+namespace py = pybind11;
 using namespace trading::metal;
 
-void register_discovery(py::module_& m) {
-    py::register_exception<MetalError>(m, "MetalError");
-
-    py::class_<RuntimeTelemetry>(m, "RuntimeTelemetry")
-        .def_readonly("dispatches_submitted", &RuntimeTelemetry::dispatches_submitted)
-        .def_readonly("dispatches_completed", &RuntimeTelemetry::dispatches_completed)
-        .def_readonly("dispatch_failures", &RuntimeTelemetry::dispatch_failures)
-        .def_readonly("pipeline_cache_hits", &RuntimeTelemetry::pipeline_cache_hits)
-        .def_readonly("pipeline_cache_misses", &RuntimeTelemetry::pipeline_cache_misses)
-        .def_readonly("buffers_allocated", &RuntimeTelemetry::buffers_allocated)
-        .def_readonly("buffers_reused", &RuntimeTelemetry::buffers_reused)
-        .def_readonly("bytes_uploaded", &RuntimeTelemetry::bytes_uploaded)
-        .def_readonly("bytes_downloaded", &RuntimeTelemetry::bytes_downloaded)
-        .def_readonly("cpu_fallbacks", &RuntimeTelemetry::cpu_fallbacks)
-        .def_readonly("last_dispatch_duration_ns", &RuntimeTelemetry::last_dispatch_duration_ns)
-        .def_readonly("total_dispatch_duration_ns", &RuntimeTelemetry::total_dispatch_duration_ns)
-        .def_property_readonly("pipeline_cache_hit_rate", &RuntimeTelemetry::pipeline_cache_hit_rate)
-        .def_property_readonly("mean_dispatch_ms", &RuntimeTelemetry::mean_dispatch_ms);
-
+// ----------------------------------------------------------------------------
+// Platform-independent CPU discovery contract. No Metal / Objective-C headers.
+// ----------------------------------------------------------------------------
+static void register_discovery_cpu(py::module_& m) {
     // --- opportunity screening contract (Phase B) --------------------------
     // Bitmask flag values (mirror ScreenFlag in screening_types.hpp /
     // opportunity_screening.metal). Exposed as plain ints so Python can test
@@ -228,6 +227,37 @@ void register_discovery(py::module_& m) {
           py::arg("closes"), py::arg("highs"), py::arg("lows"), py::arg("volumes"),
           py::arg("counts"), py::arg("symbol_count"), py::arg("max_window"),
           py::arg("dmi_period") = 14, py::arg("sma_period") = 20);
+}
+
+// ----------------------------------------------------------------------------
+// Device-dependent Metal runtime bindings. Compiled only with CENGINE_WITH_METAL.
+// ----------------------------------------------------------------------------
+#if defined(CENGINE_WITH_METAL)
+
+#include <memory>
+#include <string>
+
+#include "opportunity_discovery/kernel_registry.hpp"
+#include "opportunity_discovery/metal_runtime.hpp"
+
+static void register_discovery_metal(py::module_& m) {
+    py::register_exception<MetalError>(m, "MetalError");
+
+    py::class_<RuntimeTelemetry>(m, "RuntimeTelemetry")
+        .def_readonly("dispatches_submitted", &RuntimeTelemetry::dispatches_submitted)
+        .def_readonly("dispatches_completed", &RuntimeTelemetry::dispatches_completed)
+        .def_readonly("dispatch_failures", &RuntimeTelemetry::dispatch_failures)
+        .def_readonly("pipeline_cache_hits", &RuntimeTelemetry::pipeline_cache_hits)
+        .def_readonly("pipeline_cache_misses", &RuntimeTelemetry::pipeline_cache_misses)
+        .def_readonly("buffers_allocated", &RuntimeTelemetry::buffers_allocated)
+        .def_readonly("buffers_reused", &RuntimeTelemetry::buffers_reused)
+        .def_readonly("bytes_uploaded", &RuntimeTelemetry::bytes_uploaded)
+        .def_readonly("bytes_downloaded", &RuntimeTelemetry::bytes_downloaded)
+        .def_readonly("cpu_fallbacks", &RuntimeTelemetry::cpu_fallbacks)
+        .def_readonly("last_dispatch_duration_ns", &RuntimeTelemetry::last_dispatch_duration_ns)
+        .def_readonly("total_dispatch_duration_ns", &RuntimeTelemetry::total_dispatch_duration_ns)
+        .def_property_readonly("pipeline_cache_hit_rate", &RuntimeTelemetry::pipeline_cache_hit_rate)
+        .def_property_readonly("mean_dispatch_ms", &RuntimeTelemetry::mean_dispatch_ms);
 
     py::class_<MetalRuntime>(m, "MetalRuntime")
         .def(py::init([](const std::string& metallib_path) {
@@ -323,16 +353,23 @@ void register_discovery(py::module_& m) {
         .def("mark_operationally_consumed", &KernelRegistry::mark_operationally_consumed)
         .def("coverage", &KernelRegistry::coverage)
         .def("to_json", &KernelRegistry::to_json);
-
-    m.attr("metal_available") = true;
 }
 
-#else  // !CENGINE_WITH_METAL
+#endif  // CENGINE_WITH_METAL
 
+// ----------------------------------------------------------------------------
+// Composed entry point called by PYBIND11_MODULE in python_bindings.cpp.
+// CPU contract is unconditional; the Metal runtime is additive where present.
+// ----------------------------------------------------------------------------
 void register_discovery(py::module_& m) {
-    // Non-Apple / Metal-disabled build: expose the flag so callers can detect
-    // the native runtime is absent and fall back to the CPU path.
+    register_discovery_cpu(m);
+#if defined(CENGINE_WITH_METAL)
+    register_discovery_metal(m);
+    m.attr("metal_available") = true;
+#else
+    // Non-Apple / Metal-disabled build: the full CPU discovery contract above
+    // is live; callers detect the absent GPU runtime via this flag and use the
+    // CPU reference path (directive §4/§13).
     m.attr("metal_available") = false;
-}
-
 #endif
+}

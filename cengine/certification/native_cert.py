@@ -3,8 +3,12 @@
 Certifies the C++/Metal substrate that the platform's financial authority and GPU analytics
 rest on, by EXERCISING it (not describing it):
 
-* **native module** — ``_cengine_native`` imports and exposes the authoritative types
-  (RiskEngine, DiscoveryEngine, MetalRuntime, the emergency-exit candidate).
+* **native module** — ``_cengine_native`` imports and exposes the authoritative CPU
+  capabilities REQUIRED on every platform (RiskEngine, DiscoveryEngine, the emergency-exit
+  candidate, and the CPU opportunity-discovery contract). ``MetalRuntime`` is an OPTIONAL
+  device-dependent capability present only on a Metal build; on a CPU-only platform (Linux
+  ARM64, or macOS built with ``-DCENGINE_COMPILE_METAL=OFF``) its absence is expected and the
+  Metal-specific checks below report ``NOT_APPLICABLE`` rather than failing.
 * **risk gate operational** — the native ``RiskEngine`` is the sole financial authority: a
   well-formed small order is accepted; an order breaching a hard limit is rejected. Proven by
   running ``engine.evaluate`` with distinct order ids.
@@ -23,13 +27,60 @@ from __future__ import annotations
 
 from cengine.certification.contracts import CertificationResult, CertificationVerdict
 
-NATIVE_CERT_VERSION = "certification-native-metal-1.0.0"
-_REQUIRED_NATIVE = ("RiskEngine", "DiscoveryEngine", "MetalRuntime", "RiskRequest",
-                    "evaluate_emergency_exit", "clamp_emergency_threshold")
+NATIVE_CERT_VERSION = "certification-native-metal-1.1.0"
+
+# ----------------------------------------------------------------------------
+# Backend-aware required-symbol split (Linux ARM64 portability).
+#
+# The native extension is built in one of two configurations from the SAME
+# sources: a Metal build (Apple + Metal toolchain) or a CPU-only build (Linux
+# ARM64, or macOS with -DCENGINE_COMPILE_METAL=OFF). Certification must hold the
+# CPU substrate to the same hard standard on BOTH, while treating the GPU runtime
+# as a legitimately optional acceleration layer that simply does not exist on a
+# CPU-only platform.
+# ----------------------------------------------------------------------------
+
+# Platform-independent native capabilities that MUST be present on EVERY build.
+# A missing symbol here is a hard operational-safety failure, never excused by
+# platform: it is the financial authority + the mandatory protective exit + the
+# validated CPU opportunity-discovery contract that IS the production discovery
+# path on a CPU-only platform and the GPU-parity oracle on Metal (§4/§12/§13).
+_REQUIRED_NATIVE_CPU = (
+    # financial authority + mandatory protective exit (the safety substrate)
+    "RiskEngine", "DiscoveryEngine", "RiskRequest",
+    "evaluate_emergency_exit", "clamp_emergency_threshold",
+    # CPU opportunity-discovery contract: oracles + their POD types + flags
+    "ScreeningInput", "ScreeningOutput", "TechFeatures", "BreadthCounters",
+    "RankInput", "RankParams", "RankOutput",
+    "screen_market_cpu", "technical_features_cpu", "market_breadth_cpu",
+    "compact_entry_candidates_cpu", "rank_scores_cpu",
+    "SCREEN_ENTRY_QUALIFIED", "TECH_DMI",
+)
+
+# Device-dependent native capabilities present ONLY on a Metal build. Their
+# ABSENCE on a CPU-only build is EXPECTED and is NOT a certification failure;
+# their presence is certified separately (_certify_metal_runtime / _parity). A
+# build that advertises Metal (metal_available == True) but is missing these is
+# an inconsistent build and DOES fail.
+_OPTIONAL_NATIVE_METAL = ("MetalRuntime",)
 
 
 def _v(ok: bool) -> CertificationVerdict:
     return CertificationVerdict.CERTIFIED if ok else CertificationVerdict.NOT_CERTIFIED
+
+
+def _metal_backend_built(native) -> bool:
+    """True iff the native module was COMPILED with the Metal runtime.
+
+    This is a build-configuration fact (``metal_available`` is set by the C++
+    binding at compile time), NOT a runtime device-presence fact. On Linux ARM64
+    the module is built CPU-only and this is False, so the GPU checks below are
+    reported NOT_APPLICABLE instead of NOT_CERTIFIED.
+    """
+    try:
+        return bool(getattr(native, "metal_available", False))
+    except Exception:  # noqa: BLE001 - defensive: never let detection crash a cert
+        return False
 
 
 def _certify_native_module() -> CertificationResult:
@@ -40,12 +91,33 @@ def _certify_native_module() -> CertificationResult:
             check="native.module", component="risk_native",
             verdict=CertificationVerdict.BLOCKED,
             summary=f"_cengine_native failed to import: {exc}")
-    missing = [s for s in _REQUIRED_NATIVE if not hasattr(native, s)]
+    metal = _metal_backend_built(native)
+    missing_cpu = [s for s in _REQUIRED_NATIVE_CPU if not hasattr(native, s)]
+    # Metal device symbols are required ONLY when the build advertises Metal; a
+    # CPU-only build legitimately omits them.
+    missing_metal = ([s for s in _OPTIONAL_NATIVE_METAL if not hasattr(native, s)]
+                     if metal else [])
+    ok = not missing_cpu and not missing_metal
+    backend = "metal" if metal else "cpu"
+    if missing_cpu:
+        summary = f"missing REQUIRED native CPU symbols: {missing_cpu}"
+    elif missing_metal:
+        summary = (f"Metal build (metal_available=True) but missing device symbols "
+                   f"(inconsistent build): {missing_metal}")
+    else:
+        summary = (f"native extension exposes all {len(_REQUIRED_NATIVE_CPU)} required CPU "
+                   f"capabilities; backend={backend}" + (
+                       "; Metal runtime present" if metal else
+                       "; Metal not built (CPU-only platform, e.g. Linux ARM64) — discovery "
+                       "uses the validated CPU path, GPU acceleration not applicable"))
     return CertificationResult(
-        check="native.module", component="risk_native", verdict=_v(not missing),
-        summary=("native extension exposes all authoritative types"
-                 if not missing else f"missing native symbols: {missing}"),
-        metrics={"required": list(_REQUIRED_NATIVE), "missing": missing})
+        check="native.module", component="risk_native", verdict=_v(ok),
+        summary=summary,
+        metrics={"backend": backend, "metal_available": metal,
+                 "required_cpu": list(_REQUIRED_NATIVE_CPU), "missing_cpu": missing_cpu,
+                 "optional_metal": list(_OPTIONAL_NATIVE_METAL), "missing_metal": missing_metal},
+        notes="CPU capabilities are mandatory on every platform; the Metal runtime is an "
+              "optional acceleration layer certified separately.")
 
 
 def _make_risk_request(native, order_id: int, qty: int, price_ticks: int = 100 * 10000):
@@ -97,6 +169,16 @@ def _certify_risk_gate() -> CertificationResult:
 
 
 def _certify_metal_runtime() -> CertificationResult:
+    import _cengine_native as native
+    if not _metal_backend_built(native):
+        return CertificationResult(
+            check="native.metal_runtime", component="risk_native",
+            verdict=CertificationVerdict.NOT_APPLICABLE,
+            summary=("native module built WITHOUT Metal (CPU-only platform, e.g. Linux ARM64); "
+                     "GPU execution is not applicable and is NOT certified — the validated CPU "
+                     "discovery path is the operational backend"),
+            metrics={"metal_available": False},
+            notes="not a failure: GPU acceleration is optional; CPU fallback is certified below")
     try:
         import cengine.gpu_worker as worker
         rt = worker.get_runtime()
@@ -117,6 +199,15 @@ def _certify_metal_runtime() -> CertificationResult:
 
 
 def _certify_gpu_cpu_parity() -> CertificationResult:
+    import _cengine_native as native
+    if not _metal_backend_built(native):
+        return CertificationResult(
+            check="native.gpu_cpu_parity", component="risk_native",
+            verdict=CertificationVerdict.NOT_APPLICABLE,
+            summary=("no Metal backend on this platform (CPU-only build); there is no GPU output "
+                     "to compare against the CPU reference — parity is not applicable"),
+            metrics={"metal_available": False},
+            notes="not a failure: GPU/CPU parity only applies where a GPU backend exists")
     try:
         import cengine.gpu_worker as worker
         import cengine.metal_cpu_ref as ref

@@ -14,14 +14,23 @@ from cengine.certification.native_cert import certify_native_metal
 def test_native_metal_all_certified():
     results = certify_native_metal()
     by = {r.check: r for r in results}
+    # CPU substrate is mandatory on EVERY platform (Linux ARM64 + macOS).
     assert by["native.module"].verdict == CertificationVerdict.CERTIFIED
     assert by["native.risk_gate"].verdict == CertificationVerdict.CERTIFIED
     # the risk gate must reject the oversized order for a genuine limit reason
     assert "LIMIT" in by["native.risk_gate"].metrics["oversized_reason"].upper()
-    assert by["native.metal_runtime"].verdict == CertificationVerdict.CERTIFIED
-    assert by["native.gpu_cpu_parity"].verdict == CertificationVerdict.CERTIFIED
-    assert by["native.gpu_cpu_parity"].metrics["ema_exact_match"] is True
     assert by["native.cpu_fallback"].verdict == CertificationVerdict.CERTIFIED
+    # The Metal GPU checks are backend-aware: CERTIFIED on a Metal build, and
+    # NOT_APPLICABLE (never falsely CERTIFIED) on a CPU-only platform such as
+    # Linux ARM64. The build configuration is reported by native.module.
+    metal_built = bool(by["native.module"].metrics.get("metal_available"))
+    if metal_built:
+        assert by["native.metal_runtime"].verdict == CertificationVerdict.CERTIFIED
+        assert by["native.gpu_cpu_parity"].verdict == CertificationVerdict.CERTIFIED
+        assert by["native.gpu_cpu_parity"].metrics["ema_exact_match"] is True
+    else:
+        assert by["native.metal_runtime"].verdict == CertificationVerdict.NOT_APPLICABLE
+        assert by["native.gpu_cpu_parity"].verdict == CertificationVerdict.NOT_APPLICABLE
 
 
 def test_failure_injection_all_certified():
