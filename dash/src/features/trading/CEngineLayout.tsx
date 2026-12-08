@@ -1,8 +1,9 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   Activity, BookOpen, ChevronsLeft, ChevronsRight, Database, FlaskConical,
-  LayoutDashboard, ListOrdered, PanelsTopLeft, Settings, Shield, Terminal, Wallet,
+  LayoutDashboard, ListOrdered, LogOut, PanelsTopLeft, Settings, Shield, Terminal, Wallet,
 } from 'lucide-react'
+import { signOut } from '../../app/LoginGate'
 import { useEffect, useState } from 'react'
 import '../trading/theme.css'
 import { useTradingUi } from './store'
@@ -131,6 +132,9 @@ export default function CEngineLayout() {
             )}
             <button className="cengine-nav-item" onClick={toggleSidebar} aria-label="Toggle sidebar" style={{ margin: 0, width: '100%' }}>
               {collapsed ? <ChevronsRight size={18} /> : <><ChevronsLeft size={18} /><span>Collapse</span></>}
+            </button>
+            <button className="cengine-nav-item" onClick={() => void signOut()} aria-label="Sign out" style={{ margin: 0, width: '100%' }}>
+              <LogOut size={18} />{!collapsed && <span>Sign out</span>}
             </button>
           </div>
         </aside>

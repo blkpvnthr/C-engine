@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
+import { LoginGate } from './app/LoginGate'
 import { router } from './router'
 import './features/trading/theme.css'
 
@@ -9,6 +10,8 @@ if (!root) throw new Error('#root not found')
 
 createRoot(root).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <LoginGate>
+      <RouterProvider router={router} />
+    </LoginGate>
   </StrictMode>,
 )
