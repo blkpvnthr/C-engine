@@ -94,12 +94,13 @@ export default function CEngineLayout() {
       <div className="cengine-shell">
         <aside className={`cengine-side ${collapsed ? 'cengine-side--collapsed' : ''}`} aria-label="C-Engine navigation">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', borderBottom: '1px solid var(--divider)', justifyContent: collapsed ? 'center' : 'flex-start' }}>
-            {collapsed ? (
-              <img src="/glacial-mark.png" alt="GLACIAL" width={24} height={24} style={{ display: 'block', objectFit: 'contain' }} />
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <img src="/glacial-logo.png" alt="GLACIAL" height={26} style={{ display: 'block', height: 26, width: 'auto', maxWidth: '100%' }} />
-                <div style={{ fontSize: 8.5, letterSpacing: '.22em', color: 'var(--text-muted)', paddingLeft: 2 }}>FINANCIAL INTELLIGENCE</div>
+            {/* Iceberg emblem + typographic GLACIAL wordmark (not the raster lockup). */}
+            <img src="/glacial-mark.png" alt="" aria-hidden width={26} height={26}
+                 style={{ display: 'block', flex: '0 0 26px', objectFit: 'contain' }} />
+            {!collapsed && (
+              <div style={{ lineHeight: 1.15 }}>
+                <div style={{ fontWeight: 700, fontSize: 16, letterSpacing: '.16em', color: 'var(--text-primary)' }}>GLACIAL</div>
+                <div style={{ fontSize: 8.5, letterSpacing: '.22em', color: 'var(--text-muted)' }}>FINANCIAL INTELLIGENCE</div>
               </div>
             )}
           </div>
