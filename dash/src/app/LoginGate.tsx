@@ -16,16 +16,34 @@ export function LoginGate({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) {
+    const sb = supabase
+    if (!isSupabaseConfigured || !sb) {
       setReady(true)
       return
     }
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
-      setReady(true)
-    })
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
-    return () => sub.subscription.unsubscribe()
+    let active = true
+    void (async () => {
+      // Complete a magic-link return: exchange ?code=… for a session, then clean the URL.
+      const code = new URLSearchParams(window.location.search).get('code')
+      if (code) {
+        try {
+          await sb.auth.exchangeCodeForSession(code)
+        } catch {
+          /* stale/foreign code → fall through and show the login again */
+        }
+        window.history.replaceState({}, '', window.location.pathname)
+      }
+      const { data } = await sb.auth.getSession()
+      if (active) {
+        setSession(data.session)
+        setReady(true)
+      }
+    })()
+    const { data: sub } = sb.auth.onAuthStateChange((_event, next) => setSession(next))
+    return () => {
+      active = false
+      sub.subscription.unsubscribe()
+    }
   }, [])
 
   if (!ready) return <Shell><p className="muted">Loading…</p></Shell>
@@ -70,20 +88,47 @@ function Brand() {
 }
 
 function LoginScreen() {
+  const [mode, setMode] = useState<'password' | 'magiclink'>('password')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [sent, setSent] = useState(false)
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     if (!supabase) return
     setBusy(true)
     setError(null)
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
-    setBusy(false)
-    if (error) setError(error.message)
-    // On success, onAuthStateChange flips the gate — no navigation needed.
+    if (mode === 'password') {
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      setBusy(false)
+      if (error) setError(error.message)
+      // On success, onAuthStateChange flips the gate — no navigation needed.
+    } else {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: email.trim(),
+        options: { emailRedirectTo: `${window.location.origin}/engines/trading` },
+      })
+      setBusy(false)
+      if (error) setError(error.message)
+      else setSent(true)
+    }
+  }
+
+  if (sent) {
+    return (
+      <Shell>
+        <div className="cengine-card" style={{ width: 320, padding: 20, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <p style={{ fontWeight: 600 }}>Check your email</p>
+          <p className="muted" style={{ fontSize: 13 }}>
+            A sign-in link was sent to <strong>{email}</strong>. Open it <em>in this browser</em> to continue.
+          </p>
+          <button className="cengine-btn" style={{ padding: '7px 10px', justifyContent: 'center' }}
+            onClick={() => { setSent(false); setMode('password') }}>Back</button>
+        </div>
+      </Shell>
+    )
   }
 
   return (
@@ -99,16 +144,26 @@ function LoginScreen() {
             onChange={(e) => setEmail(e.target.value)} className="cengine-input"
             style={{ padding: '8px 10px' }} />
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-          <span className="muted">Password</span>
-          <input type="password" autoComplete="current-password" required value={password}
-            onChange={(e) => setPassword(e.target.value)} className="cengine-input"
-            style={{ padding: '8px 10px' }} />
-        </label>
+        {mode === 'password' && (
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+            <span className="muted">Password</span>
+            <input type="password" autoComplete="current-password" required value={password}
+              onChange={(e) => setPassword(e.target.value)} className="cengine-input"
+              style={{ padding: '8px 10px' }} />
+          </label>
+        )}
         {error && <div className="neg" style={{ fontSize: 12 }}>{error}</div>}
         <button type="submit" disabled={busy} className="cengine-btn"
           style={{ padding: '9px 10px', justifyContent: 'center', opacity: busy ? 0.6 : 1 }}>
-          {busy ? 'Signing in…' : 'Sign in'}
+          {busy
+            ? (mode === 'password' ? 'Signing in…' : 'Sending…')
+            : (mode === 'password' ? 'Sign in' : 'Email me a magic link')}
+        </button>
+        <button type="button"
+          onClick={() => { setMode(mode === 'password' ? 'magiclink' : 'password'); setError(null) }}
+          style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11.5,
+            color: 'var(--text-muted)', textDecoration: 'underline' }}>
+          {mode === 'password' ? 'Use a magic link instead' : 'Use a password instead'}
         </button>
       </form>
     </Shell>
