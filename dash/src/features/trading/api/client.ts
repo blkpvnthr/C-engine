@@ -45,6 +45,21 @@ async function authHeader(): Promise<Record<string, string>> {
   }
 }
 
+/**
+ * The current Supabase access token for WebSocket auth. Browsers cannot set the
+ * Authorization header on a WebSocket, so the token is passed as a `?token=` query param
+ * (the gateway reads it in `_ws_authorize`). Returns '' when there is no session.
+ */
+export async function wsAuthToken(): Promise<string> {
+  if (!isSupabaseConfigured || !supabase) return ''
+  try {
+    const { data } = await supabase.auth.getSession()
+    return data.session?.access_token ?? ''
+  } catch {
+    return ''
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit, signal?: AbortSignal): Promise<T> {
   const auth = await authHeader()
   let response: Response

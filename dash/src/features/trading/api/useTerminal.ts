@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { wsUrl } from './client'
+import { wsAuthToken, wsUrl } from './client'
 import type { TerminalFrame } from './types'
 
 export interface TerminalLine {
@@ -51,7 +51,7 @@ export function useTerminal(opts: Options) {
     setLines([])
     cursorRef.current = null
 
-    const connect = () => {
+    const connect = async () => {
       if (closedRef.current) return
       setStatus('connecting')
       const params = new URLSearchParams()
@@ -59,6 +59,10 @@ export function useTerminal(opts: Options) {
       if (severity) params.set('severity', severity)
       if (symbol) params.set('symbol', symbol)
       if (search) params.set('q', search)
+      // Browsers can't set WS Authorization headers → pass the Supabase token as a query param.
+      const token = await wsAuthToken()
+      if (closedRef.current) return
+      if (token) params.set('token', token)
       const url = wsUrl(`/ws/trading/${account}/terminal?${params.toString()}`)
       let ws: WebSocket
       try {
@@ -102,11 +106,11 @@ export function useTerminal(opts: Options) {
       if (closedRef.current || retryRef.current) return
       retryRef.current = window.setTimeout(() => {
         retryRef.current = null
-        connect() // reconnects WITH the stored cursor → recovers events missed while down
+        void connect() // reconnects WITH the stored cursor → recovers events missed while down
       }, 2000)
     }
 
-    connect()
+    void connect()
     return () => {
       closedRef.current = true
       if (retryRef.current) window.clearTimeout(retryRef.current)
