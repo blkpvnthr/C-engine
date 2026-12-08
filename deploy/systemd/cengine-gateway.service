@@ -1,20 +1,12 @@
-# C-Engine operational gateway (read-only observability + authorized manual-order relay).
+# C-Engine Operations Gateway — read-only observability API (Supabase-authenticated).
 #
-# Off the trading critical path: it never imports the engine and never acquires the
-# writer lease, so it can be (re)started independently of cengine-account01/02 without
-# ever perturbing them. Binds 127.0.0.1 only — public exposure is via the nginx reverse
-# proxy (deploy/nginx-trading-gateway.conf), itself authorization-gated.
-#
-# Install (authorization-gated; does NOT auto-enable):
-#   sudo cp deploy/systemd/cengine-gateway.service /etc/systemd/system/
-#   # create the isolated venv once:
-#   /opt/cengine/.venv/bin/python -m venv /opt/cengine-gateway/.venv
-#   /opt/cengine-gateway/.venv/bin/pip install -r /opt/cengine/opsgateway/requirements.txt duckdb==2.0.1 websockets httpx
-#   sudo systemctl daemon-reload && sudo systemctl enable --now cengine-gateway
+# Off the trading critical path: never imports the engine, never takes the writer lease,
+# binds 127.0.0.1 only. Public access is via nginx (api.glacial.cool) → 127.0.0.1:8793.
+# Safe to (re)start independently of cengine-account01/02 / cengine-runtime.
 
 [Unit]
-Description=C-Engine operational gateway (dashboard observability API — no live orders)
-Documentation=file:///opt/cengine/opsgateway/README.md
+Description=C-Engine Operations Gateway (observability API — no live orders)
+Documentation=file:///home/ubuntu/cengine-gateway/opsgateway/README.md
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=120
@@ -24,47 +16,52 @@ StartLimitBurst=5
 Type=simple
 User=ubuntu
 Group=ubuntu
-WorkingDirectory=/opt/cengine
-# Same EnvironmentFile as the engines → resolves both accounts' read-only credentials.
+WorkingDirectory=/home/ubuntu/cengine-gateway
+
+# Engine credentials (ALPACA_*, CENGINE_*) first, then the gateway AUTH overrides
+# (Supabase URL/anon key, DEV_ALLOW_ANON=false, allowed origins, owner allowlist).
+# The second file wins on conflict.
 EnvironmentFile=/opt/cengine/.env
+EnvironmentFile=/etc/cengine/gateway.env
 Environment=PYTHONUNBUFFERED=1
-Environment=PYTHONPATH=/opt/cengine
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/home/ubuntu/cengine-gateway
 Environment=CENGINE_HOME=/opt/cengine
 Environment=CENGINE_GATEWAY_HOST=127.0.0.1
 Environment=CENGINE_GATEWAY_PORT=8793
 Environment=CENGINE_GATEWAY_ACCOUNTS=account01,account02
-# Auth: set these to require Supabase JWTs (leave DEV_ALLOW_ANON unset in production).
-# Environment=CENGINE_GATEWAY_SUPABASE_URL=https://<project>.supabase.co
-# Environment=CENGINE_GATEWAY_SUPABASE_ANON_KEY=<anon-key>
-Environment=CENGINE_GATEWAY_ALLOWED_ORIGINS=https://os.blkpvnthr.com
-# Manual order submission stays OFF until the engine-side inbox consumer is wired + paper-verified.
+# Manual order submission stays OFF during qualification (defence in depth; the code
+# also fail-closes on permissions).
 Environment=CENGINE_GATEWAY_ENABLE_ORDER_SUBMISSION=0
 Environment=CENGINE_GATEWAY_ALLOW_LIVE_ORDER_SUBMISSION=0
-ExecStart=/opt/cengine-gateway/.venv/bin/python -m opsgateway
 
+ExecStart=/home/ubuntu/cengine-gateway/.venv/bin/python -m opsgateway
+
+# Graceful shutdown + crash recovery.
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=15
 KillSignal=SIGTERM
 
-# Resource caps — the gateway must never starve the trading engines.
+# Resource caps — never starve the trading engines.
 CPUWeight=20
 MemoryHigh=512M
 MemoryMax=768M
 
-# Hardening (least privilege). ProtectSystem=strict with read-only access to the engine
-# data; the gateway only needs to WRITE the watchlist + manual-order inbox under state/.
+# Hardening (least privilege). ProtectSystem=strict makes the whole tree read-only;
+# only the gateway's state dir is writable. ProtectHome=read-only keeps the code/venv
+# under /home readable without allowing writes (PYTHONDONTWRITEBYTECODE avoids __pycache__).
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ProtectHome=yes
-ReadOnlyPaths=/opt/cengine
+ProtectHome=read-only
 ReadWritePaths=/opt/cengine/state
 ProtectControlGroups=yes
 ProtectKernelTunables=yes
+ProtectKernelModules=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-# journald read access for the live terminal comes from the ubuntu user's 'adm' group.
+# journald read access for the live terminal (ubuntu is already in adm; make it explicit).
 SupplementaryGroups=adm systemd-journal
 
 StandardOutput=journal
