@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
-  Activity, BookOpen, ChevronsLeft, ChevronsRight, Cpu, Database, FlaskConical,
+  Activity, BookOpen, ChevronsLeft, ChevronsRight, Database, FlaskConical,
   LayoutDashboard, ListOrdered, PanelsTopLeft, Settings, Shield, Terminal, Wallet,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -93,12 +93,13 @@ export default function CEngineLayout() {
     <div className="cengine">
       <div className="cengine-shell">
         <aside className={`cengine-side ${collapsed ? 'cengine-side--collapsed' : ''}`} aria-label="C-Engine navigation">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', borderBottom: '1px solid var(--divider)' }}>
-            <Cpu size={20} color="var(--accent)" />
-            {!collapsed && (
-              <div style={{ lineHeight: 1.1 }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>C-Engine</div>
-                <div style={{ fontSize: 9.5, letterSpacing: '.12em', color: 'var(--text-muted)' }}>BLKPVNTHR.OS</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', borderBottom: '1px solid var(--divider)', justifyContent: collapsed ? 'center' : 'flex-start' }}>
+            {collapsed ? (
+              <img src="/glacial-mark.png" alt="GLACIAL" width={24} height={24} style={{ display: 'block', objectFit: 'contain' }} />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                <img src="/glacial-logo.png" alt="GLACIAL" height={26} style={{ display: 'block', height: 26, width: 'auto', maxWidth: '100%' }} />
+                <div style={{ fontSize: 8.5, letterSpacing: '.22em', color: 'var(--text-muted)', paddingLeft: 2 }}>FINANCIAL INTELLIGENCE</div>
               </div>
             )}
           </div>
