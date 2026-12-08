@@ -30,11 +30,11 @@ export default function OverviewPage() {
             <OrdersPanel account={account} />
           </div>
         </div>
-        {/* right rail: exactly three panels (directive §4) */}
+        {/* right rail: Order Editor on top, Engine Status at the bottom */}
         <div className="cengine-col">
-          <EngineStatusPanel account={account} />
-          <WatchlistPanel account={account} />
           <OrderEditor account={account} info={info} />
+          <WatchlistPanel account={account} />
+          <EngineStatusPanel account={account} />
         </div>
       </div>
     </>
