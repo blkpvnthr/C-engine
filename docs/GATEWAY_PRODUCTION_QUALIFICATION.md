@@ -53,7 +53,7 @@ rate limiting (429); CORS origin lock; OpenAPI-private; credential/JWT redaction
 
 - `/etc/cengine/gateway.env` — **root:root, 0600**; `CENGINE_GATEWAY_SUPABASE_URL` (GLACIAL),
   `_ANON_KEY` (transferred over SSH, never printed), `DEV_ALLOW_ANON=false`,
-  `ALLOWED_ORIGINS=https://glacial.cool`, `OWNER_EMAILS=contact@quantumquant.trade`.
+  `ALLOWED_ORIGINS=https://glacial.cool`, `OWNER_EMAILS=contact@blkpvnthr.com`.
 - `/etc/systemd/system/cengine-gateway.service` — `User=ubuntu`; `WorkingDirectory=/home/ubuntu/cengine-gateway`
   + its `.venv`; **binds 127.0.0.1:8793**; `enabled` (reboot-persist); `Restart=on-failure`;
   graceful `SIGTERM`/`TimeoutStopSec=15`; journald (`SyslogIdentifier=cengine-gateway`); hardened
@@ -105,12 +105,12 @@ pair, and account02 never inherits account01's (possibly live) endpoint. Locked 
   - `VITE_SUPABASE_URL=https://aibxlxndnlsqlutwuriw.supabase.co`  (GLACIAL project — MUST match the gateway)
   - `VITE_SUPABASE_ANON_KEY=<GLACIAL anon key>`
 - **Identity requirement:** the owner must sign in with a GLACIAL-project account whose email is
-  `contact@quantumquant.trade` (the allowlist) to receive data; any other identity is fail-closed.
+  `contact@blkpvnthr.com` (the allowlist) to receive data; any other identity is fail-closed.
 
 ## 9. Remaining blockers
 
 1. **Vercel env + redeploy** (Phase 5) — owner action; values in §8.
-2. **Owner GLACIAL-project identity** — ensure `contact@quantumquant.trade` exists in
+2. **Owner GLACIAL-project identity** — ensure `contact@blkpvnthr.com` exists in
    `aibxlxndnlsqlutwuriw` (and open sign-up is disabled there as defense-in-depth).
 3. **Manual order submission** — intentionally OFF (`ENABLE_ORDER_SUBMISSION=0`); live arming needs
    separate explicit authorization (and the engine-side inbox consumer is still default-off).
