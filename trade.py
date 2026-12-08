@@ -3432,6 +3432,22 @@ class VolatilityScaledQuantityPolicy:
         self._atr = atr
         self._risk_fraction = risk_fraction
         self._fallback = fallback_shares
+        # Dynamic per-order notional cap (env-tunable without redeploy): a FRACTION of live
+        # equity, hard-ceilinged so it never exceeds the native RiskEngine's compiled
+        # max_order_notional cap. Volatility scaling on low-volatility names (tiny ATR) can
+        # otherwise propose orders many times the account size, which the native engine then
+        # hard-rejects every cycle → zero fills. Clamping here keeps proposals both fundable
+        # and admissible. Defaults: 25% of equity per order, ceiling 100M ticks (~$10k @ 1e4).
+        self._max_notional_fraction = float(
+            os.environ.get("CENGINE_MAX_ORDER_NOTIONAL_FRACTION", "0.25")
+        )
+        self._max_notional_ceiling_ticks = int(
+            os.environ.get("CENGINE_MAX_ORDER_NOTIONAL_CEILING_TICKS", "100000000")
+        )
+        if not 0.0 < self._max_notional_fraction <= 1.0:
+            raise ValueError("CENGINE_MAX_ORDER_NOTIONAL_FRACTION must be in (0, 1]")
+        if self._max_notional_ceiling_ticks < 1:
+            raise ValueError("CENGINE_MAX_ORDER_NOTIONAL_CEILING_TICKS must be >= 1")
 
     def quantity_for(self, candidate: TradeCandidate) -> int:
         atr_ticks = self._atr.atr_ticks(candidate.symbol)
@@ -3455,10 +3471,19 @@ class VolatilityScaledQuantityPolicy:
         atr_quantity = max(1, risk_budget_ticks // atr_ticks)
 
         price_ticks = candidate.reference_price_ticks
-        if price_ticks > 0 and account.buying_power_ticks > 0:
-            affordable = account.buying_power_ticks // price_ticks
-            if affordable >= 1:
-                return min(atr_quantity, affordable)
+        if price_ticks > 0:
+            # Dynamic per-order notional cap scaled to CURRENT equity, hard-ceilinged to the
+            # native RiskEngine limit. Only ever REDUCES the proposal — never fabricates size.
+            notional_cap_ticks = min(
+                int(account.equity_ticks * self._max_notional_fraction),
+                self._max_notional_ceiling_ticks,
+            )
+            if notional_cap_ticks >= price_ticks:
+                atr_quantity = min(atr_quantity, notional_cap_ticks // price_ticks)
+            if account.buying_power_ticks > 0:
+                affordable = account.buying_power_ticks // price_ticks
+                if affordable >= 1:
+                    return min(atr_quantity, affordable)
 
         # Native risk remains authoritative and will bound an unaffordable
         # proposal; we still never propose a non-positive quantity.
