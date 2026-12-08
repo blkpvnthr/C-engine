@@ -525,16 +525,31 @@ def create_app(
     async def _ws_authorize(
         ws: WebSocket, account: str
     ) -> Optional[tuple[AccountRuntime, Principal]]:
+        # Token transport, in order of preference:
+        #  1. WebSocket subprotocol ["bearer", <token>] — browsers CAN set this (unlike the
+        #     Authorization header) and it keeps the bearer OUT of the URL/query, so it never
+        #     lands in an access log or browser history. This is the browser path.
+        #  2. ?token= query param / Authorization header — for non-browser (service) clients.
+        subprotocols = list(ws.scope.get("subprotocols") or [])
+        token = ""
+        echo_subprotocol: Optional[str] = None
+        if "bearer" in subprotocols:
+            idx = subprotocols.index("bearer")
+            token = subprotocols[idx + 1] if idx + 1 < len(subprotocols) else ""
+            echo_subprotocol = "bearer"
+        if not token:
+            token = ws.query_params.get("token") or ""
+            auth = ws.headers.get("authorization", "")
+            if not token and auth.lower().startswith("bearer "):
+                token = auth.split(" ", 1)[1]
+        # Accept (echoing the offered subprotocol) before any close so rejections are clean.
+        await ws.accept(subprotocol=echo_subprotocol)
         if account not in settings.accounts:
             await ws.close(code=4404)
             return None
         if settings.dev_allow_anon:
             principal = dev_anon_principal(settings)
         else:
-            token = ws.query_params.get("token") or ""
-            auth = ws.headers.get("authorization", "")
-            if not token and auth.lower().startswith("bearer "):
-                token = auth.split(" ", 1)[1]
             try:
                 principal = await run_in_threadpool(verifier.verify, token)
             except HTTPException:
@@ -550,7 +565,6 @@ def create_app(
 
     @app.websocket("/ws/trading/{account}/terminal")
     async def ws_terminal(ws: WebSocket, account: str):
-        await ws.accept()
         authed = await _ws_authorize(ws, account)
         if authed is None:
             return
@@ -570,7 +584,6 @@ def create_app(
 
     @app.websocket("/ws/trading/{account}/events")
     async def ws_events(ws: WebSocket, account: str):
-        await ws.accept()
         authed = await _ws_authorize(ws, account)
         if authed is None:
             return

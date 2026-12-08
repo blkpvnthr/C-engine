@@ -59,14 +59,15 @@ export function useTerminal(opts: Options) {
       if (severity) params.set('severity', severity)
       if (symbol) params.set('symbol', symbol)
       if (search) params.set('q', search)
-      // Browsers can't set WS Authorization headers → pass the Supabase token as a query param.
+      // Browsers can't set WS Authorization headers; pass the Supabase token via the WS
+      // subprotocol (NOT the URL — keeps the bearer out of logs/history). The gateway reads
+      // ["bearer", <token>] and echoes "bearer".
       const token = await wsAuthToken()
       if (closedRef.current) return
-      if (token) params.set('token', token)
       const url = wsUrl(`/ws/trading/${account}/terminal?${params.toString()}`)
       let ws: WebSocket
       try {
-        ws = new WebSocket(url)
+        ws = token ? new WebSocket(url, ['bearer', token]) : new WebSocket(url)
       } catch {
         scheduleReconnect()
         return

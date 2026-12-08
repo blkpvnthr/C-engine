@@ -282,6 +282,18 @@ def test_ws_expired_token_closes_4401():
         client, f"/ws/trading/account01/terminal?token={mint('owner', exp=10_000)}") == 4401
 
 
+def test_ws_token_via_subprotocol_authorizes_without_url():
+    # Token transported in the WS subprotocol (never the URL). acct1 → account02 denied 4403,
+    # proving the subprotocol token was read and per-account authz applied.
+    client, _ = build()
+    with client.websocket_connect(
+        "/ws/trading/account02/terminal", subprotocols=["bearer", mint("acct1")]
+    ) as ws:
+        with pytest.raises(WebSocketDisconnect) as ei:
+            ws.receive_text()
+    assert ei.value.code == 4403
+
+
 # --------------------------------------------------------------- unit: token exp
 
 def test_token_exp_parsing():
