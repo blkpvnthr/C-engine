@@ -1,7 +1,7 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
-  Activity, BookOpen, ChevronsLeft, ChevronsRight, Database, FlaskConical,
-  LayoutDashboard, ListOrdered, LogOut, PanelsTopLeft, Settings, Shield, Terminal, Wallet,
+  Activity, Atom, BookOpen, ChevronsLeft, ChevronsRight, Database, FlaskConical,
+  Landmark, LayoutDashboard, ListOrdered, LogOut, PanelsTopLeft, Settings, Shield, Terminal, Wallet,
 } from 'lucide-react'
 import { signOut } from '../../app/LoginGate'
 import { useEffect, useState } from 'react'
@@ -12,20 +12,22 @@ import { tradingApi } from './api/client'
 import type { AccountInfo } from './api/types'
 import { Dot } from './components/ui'
 
-const NAV = [
+// One ordered nav. Items with `to` are live routes; `gated` items are placeholders
+// (no page yet) rendered as "SOON" and non-navigating.
+type NavItem = { to?: string; label: string; icon: typeof LayoutDashboard; end?: boolean; gated?: boolean }
+const NAV: NavItem[] = [
   { to: '/engines/trading', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/engines/trading/positions', label: 'Positions', icon: Wallet },
   { to: '/engines/trading/orders', label: 'Orders', icon: ListOrdered },
   { to: '/engines/trading/terminal', label: 'Engine Terminal', icon: Terminal },
+  { to: '/engines/trading/market-data', label: 'Market Data', icon: Database },
+  { label: 'Strategy Lab', icon: FlaskConical, gated: true },
   { to: '/engines/trading/strategies', label: 'Strategies', icon: Activity },
   { to: '/engines/trading/risk', label: 'Risk Management', icon: Shield },
-  { to: '/engines/trading/market-data', label: 'Market Data', icon: Database },
-]
-// Existing app surfaces reused (navigate out of the dashboard shell).
-const NAV_EXTERNAL = [
-  { to: '/strategy-lab', label: 'Strategy Lab', icon: FlaskConical },
-  { to: '/knowledge-base', label: 'Knowledge Base', icon: BookOpen },
-  { to: '/memory', label: 'Memory', icon: PanelsTopLeft },
+  { label: 'Memory', icon: PanelsTopLeft, gated: true },
+  { label: 'Quantum Observatory', icon: Atom, gated: true },
+  { label: 'Brokers', icon: Landmark, gated: true },
+  { label: 'Knowledge Base', icon: BookOpen, gated: true },
 ]
 
 const RUNTIME_VERSION = (import.meta.env.VITE_APP_VERSION as string) ?? 'dev'
@@ -60,7 +62,7 @@ function Connectivity({ info }: { info: AccountInfo | undefined }) {
 }
 
 function pageTitle(pathname: string): string {
-  const hit = [...NAV].reverse().find((n) => (n.end ? pathname === n.to : pathname.startsWith(n.to)))
+  const hit = [...NAV].reverse().find((n) => !!n.to && (n.end ? pathname === n.to : pathname.startsWith(n.to)))
   return hit?.label ?? 'Overview'
 }
 
@@ -107,19 +109,26 @@ export default function CEngineLayout() {
           </div>
 
           <nav style={{ flex: 1, overflowY: 'auto', padding: '8px 0' }}>
-            {NAV.map(({ to, label, icon: Icon, end }) => (
-              <NavLink key={to} to={to} end={end}
-                className={({ isActive }) => `cengine-nav-item ${isActive ? 'cengine-nav-item--active' : ''}`}
-                title={collapsed ? label : undefined}>
-                <Icon size={18} />{!collapsed && <span>{label}</span>}
-              </NavLink>
-            ))}
-            {!collapsed && <div style={{ height: 1, background: 'var(--divider)', margin: '8px 16px' }} />}
-            {NAV_EXTERNAL.map(({ to, label, icon: Icon }) => (
-              <NavLink key={to} to={to} className="cengine-nav-item" title={collapsed ? label : undefined}>
-                <Icon size={18} />{!collapsed && <span>{label}</span>}
-              </NavLink>
-            ))}
+            {NAV.map(({ to, label, icon: Icon, end, gated }) =>
+              gated || !to ? (
+                <div key={label} className="cengine-nav-item" aria-disabled="true"
+                  style={{ opacity: 0.45, cursor: 'default' }}
+                  title={collapsed ? `${label} (coming soon)` : undefined}>
+                  <Icon size={18} />
+                  {!collapsed && <span style={{ flex: 1 }}>{label}</span>}
+                  {!collapsed && (
+                    <span style={{ fontSize: 8, letterSpacing: '.08em', color: 'var(--text-muted)',
+                      border: '1px solid var(--card-border)', borderRadius: 999, padding: '1px 5px' }}>SOON</span>
+                  )}
+                </div>
+              ) : (
+                <NavLink key={to} to={to} end={end}
+                  className={({ isActive }) => `cengine-nav-item ${isActive ? 'cengine-nav-item--active' : ''}`}
+                  title={collapsed ? label : undefined}>
+                  <Icon size={18} />{!collapsed && <span>{label}</span>}
+                </NavLink>
+              )
+            )}
           </nav>
 
           <div style={{ borderTop: '1px solid var(--divider)', padding: '10px 14px', fontSize: 10.5, color: 'var(--text-muted)' }}>
