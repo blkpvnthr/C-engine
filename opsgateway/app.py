@@ -34,7 +34,7 @@ from fastapi.responses import JSONResponse
 from . import __version__
 from .accounts import AccountResolutionError, AccountRuntime, resolve_account
 from .cache import SnapshotCache
-from .auth import DEV_ANON_PRINCIPAL, Principal, build_auth_dependency
+from .auth import Principal, _TokenVerifier, build_auth_dependency, dev_anon_principal
 from .config import GatewaySettings, load_settings
 from .models import (
     AccountInfo,
@@ -102,7 +102,10 @@ def classify_severity(message: str, priority: Optional[str]) -> str:
 # --------------------------------------------------------------------- app factory
 
 
-def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
+def create_app(
+    settings: Optional[GatewaySettings] = None,
+    verifier: Optional[_TokenVerifier] = None,
+) -> FastAPI:
     settings = settings or load_settings()
     settings.validate()
 
@@ -113,9 +116,12 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
         "C-Engine OCI trading instances. Off the trading critical path.",
         docs_url=None,
         redoc_url=None,
-        openapi_url="/openapi.json",
+        # OpenAPI schema is kept private in production (dev-anon/local only); nginx also
+        # never exposes it. Defense in depth against endpoint enumeration.
+        openapi_url="/openapi.json" if settings.dev_allow_anon else None,
     )
     app.state.settings = settings
+    verifier = verifier or _TokenVerifier(settings)
     cache = SnapshotCache(settings.home)
 
     if settings.allowed_origins:
@@ -127,7 +133,7 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
             allow_headers=["Authorization", "Content-Type"],
         )
 
-    current_principal = build_auth_dependency(settings)
+    current_principal = build_auth_dependency(settings, verifier)
 
     # ---- simple in-memory per-principal rate limiter (fixed 60s window) ----------
     _rl: dict[str, deque] = defaultdict(deque)
@@ -150,7 +156,7 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
     ) -> AccountRuntime:
         if account not in settings.accounts:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"unknown account {account!r}")
-        if not principal.may_access(account):
+        if not principal.may_read(account):
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"not authorized for {account!r}")
         try:
             return resolve_account(account, home=settings.home)
@@ -177,7 +183,7 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
     async def accounts(principal: Principal = Depends(rate_limit)) -> AccountsResponse:
         out: list[AccountInfo] = []
         for account_id in settings.accounts:
-            if not principal.may_access(account_id):
+            if not principal.may_read(account_id):
                 continue
             rt = resolve_account(account_id, home=settings.home)
             status_info = await run_in_threadpool(_engine_status, rt, settings)
@@ -412,7 +418,7 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
         account: str = Query("account01", pattern=r"^account0[12]$"),
         principal: Principal = Depends(rate_limit),
     ) -> Envelope:
-        if account not in settings.accounts or not principal.may_access(account):
+        if account not in settings.accounts or not principal.may_read(account):
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"not authorized for {account!r}")
         rt = resolve_account(account, home=settings.home)
         syms = [s for s in symbols.split(",") if s.strip()]
@@ -466,8 +472,12 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
 
     @app.post("/api/trading/{account}/orders", response_model=OrderSubmitResponse)
     async def orders_submit(
-        body: OrderSubmitRequest, rt: AccountRuntime = Depends(account_dep)
+        body: OrderSubmitRequest, rt: AccountRuntime = Depends(account_dep),
+        principal: Principal = Depends(rate_limit),
     ) -> OrderSubmitResponse:
+        # Explicit permission tier (fail-closed), independent of the global feature switch.
+        if not principal.may_submit_order(rt.account_id, is_live=not rt.is_paper):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "missing order-submission permission")
         if not settings.enable_order_submission:
             return OrderSubmitResponse(account=rt.account_id, accepted=False, status="disabled",
                 detail="manual order submission disabled (CENGINE_GATEWAY_ENABLE_ORDER_SUBMISSION)")
@@ -493,9 +503,12 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
 
     @app.post("/api/trading/{account}/orders/{order_id}/cancel", response_model=OrderSubmitResponse)
     async def orders_cancel(
-        order_id: str, rt: AccountRuntime = Depends(account_dep)
+        order_id: str, rt: AccountRuntime = Depends(account_dep),
+        principal: Principal = Depends(rate_limit),
     ) -> OrderSubmitResponse:
         # Cancellation is a mutation and must also flow through the lease-owning engine.
+        if not principal.may_submit_order(rt.account_id, is_live=not rt.is_paper):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "missing order-submission permission")
         if not settings.enable_order_submission:
             return OrderSubmitResponse(account=rt.account_id, accepted=False, status="disabled",
                 detail="order mutation disabled on the gateway")
@@ -509,34 +522,39 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
 
     # ================================ websockets =================================
 
-    async def _ws_authorize(ws: WebSocket, account: str) -> Optional[AccountRuntime]:
+    async def _ws_authorize(
+        ws: WebSocket, account: str
+    ) -> Optional[tuple[AccountRuntime, Principal]]:
         if account not in settings.accounts:
             await ws.close(code=4404)
             return None
         if settings.dev_allow_anon:
-            principal = DEV_ANON_PRINCIPAL
+            principal = dev_anon_principal(settings)
         else:
             token = ws.query_params.get("token") or ""
             auth = ws.headers.get("authorization", "")
             if not token and auth.lower().startswith("bearer "):
                 token = auth.split(" ", 1)[1]
             try:
-                from .auth import _TokenVerifier  # local import
-                principal = await run_in_threadpool(_TokenVerifier(settings).verify, token)
+                principal = await run_in_threadpool(verifier.verify, token)
             except HTTPException:
                 await ws.close(code=4401)
                 return None
-        if not principal.may_access(account):
+            if principal.is_anonymous:  # reject anonymous identities on the socket too
+                await ws.close(code=4401)
+                return None
+        if not principal.may_read(account):
             await ws.close(code=4403)
             return None
-        return resolve_account(account, home=settings.home)
+        return resolve_account(account, home=settings.home), principal
 
     @app.websocket("/ws/trading/{account}/terminal")
     async def ws_terminal(ws: WebSocket, account: str):
         await ws.accept()
-        rt = await _ws_authorize(ws, account)
-        if rt is None:
+        authed = await _ws_authorize(ws, account)
+        if authed is None:
             return
+        rt, principal = authed
         src = JournaldSource(rt.systemd_unit)
         if not src.available():
             await ws.send_json({"type": "error", "detail": "journald unavailable"})
@@ -547,16 +565,18 @@ def create_app(settings: Optional[GatewaySettings] = None) -> FastAPI:
         sym_filter = (ws.query_params.get("symbol") or "").upper() or None
         search = (ws.query_params.get("q") or "").lower() or None
         cmd = src.follow_command(after_cursor)
-        await _stream_subprocess(ws, cmd, rt.account_id, sev_filter, sym_filter, search)
+        await _stream_subprocess(ws, cmd, rt.account_id, sev_filter, sym_filter, search,
+                                 token_exp=principal.token_exp)
 
     @app.websocket("/ws/trading/{account}/events")
     async def ws_events(ws: WebSocket, account: str):
         await ws.accept()
-        rt = await _ws_authorize(ws, account)
-        if rt is None:
+        authed = await _ws_authorize(ws, account)
+        if authed is None:
             return
+        rt, principal = authed
         after_seq = int(ws.query_params.get("after_sequence") or 0)
-        await _stream_journal_events(ws, rt, after_seq)
+        await _stream_journal_events(ws, rt, after_seq, token_exp=principal.token_exp)
 
     return app
 
@@ -699,8 +719,13 @@ def _host_telemetry(settings: GatewaySettings) -> HostTelemetry:
 
 
 async def _stream_subprocess(ws: WebSocket, cmd: list[str], account: str,
-                             sev_filter, sym_filter, search) -> None:
-    """Stream a ``journalctl -f`` subprocess to the websocket with bounded backpressure."""
+                             sev_filter, sym_filter, search,
+                             token_exp: Optional[int] = None) -> None:
+    """Stream a ``journalctl -f`` subprocess to the websocket with bounded backpressure.
+
+    When ``token_exp`` is set, the socket is terminated (4401) once the caller's token
+    expires, so an authenticated stream can never outlive its token.
+    """
     proc = await asyncio.create_subprocess_exec(
         *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
     queue: asyncio.Queue = asyncio.Queue(maxsize=1000)
@@ -734,6 +759,10 @@ async def _stream_subprocess(ws: WebSocket, cmd: list[str], account: str,
     reader_task = asyncio.create_task(reader())
     try:
         while True:
+            if token_exp is not None and time.time() >= token_exp:
+                await ws.send_json({"type": "session_expired"})
+                await ws.close(code=4401)
+                break
             try:
                 frame = await asyncio.wait_for(queue.get(), timeout=15)
                 await ws.send_json(frame)
@@ -757,11 +786,18 @@ async def _stream_subprocess(ws: WebSocket, cmd: list[str], account: str,
                 pass
 
 
-async def _stream_journal_events(ws: WebSocket, rt: AccountRuntime, after_seq: int) -> None:
-    """Poll the audit JSONL and push new structured records (sequence-aware recovery)."""
+async def _stream_journal_events(ws: WebSocket, rt: AccountRuntime, after_seq: int,
+                                 token_exp: Optional[int] = None) -> None:
+    """Poll the audit JSONL and push new structured records (sequence-aware recovery).
+
+    Terminates the socket (4401) when the caller's token expires (``token_exp``)."""
     last_seq = after_seq
     try:
         while True:
+            if token_exp is not None and time.time() >= token_exp:
+                await ws.send_json({"type": "session_expired"})
+                await ws.close(code=4401)
+                break
             try:
                 recs = await run_in_threadpool(JournalReader(rt).tail_records, 500)
             except SourceUnavailable as exc:

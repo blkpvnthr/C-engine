@@ -38,6 +38,9 @@ class GatewaySettings:
     supabase_anon_key: str = ""
     dev_allow_anon: bool = False  # local-tunnel dev only; fatal to combine with public bind
     token_cache_ttl_s: float = 300.0
+    # Verified users whose email is in this set get all configured accounts + READ/ADMIN.
+    # Everyone else is fail-closed to their explicit cengine_accounts claim (or nothing).
+    owner_emails: frozenset[str] = field(default_factory=frozenset)
 
     # CORS — locked to the dashboard origin(s). Empty => no CORS middleware (same-origin).
     allowed_origins: Sequence[str] = field(default_factory=list)
@@ -88,4 +91,7 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> GatewaySettings:
             env.get("CENGINE_GATEWAY_ALLOW_LIVE_ORDER_SUBMISSION")
         ),
         rate_limit_per_minute=int(env.get("CENGINE_GATEWAY_RATE_LIMIT_PER_MIN", "240")),
+        owner_emails=frozenset(
+            e.strip().lower() for e in _csv(env.get("CENGINE_GATEWAY_OWNER_EMAILS")) if e.strip()
+        ),
     )

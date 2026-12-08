@@ -16,8 +16,11 @@ _REDACTED = "«redacted»"
 _RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     # Alpaca key ids (PK..., AK...) and generic 20+ char base64-ish secrets near key words.
     (re.compile(r"\b(AK|PK)[A-Z0-9]{10,}\b"), _REDACTED),
-    # Bearer / Authorization tokens.
-    (re.compile(r"(?i)\b(bearer|authorization)\s*[:=]\s*\S+"), r"\1 " + _REDACTED),
+    # Authorization header value (optionally "Bearer <token>") — redact the ENTIRE value,
+    # not just the scheme word, so the token after "Bearer " can never survive.
+    (re.compile(r"(?i)(\bauthorization\b)\s*[:=]?\s*(?:bearer\s+)?[^\s,}]+"), r"\1 " + _REDACTED),
+    # Standalone bearer token (no "authorization" prefix).
+    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]+"), "bearer " + _REDACTED),
     # key=value / "key": "value" for sensitive key names.
     (
         re.compile(
