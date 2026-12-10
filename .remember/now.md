@@ -1,3 +1,3 @@
 
-## 18:00 | worktree-auth
-Implemented GLACIAL M0 auth system (OAuth/email/TOTP, conditional-MFA enforcement, 74 tests, frontend auth UI w/ MFA step-up) on feature/glacial-m0-auth; DB migrations, backend authorization service, frontend, docs complete and build-verified; Supabase Docker + OAuth credentials environment-blocked.
+## 19:34 | worktree-rl
+Completed financial trainers + observation bus (66 CDIA tests); deployed M1–M6 workstreams (B done, C/F/D running); proceeding via yfinance daily (no Alpaca creds in env).
