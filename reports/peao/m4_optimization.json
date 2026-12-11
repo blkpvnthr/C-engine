@@ -1,0 +1,68 @@
+{
+  "description": "PEAO-M4 constrained multi-objective optimization over genuine M3 results.",
+  "data_label": "historical_replay",
+  "gates": {
+    "max_drawdown_limit": 0.25,
+    "min_sample": 30
+  },
+  "weights": {
+    "net_growth": 1.0,
+    "downside_adjusted": 0.5,
+    "capital_efficiency": 0.25,
+    "drawdown": 1.0,
+    "execution_cost": 0.5,
+    "turnover": 0.1,
+    "instability": 0.25,
+    "uncertainty": 0.5
+  },
+  "cells": {
+    "821.0": {
+      "selected": null,
+      "improved_over_baseline": false,
+      "fell_back": false,
+      "note": "no candidate passed the hard risk gates",
+      "evaluations": [
+        {
+          "label": "baseline_whole_share",
+          "score": -0.05,
+          "gates_passed": false,
+          "gate_reasons": [
+            "insufficient_sample(0<30)"
+          ]
+        },
+        {
+          "label": "equity_conditioned",
+          "score": -39.49731793907335,
+          "gates_passed": false,
+          "gate_reasons": [
+            "drawdown_exceeds_limit(|-0.3915034648891945|>0.25)"
+          ]
+        }
+      ]
+    },
+    "10000.0": {
+      "selected": null,
+      "improved_over_baseline": false,
+      "fell_back": false,
+      "note": "no candidate passed the hard risk gates",
+      "evaluations": [
+        {
+          "label": "baseline_whole_share",
+          "score": -39.091858299786175,
+          "gates_passed": false,
+          "gate_reasons": [
+            "drawdown_exceeds_limit(|-0.40589333228337743|>0.25)"
+          ]
+        },
+        {
+          "label": "equity_conditioned",
+          "score": -39.86598361909216,
+          "gates_passed": false,
+          "gate_reasons": [
+            "drawdown_exceeds_limit(|-0.4030551797785364|>0.25)"
+          ]
+        }
+      ]
+    }
+  }
+}
