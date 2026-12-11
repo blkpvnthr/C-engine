@@ -1,0 +1,26 @@
+{
+  "account_id": "account02",
+  "status": "insufficient_data",
+  "data_available": false,
+  "observations": 0,
+  "time_span_ns": null,
+  "begin_equity": null,
+  "end_equity": null,
+  "peak_equity": null,
+  "simple_return": null,
+  "time_weighted_return": null,
+  "max_drawdown": null,
+  "capital_utilization_mean": null,
+  "turnover": null,
+  "order_count": 0,
+  "fill_count": 0,
+  "rejection_count": 0,
+  "fill_rate": null,
+  "closed_trade_count": 0,
+  "net_expectancy_per_trade": null,
+  "flows_available": false,
+  "suspected_unrecorded_flows": 0,
+  "notes": [
+    "No portfolio_metrics equity observations for this account (e.g. no local lakehouse/journal namespace); attribution withheld."
+  ]
+}
