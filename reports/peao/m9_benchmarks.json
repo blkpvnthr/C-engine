@@ -1,0 +1,15 @@
+{
+  "description": "PEAO-M9 local hot-path latency benchmarks (microseconds/op unless noted).",
+  "host": "Apple M-series dev (OCI ARM64 host inspection is external/not available here)",
+  "policy_resolve_us": 0.965,
+  "recommends_fractional_us": 1.794,
+  "build_observation_us": 0.365,
+  "inner_quantity_us": 0.0535,
+  "shadow_off_quantity_us": 0.0986,
+  "shadow_on_quantity_us": 3.159,
+  "shadow_off_overhead_us": 0.0451,
+  "attribution_11276_records_ms": 3.45,
+  "trading_loop_median_ms_baseline": 2.5,
+  "policy_lookup_fraction_of_loop_budget": 0.000386,
+  "conclusion": "Policy lookup and observation build are single-digit microseconds, ~1000x under the ~2.5ms trading-loop median; shadow-OFF overhead is negligible. PEAO policy lookup is non-blocking on the trading loop. Optimization runs asynchronously off-loop (M7 scheduler). OCI host CPU/memory budgets and systemd integration are external and not measured here."
+}
