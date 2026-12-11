@@ -4080,6 +4080,67 @@ def _build_database_identity(
     )
 
 
+def _maybe_wrap_peao_shadow(policy: Any, state: Any, instance: Any) -> Any:
+    """Wrap the sizing policy with the PEAO shadow recorder iff ``CENGINE_PEAO_MODE=shadow``.
+
+    DEFAULT-OFF: returns ``policy`` unchanged (byte-identical behavior) unless the account's PEAO
+    mode is explicitly ``shadow``. In shadow mode the wrapper records what the equity-conditioned
+    policy *would* recommend and returns the engine's quantity verbatim — it never changes order
+    flow and ``active`` is not env-selectable (M7 operator gate only). Best-effort: any failure
+    (import, attribute) is swallowed and the original policy returned, so PEAO can never break the
+    engine. See ``docs/peao/m8_runtime_integration.md``.
+    """
+    try:
+        from cengine.peao.runtime_shadow import (
+            PeaoMode,
+            ShadowQuantityPolicy,
+            resolve_peao_mode,
+        )
+
+        account_id = getattr(instance, "account_id", None) or os.environ.get(
+            "CENGINE_ACCOUNT", "account01"
+        )
+        mode = resolve_peao_mode(os.environ, account_id)
+        if mode is PeaoMode.OFF:
+            return policy
+
+        from cengine.peao.policy import (
+            EquityConditionedPolicy,
+            MandatoryConstraints,
+            PolicyCoefficients,
+        )
+
+        peao_policy = EquityConditionedPolicy(
+            account_id=account_id, version=0, created_ns=0,
+            coefficients=PolicyCoefficients(), constraints=MandatoryConstraints(),
+        )
+
+        def equity_fn() -> float:
+            return state.account.snapshot().equity_ticks / 10_000.0
+
+        def typical_price_fn(candidate: Any) -> float:
+            for attr in ("price", "reference_price", "last_price", "entry_price"):
+                v = getattr(candidate, attr, None)
+                if v:
+                    return float(v)
+            return 0.0
+
+        def sink(record: dict) -> None:
+            LOGGER.info("peao_shadow %s", record)
+
+        LOGGER.info(
+            "PEAO shadow mode ENABLED for %s (recommendations logged; engine quantity unchanged)",
+            account_id,
+        )
+        return ShadowQuantityPolicy(
+            inner=policy, peao_policy=peao_policy, account_id=account_id, mode=mode,
+            equity_fn=equity_fn, typical_price_fn=typical_price_fn, sink=sink,
+        )
+    except Exception as exc:  # noqa: BLE001 - PEAO must never break the engine
+        LOGGER.warning("PEAO shadow wrap skipped (ignored): %s", exc)
+        return policy
+
+
 def _engine_composition_root() -> None:
     """Engine composition root: run the paper engine and stream live.
 
@@ -4155,6 +4216,9 @@ def _engine_composition_root() -> None:
             risk_fraction=risk_fraction,
             fallback_shares=fallback_shares,
         )
+    # PEAO-M8: optionally wrap the sizing policy in the shadow recorder (default-OFF; returns the
+    # policy unchanged unless CENGINE_PEAO_MODE=shadow). Never alters order flow; best-effort.
+    quantity_policy = _maybe_wrap_peao_shadow(quantity_policy, state, instance)
     exit_provider = StrategyOwnedExitProvider(state.positions)
     execution_policy = ConfiguredExecutionPolicy(OrderType.MARKET, TimeInForce.DAY)
 
