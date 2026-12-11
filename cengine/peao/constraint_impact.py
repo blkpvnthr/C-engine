@@ -63,8 +63,13 @@ def quantize_allocation(
 
     if fractionable:
         shares = intended / price if price > 0 else 0.0
+    elif price > 0:
+        # Floor to whole shares, but tolerate float-epsilon shortfalls below an exact share
+        # boundary (e.g. 9.9999999998 -> 10) so IEEE-754 rounding never silently drops a share.
+        raw = intended / price
+        shares = float(math.floor(raw + 1e-9))
     else:
-        shares = float(math.floor(intended / price)) if price > 0 else 0.0
+        shares = 0.0
 
     deployed = shares * price
     cash_drag = ((intended - deployed) / intended) if intended > 0 else 0.0

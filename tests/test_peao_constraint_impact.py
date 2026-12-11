@@ -46,6 +46,16 @@ def test_min_notional_floor_excludes_small_allocations() -> None:
     assert r.deployed_notional == pytest.approx(0.0)
 
 
+def test_near_integer_share_count_does_not_lose_a_whole_share_to_float_error() -> None:
+    # A float-epsilon shortfall below an exact share boundary (e.g. 0.04999999999999999 weight
+    # that should be 0.05) must not drop a whole share: 9.9999999998 shares -> 10, not 9.
+    weight = 0.2 + (0.05 - 0.2) * 1.0  # == 0.04999999999999999 in IEEE-754, not exactly 0.05
+    r = quantize_allocation(equity=100_000.0, price=500.0, target_weight=weight,
+                            min_notional=0.10, fractionable=False)
+    assert r.shares == 10
+    assert r.cash_drag == pytest.approx(0.0, abs=1e-9)
+
+
 def test_fractional_capability_removes_the_small_account_penalty() -> None:
     # Same $821 / $500 / 20% case but WITH fractional orders: full $164.20 deployed, no drag.
     r = quantize_allocation(equity=821.0, price=500.0, target_weight=0.20,
