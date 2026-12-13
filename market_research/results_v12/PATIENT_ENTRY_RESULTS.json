@@ -1,0 +1,117 @@
+{
+  "version": "12-patient-entry-mechanism-probe",
+  "symbol": "SPY",
+  "window": "first-hour pilot",
+  "expiry_s": 60,
+  "hold_min": 30,
+  "sessions": 3,
+  "signals": 2,
+  "fills": 2,
+  "fill_rate": 1.0,
+  "mean_spread_bps": 0.35649430292510054,
+  "mean_entry_cost_market_bps": 0.17824715146255027,
+  "mean_entry_cost_patient_bps": -0.17824715146255027,
+  "mean_market_net_bps": -16.875686885391428,
+  "mean_patient_net_bps": -16.51976461900906,
+  "adverse_selection_bps": -0.21436803933405457,
+  "per_signal": [
+    {
+      "date": "2024-06-03",
+      "signal": true,
+      "or_high": 529.16,
+      "spread_bps": 0.5670809508052118,
+      "filled": true,
+      "market_entry": 529.04,
+      "patient_entry": 529.01,
+      "entry_cost_market_vs_mid_bps": 0.2835404754026059,
+      "entry_cost_patient_vs_mid_bps": -0.2835404754026059,
+      "market_fwd_bps": -15.877816422197322,
+      "patient_fwd_bps": -15.311619818150213,
+      "fwd_from_fill_bps": -15.877816422197322,
+      "fwd_from_decision_bps": -15.594726147156734
+    },
+    {
+      "date": "2025-12-11",
+      "signal": true,
+      "or_high": 685.36,
+      "spread_bps": 0.14590765504498923,
+      "filled": true,
+      "market_entry": 685.37,
+      "patient_entry": 685.36,
+      "entry_cost_market_vs_mid_bps": 0.07295382752249462,
+      "entry_cost_patient_vs_mid_bps": -0.07295382752249462,
+      "market_fwd_bps": -17.873557348585535,
+      "patient_fwd_bps": -17.727909419867906,
+      "fwd_from_fill_bps": -17.9463797191326,
+      "fwd_from_decision_bps": -17.800733915505074
+    }
+  ],
+  "caveat": "MECHANISM PROBE (n=2 signals) \u2014 validates the fill model, NOT a test. Decisive version needs the surgical bounded tick retrieval (PATIENT_ENTRY_EXPERIMENT.md).",
+  "cost_reframing": {
+    "measured_spy_round_trip_spread_bps": 0.35649430292510054,
+    "assumption_in_config_bps": 12.0,
+    "finding": "Real SPY round-trip SPREAD ~0.36 bps vs the 12 bps config assumption (~34x smaller). The 12 bps was a blanket, instrument-blind, size-blind assumption dominated by slippage/impact that are negligible for liquid ETFs at small size. At realistic liquid-instrument cost, several setups' positive GROSS OOS becomes net-positive.",
+    "setups": {
+      "OR_breakout_1x": {
+        "gross_eval_bps": -0.9058532421194568,
+        "net_bps": {
+          "measured_spread_market_0.36": -1.26,
+          "patient_entry_0.14": -1.05,
+          "1bps": -1.91,
+          "2bps": -2.91,
+          "4bps": -4.91,
+          "assumed_12bps": -12.91
+        }
+      },
+      "OR_breakout_0.5x_tightstop": {
+        "gross_eval_bps": 0.22702439612714667,
+        "net_bps": {
+          "measured_spread_market_0.36": -0.13,
+          "patient_entry_0.14": 0.08,
+          "1bps": -0.77,
+          "2bps": -1.77,
+          "4bps": -3.77,
+          "assumed_12bps": -11.77
+        }
+      },
+      "IB_breakout_1x": {
+        "gross_eval_bps": 1.9257278951389523,
+        "net_bps": {
+          "measured_spread_market_0.36": 1.57,
+          "patient_entry_0.14": 1.78,
+          "1bps": 0.93,
+          "2bps": -0.07,
+          "4bps": -2.07,
+          "assumed_12bps": -10.07
+        }
+      },
+      "IB_breakout_0.5x": {
+        "gross_eval_bps": 0.3163838934117689,
+        "net_bps": {
+          "measured_spread_market_0.36": -0.04,
+          "patient_entry_0.14": 0.17,
+          "1bps": -0.68,
+          "2bps": -1.68,
+          "4bps": -3.68,
+          "assumed_12bps": -11.68
+        }
+      },
+      "prior_high_breakout": {
+        "gross_eval_bps": 1.1194309628815537,
+        "net_bps": {
+          "measured_spread_market_0.36": 0.76,
+          "patient_entry_0.14": 0.98,
+          "1bps": 0.12,
+          "2bps": -0.88,
+          "4bps": -2.88,
+          "assumed_12bps": -10.88
+        }
+      }
+    },
+    "net_positive_at_measured_spread": [
+      "IB_breakout_1x",
+      "prior_high_breakout"
+    ],
+    "caveat": "Spread measured on SPY only (n=2 moments, but SPY tightness is well-known/robust); slippage/impact AT REALISTIC SIZE and per-instrument spreads are NOT yet measured (need the surgical bounded tick retrieval); evaluation window is exploratory. This REOPENS the economic question \u2014 it does not certify an edge."
+  }
+}
