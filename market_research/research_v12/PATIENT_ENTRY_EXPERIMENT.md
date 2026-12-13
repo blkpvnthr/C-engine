@@ -90,6 +90,35 @@ slippage-at-realistic-size, re-net each setup per instrument, apply BH-FDR, and 
 claim — validate on a genuine **forward untouched holdout**. If the net-positive survives real
 per-instrument costs and the forward holdout, theoretical→economic gates (G3) would advance.
 
+## DECISIVE EXPERIMENT RESULTS (`surgical_spread.py` → `SURGICAL_SPREAD_RESULTS.json`)
+
+Surgical ±60 s tick retrieval around each IB_breakout_1x decision, liquid core SPY/QQQ/IWM/SOXX, 30
+sampled sessions across validation+evaluation, 63 events, 126 API calls (bounded — no backfill). Raw
+SIP quotes are unadjusted vs split-adjusted bars → 13 scale-mismatch events handled with spread-only cost
+(slippage term excluded there; slippage-at-realistic-SIZE still unmeasured).
+
+**Measured real round-trip spreads:** SPY **0.27**, QQQ **0.36**, IWM **0.47**, SOXX **2.19** bps — the
+12 bps config assumption is firmly refuted for the liquid core. Passive fill rate ~98%.
+
+**Net at measured cost (per instrument, market / patient):** SPY +0.68/+1.29, QQQ +4.19/+4.36,
+IWM +5.75/+6.76, SOXX −2.63/+0.66 bps. **Pooled: gross +3.16, market-net +2.23 (p=0.78), patient-net
++3.41 (p=0.67).**
+
+**Chronological holdout (last third of sampled sessions, n=18): gross −33.6, market-net −34.8,
+patient-net −33.0 bps.**
+
+### Conclusion — the reframing was right; the edge still is not real
+1. The cost reframing is **confirmed**: liquid-core spreads are ~0.3–0.5 bps, not 12 bps; patient entry
+   captures the spread with ~98% fill. The earlier "nothing survives cost" verdict was partly a
+   12 bps-assumption artifact.
+2. **But even at the correct tiny costs there is no deployable edge:** the pooled net is **not
+   statistically significant** (p=0.78), and the gross edge is **not time-stable** — it reverses to
+   ≈ −34 bps in the chronological holdout. The binding limitation is a **weak, non-stationary signal**,
+   not merely cost.
+3. **Recommendation:** do not train or scale on this setup/universe/horizon. The honest next direction is
+   a different horizon, universe, or objective — and any future claim still requires a genuine untouched
+   forward holdout (the last-third split here is within-sample historical, n=18, noisy).
+
 ## Caveats
 Level 1 cannot establish queue position or hidden/iceberg liquidity; the trade-through rule is a
 conservative lower bound on fills (it may understate fills that would occur at-touch with good queue
