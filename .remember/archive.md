@@ -1,7 +1,10 @@
 # Archive
 
+## Week of 2026-12-08
+Trade engines live (account01 paper; trade.py/trade2.py ARM64 portable, Metal-OFF macOS). GLACIAL M1 foundation (Supabase RLS, FastAPI, OCI); auth hardened (fail-closed gateway, LoginGate pwd+magic-link, TOTP 74✓); event-integrity v2.1+test-isolation, dynamic notional-cap. ATLAS C-Engine defect fixed (E56 live-qual'd, 537 PMTDE ✓). Observatory CP0–CP5 (types/quantum-math, 7 API routes, WS proxy+persistence+e2e; 105 pytest/62 vitest/4 Playwright ✓); 12-qubit API reconciled; CP6/7 launched.
+
 ## Week of 2026-12-01
-Session-gate routing bug fixed (PR #14, ExecutionEligibility + NYSE calendar gating); M9 ATPI delivered (1,222✓). M10 Account02 canonical converged (1710✓, frozen); G3/G8 LIVE verified; baseline authorized (1.4GB lakehouse). M10/CASPI RC delivered (8/8 gates ✓, 1949 tests); M11.4 Quantity validated (1e-9 scale, 1840 tests). Five parallel workstreams converged (1861 passed). P0 SessionAwareEligibility defect fixed. ExecutionAcceptance contract implemented. Dynamic-universe-rotation P1-P4 complete (1,009✓).
+Session-gate routing fixed (ExecutionEligibility + NYSE calendar, account-scoped runtime, protective-exit TDD, 1254✓). M9 ATPI delivered (1,222✓); M10 Account02 canonical converged (1710✓); M10/CASPI RC (8/8 gates ✓, 1949 tests); M11.4 Quantity (1e-9 scale, 1840 tests); 5 workstreams (1861✓). ExecutionAcceptance contract implemented. Linux ARM64 discovery_bindings portability validated (Metal-OFF); OCI deploy v2.1 (account-aware identity, 1908✓). Trade.py ready paper; Dashboard shipped (OCI integration, React account-switching); GLACIAL M0 commenced.
 
 ## Week of 2026-11-16
 Paper engine live with streaming metrics, intraday P&L, event-loop saturation journaling. GPU portfolio optimization (5 modules, 638✓) and execution engine (microstructure/TCA, 82✓) integrated; adaptive lakehouse (DuckDB, 5 gold datasets) validated on 262k bars. M7 cert validated (894✓, 23-symbol 5m), M8 P0 audit completed, dynamic-universe-rotation Decision Core shipped (26✓).
