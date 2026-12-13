@@ -1,0 +1,81 @@
+{
+  "version": "12-edge-search",
+  "liquid_core": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA",
+    "VTI",
+    "RSP",
+    "XLK",
+    "XLF",
+    "XLV",
+    "XLY",
+    "XLP",
+    "XLE",
+    "XLI"
+  ],
+  "setups": [
+    "IB_breakout_1x",
+    "prior_high_breakout",
+    "IB_breakout_0.5x"
+  ],
+  "policy": "Bayesian decay-aware adaptive overlay (trade iff decayed posterior net-mean lower-CI>0), half-life tuned on validation, evaluated on holdout, BH-FDR",
+  "costs": {
+    "1.0bps": {
+      "best_half_life": 20,
+      "pooled_adaptive_ev_mean_bps": 0.0,
+      "pooled_adaptive_ev_p": 1.0,
+      "per_setup": {
+        "IB_breakout_1x": {
+          "adaptive_ev_mean_bps": 0.0,
+          "adaptive_ev_p": 1.0,
+          "always_take_ev_mean_bps": -8.992073123016914,
+          "ev_take_rate": 0.0
+        },
+        "IB_breakout_0.5x": {
+          "adaptive_ev_mean_bps": 0.0,
+          "adaptive_ev_p": 1.0,
+          "always_take_ev_mean_bps": -5.5360388064224075,
+          "ev_take_rate": 0.0
+        },
+        "prior_high_breakout": {
+          "adaptive_ev_mean_bps": 0.0,
+          "adaptive_ev_p": 1.0,
+          "always_take_ev_mean_bps": -4.215334746547445,
+          "ev_take_rate": 0.0
+        }
+      },
+      "any_fdr_significant_positive": false,
+      "beats_cash": false
+    },
+    "2.0bps": {
+      "best_half_life": 20,
+      "pooled_adaptive_ev_mean_bps": 0.0,
+      "pooled_adaptive_ev_p": 1.0,
+      "per_setup": {
+        "IB_breakout_1x": {
+          "adaptive_ev_mean_bps": 0.0,
+          "adaptive_ev_p": 1.0,
+          "always_take_ev_mean_bps": -9.992073123016915,
+          "ev_take_rate": 0.0
+        },
+        "IB_breakout_0.5x": {
+          "adaptive_ev_mean_bps": 0.0,
+          "adaptive_ev_p": 1.0,
+          "always_take_ev_mean_bps": -6.536038806422406,
+          "ev_take_rate": 0.0
+        },
+        "prior_high_breakout": {
+          "adaptive_ev_mean_bps": 0.0,
+          "adaptive_ev_p": 1.0,
+          "always_take_ev_mean_bps": -5.215334746547445,
+          "ev_take_rate": 0.0
+        }
+      },
+      "any_fdr_significant_positive": false,
+      "beats_cash": false
+    }
+  },
+  "verdict": "Liquid-core decay-aware adaptive overlay @1bps: pooled holdout net +0.00 bps/day (p=1.000), FDR-significant-positive=False. No FDR-significant positive holdout edge even for the liquid-core decay-aware overlay at realistic cost => the methods do NOT surface a durable trainable edge; RL training gate stays CLOSED. Training now would be fitting a decayed/absent signal."
+}
