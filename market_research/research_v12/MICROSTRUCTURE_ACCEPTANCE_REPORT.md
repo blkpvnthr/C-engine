@@ -4,28 +4,31 @@
 **Controls preserved:** V10/V11.1, the V11.1 checkpoint, V11.2 execution core, and the V12 statistical/
 campaign engines are untouched. No brokerage/live trading; no fabricated data; no Level 2 claims.
 
-## Headline — the mandated L1-M0 gate exposes a hard data blocker
+## Headline — entitlement CONFIRMED, bounded real-tick pilot run, L1-M4 shows no edge
 
-The extension's own first step requires verifying SIP entitlement and existing quote/trade coverage
-before any backfill, and instructs: *"If historical SIP quote and trade coverage is insufficient, report
-the exact blocker … rather than fabricating observations."*
+Credentials were provided in `.env` (`ALPACA_API_KEY`/`ALPACA_SECRET_KEY`). **SIP entitlement is
+CONFIRMED** (real SPY quotes/trades returned). A **resource-bounded real-tick pilot** was ingested
+(SPY first hour, 3 regime-spanning sessions: 2024-06-03 / 2024-12-09 / 2025-12-11 →
+647k / 247k / 2.14M quotes + 123k / 81k / 286k trades), written to partitioned Parquet (gitignored;
+never committed). The probe established throughput (~7k quotes/s) and storage (~45 B/event), from which
+a **full universe×history backfill is ~1.5 TB / ~weeks — infeasible in-session**, so a staged plan is
+used (`QUOTE_TRADE_COVERAGE.json`).
 
-**Blocker (L1-M0):** there is **no Level 1 tick data** available —
-- `market_data/quotes/` and `market_data/trades/` are empty; the only local SIP data is **minute bars**.
-- **No Alpaca credentials** are present (`APCA_*` / `ALPACA_*` absent), so SIP entitlement cannot be
-  verified and no backfill can run. (Disk is ample: 2.8 TB free.)
-
-Per the spec I do **not** fabricate ticks, do **not** purchase a subscription, and do **not** enable live
-trading. Tick-data-dependent milestones (L1-M4 predictive utility, L1-M5 feature optimization on real
-data, L1-M8/M9 training/ablation) are **BLOCKED** and reported; a clearly-labelled **bar-only control**
-remains the operative evaluation.
+**L1-M4 predictive-utility test on the REAL ticks** (2,124 samples; 5s decisions, 30s trailing OFI, 30s
+forward midpoint return): OFI→forward-return **in-sample R²=0.0004, OOS R²=−93.7** (does not generalize),
+**sign-accuracy 47.6%** (worse than chance); microprice-deviation R²=0.003. **No stable short-horizon
+directional edge** — consistent with the minute-bar directional-edge gate (≈51%) and the V11.2 no-edge
+result. A single-symbol, first-hour, 3-session pilot is **not a certification**, but it is a genuine
+real-data negative that does **not** justify the large backfill or full training. No ticks were
+fabricated; no subscription purchased; no live trading; credentials never logged or committed.
 
 ## What was built and verified (no real ticks required)
 
 | L1 milestone | Status | Evidence |
 |---|---|---|
-| L1-M0 infra/entitlement audit | ✅ | `QUOTE_TRADE_COVERAGE.json` (BLOCKED), `INGESTION_REGISTRY.json` |
-| L1-M1 historical ingestion client | ✅ built, ⛔ not-run | `ingestion.py` — resumable/paginated/backoff/checkpoint/dedup/checksum; runs when creds provided; never logs creds |
+| L1-M0 infra/entitlement audit | ✅ | SIP entitlement CONFIRMED; `QUOTE_TRADE_COVERAGE.json` (probe + staged plan) |
+| L1-M1 historical ingestion | ✅ built + bounded pilot run | `ingestion.py` + `l1_pilot.py` — real SPY first-hour × 3 sessions ingested to Parquet; resumable/backoff/dedup/checksum; never logs creds |
+| L1-M4 predictive utility (REAL ticks) | ✅ run — **NO EDGE** | `l1_m4_utility.py` → `STATISTICAL_TARGET_CONDITIONING.json`: OFI OOS R²=−93.7, sign-acc 47.6% |
 | L1-M2 event normalization + quote state | ✅ | `quote_state.py`, `EVENT_NORMALIZATION_SPEC.md`; validity/locked/crossed/stale + as-of joins |
 | L1-M3 feature extraction | ✅ verified | QI, OFI (Cont–Kukanov–Stoikov), Lee–Ready classifier, microprice, liquidity, price-impact; **12 synthetic tests pass** (exact math + causality + no-future-leakage) |
 | L1-M3 multiscale aggregation | ✅ | `aggregation.py` — {1s..5m} causal windows + validity masks; 144-feature registry |

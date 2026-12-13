@@ -1,6 +1,19 @@
 {
-  "version": "12-L1-statistical_target_conditioning",
-  "status": "BLOCKED",
-  "blocker": "BLOCKED on Level 1 tick data: no Alpaca credentials and no local quote/trade archive. Not fabricated.",
-  "compares": "P(target|structure) vs P(target|structure+microstructure)"
+  "version": "12-L1-M4-predictive-utility",
+  "data": "REAL SIP SPY first-hour pilot",
+  "sessions": 3,
+  "samples": 2124,
+  "cadence": "5s decisions, 30s trailing OFI, 30s forward midpoint return",
+  "ofi_forward_return": {
+    "beta": 4.856968038286385e-06,
+    "r2": 0.0003587145376663381,
+    "oos_r2": -93.69973912178158,
+    "sign_accuracy": 0.4755178907721281
+  },
+  "microprice_dev_forward_return": {
+    "beta": 1.4862274443153214e-05,
+    "r2": 0.0033588378601767666
+  },
+  "caveat": "single-symbol, few-session PILOT \u2014 not a certification; purges/embargo and multi-symbol out-of-sample required before any economic claim.",
+  "verdict": "OFI shows in-sample R\u00b2=0.0004, OOS R\u00b2=-93.6997, sign-accuracy=0.476 vs 30s forward midpoint return. Weak/negligible short-horizon skill on this pilot \u2014 does not yet justify a large backfill; consistent with the minute-bar no-edge gate."
 }

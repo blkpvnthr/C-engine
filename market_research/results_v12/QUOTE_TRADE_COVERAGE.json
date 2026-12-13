@@ -1,19 +1,71 @@
 {
-  "version": "12-L1-quote-trade-coverage",
-  "representative_universe": [
-    "SPY",
-    "QQQ",
-    "IWM",
-    "TQQQ",
-    "SQQQ",
-    "TNA",
-    "TZA",
-    "SOXL",
-    "SOXS"
+  "version": "12-L1-coverage-and-plan",
+  "sip_entitlement": "CONFIRMED (SPY quotes returned)",
+  "measured_probe": {
+    "spy_opening_minute_quotes": 18377,
+    "spy_opening_minute_trades": 10704,
+    "quote_download_events_per_s": 7073,
+    "parquet_bytes_per_event": 45
+  },
+  "full_backfill_estimate": {
+    "note": "Opening minute is peak; full-day ~3M SPY quotes. 9 symbols x 838 sessions ~1.5 TB and ~weeks of download at ~7k quotes/s \u2014 INFEASIBLE in-session; staged plan required.",
+    "est_tb": 1.5,
+    "est_download_days": 40
+  },
+  "staged_plan": [
+    "(1) SPY first-hour pilot (this run) to prove pipeline + L1-M4 utility on real ticks",
+    "(2) expand to SPY+QQQ full sessions over a bounded regime-spanning sample",
+    "(3) add representative universe first-hour over validation window",
+    "(4) full backfill ONLY if L1-M4 shows incremental edge \u2014 background, multi-day, resumable"
   ],
-  "credentials_present": false,
-  "local_quote_archive": [],
-  "local_trade_archive": [],
-  "status": "BLOCKED",
-  "blocker": "No Alpaca credentials in environment (APCA_API_KEY_ID/SECRET or ALPACA_*). Cannot verify SIP entitlement or backfill quotes/trades. No local tick archive exists. NOT fabricating ticks. Provide creds to unblock L1-M1; until then a clearly-labelled bar-only control is used."
+  "pilot_manifest": [
+    {
+      "symbol": "SPY",
+      "day": "2024-06-03",
+      "kind": "quotes",
+      "events": 647767,
+      "seconds": 135.8,
+      "window": "09:30-10:30 ET"
+    },
+    {
+      "symbol": "SPY",
+      "day": "2024-06-03",
+      "kind": "trades",
+      "events": 123128,
+      "seconds": 2.9,
+      "window": "09:30-10:30 ET"
+    },
+    {
+      "symbol": "SPY",
+      "day": "2024-12-09",
+      "kind": "quotes",
+      "events": 247353,
+      "seconds": 87.7,
+      "window": "09:30-10:30 ET"
+    },
+    {
+      "symbol": "SPY",
+      "day": "2024-12-09",
+      "kind": "trades",
+      "events": 81301,
+      "seconds": 1.7,
+      "window": "09:30-10:30 ET"
+    },
+    {
+      "symbol": "SPY",
+      "day": "2025-12-11",
+      "kind": "quotes",
+      "events": 2141280,
+      "seconds": 413.9,
+      "window": "09:30-10:30 ET"
+    },
+    {
+      "symbol": "SPY",
+      "day": "2025-12-11",
+      "kind": "trades",
+      "events": 286146,
+      "seconds": 6.2,
+      "window": "09:30-10:30 ET"
+    }
+  ]
 }

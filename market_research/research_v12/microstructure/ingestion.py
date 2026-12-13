@@ -22,9 +22,41 @@ REP = ["SPY", "QQQ", "IWM", "TQQQ", "SQQQ", "TNA", "TZA", "SOXL", "SOXS"]
 
 
 def credentials():
-    key = os.getenv("APCA_API_KEY_ID") or os.getenv("ALPACA_API_KEY_ID")
-    sec = os.getenv("APCA_API_SECRET_KEY") or os.getenv("ALPACA_API_SECRET_KEY")
+    key = (os.getenv("APCA_API_KEY_ID") or os.getenv("ALPACA_API_KEY_ID")
+           or os.getenv("ALPACA_API_KEY"))
+    sec = (os.getenv("APCA_API_SECRET_KEY") or os.getenv("ALPACA_API_SECRET_KEY")
+           or os.getenv("ALPACA_SECRET_KEY"))
     return (key, sec) if key and sec else (None, None)
+
+
+def probe_resources(symbol="SPY", day="2024-06-03"):
+    """Resource-bounded probe: fetch ONE trading day of quotes+trades for one symbol and measure event
+    counts, in-memory bytes and ingestion throughput (for a bounded acquisition plan). Requires creds."""
+    key, sec = credentials()
+    if not key:
+        return dict(status="BLOCKED", reason="no credentials")
+    import datetime as dt
+    import pandas as pd
+    from alpaca.data.historical import StockHistoricalDataClient
+    from alpaca.data.requests import StockQuotesRequest, StockTradesRequest
+    client = StockHistoricalDataClient(key, sec)
+    start = dt.datetime.fromisoformat(day + "T13:30:00+00:00")   # ~09:30 ET
+    end = dt.datetime.fromisoformat(day + "T13:31:00+00:00")     # 1 minute — bounded probe
+    out = dict(symbol=symbol, day=day, probe_window="09:30-09:31 ET (1 minute)")
+    for kind, Req, getter in (("quotes", StockQuotesRequest, "get_stock_quotes"),
+                              ("trades", StockTradesRequest, "get_stock_trades")):
+        t0 = time.perf_counter()
+        res = getattr(client, getter)(Req(symbol_or_symbols=symbol, feed="sip", start=start, end=end,
+                                           limit=200000))
+        rows = res.data.get(symbol, [])
+        secs = time.perf_counter() - t0
+        df = pd.DataFrame([r.model_dump() for r in rows]) if rows else pd.DataFrame()
+        nbytes = int(df.memory_usage(deep=True).sum()) if len(df) else 0
+        out[kind] = dict(events=len(rows), seconds=round(secs, 2),
+                         events_per_s=round(len(rows) / secs, 1) if secs > 0 else None,
+                         inmem_bytes=nbytes,
+                         est_parquet_bytes_per_event=round(nbytes / max(len(rows), 1) * 0.3, 2))
+    return out
 
 
 def sha256_file(p):
@@ -85,11 +117,15 @@ def backfill(symbol, start, end, kind="quotes", chunk_days=1, max_retries=6):
                 else:
                     req = StockTradesRequest(symbol_or_symbols=symbol, feed="sip", start=cur, end=nxt)
                     res = client.get_stock_trades(req)
-                df = pd.DataFrame([r.model_dump() for r in res.data.get(symbol, [])])
+                df = res.df
+                if len(df) and isinstance(df.index, pd.MultiIndex):
+                    df = df.xs(symbol, level=0)
+                df = df.reset_index()
                 if len(df):
-                    df = df.drop_duplicates()
-                    f = outdir / f"{tag}.parquet"
-                    df.to_parquet(f, compression="zstd")
+                    subset = [c for c in ("timestamp", "bid_price", "ask_price", "bid_size",
+                                          "ask_size", "price", "size") if c in df.columns]
+                    df = df.drop_duplicates(subset=subset)
+                    df.to_parquet(outdir / f"{tag}.parquet", compression="zstd")
                 done.add(tag)
                 ckpt.write_text(json.dumps({"done": sorted(done)}))
                 break
