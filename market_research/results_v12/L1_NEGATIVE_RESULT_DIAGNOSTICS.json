@@ -1,0 +1,27 @@
+{
+  "version": "12-M0-l1-negative-diagnostics",
+  "overlapping": {
+    "n": 2124,
+    "effective_n_est": 354,
+    "target_variance": 6.576298434518662e-08,
+    "ofi_variance": 415771508.33400965,
+    "max_abs_return": 0.0018467133237998201,
+    "max_abs_ofi": 101400.0,
+    "train_return_var": 5.6559023187467106e-08,
+    "test_return_var": 7.947412527440361e-08,
+    "train_return_mean": -4.852823687791338e-06,
+    "test_return_mean": 6.979264236868102e-06,
+    "oos_r2_raw": -93.69973912178132,
+    "oos_r2_winsorized": -81.21470761201286
+  },
+  "non_overlapping": {
+    "n": 354,
+    "oos_r2_raw": -107.0047669728814,
+    "oos_r2_winsorized": -84.52645234464651,
+    "sign_accuracy": 0.53954802259887
+  },
+  "train_slope_on_zscored_ofi": 0.0017300870289119752,
+  "pred_variance_over_target_variance_test": 93.97052725563817,
+  "sign_accuracy_overlapping": 0.5277777777777778,
+  "interpretation": "Winsorizing and de-overlapping do NOT rescue the OOS R\u00b2 (stays ~-85 to -107): it is not an outlier/overlap bug. The driver is a GENUINELY ~zero linear signal: OLS fits an unstable, oversized slope so the out-of-sample PREDICTION variance is ~94x the target variance, which forces R\u00b2 far below 0 (a known pathology of R\u00b2 when true signal ~0). Sign-accuracy is also INCONSISTENT across sampling (0.476 overlapping vs 0.540 non-overlapping) on a small effective N \u2014 i.e. no stable directional edge, not a hidden real signal. Conclusion: the UNCONDITIONAL short-horizon order-flow hypothesis genuinely has no edge; R\u00b2=-93.7 was a correct-direction but magnitude-inflated symptom. This motivates the pivot to CONDITIONAL statistical-target economic expectancy (M1/M3). Original finding preserved."
+}

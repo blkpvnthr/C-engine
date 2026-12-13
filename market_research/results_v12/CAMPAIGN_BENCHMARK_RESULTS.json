@@ -1,0 +1,36 @@
+{
+  "version": "12-M4-campaign-benchmarks",
+  "setup": "IB_breakout_1x",
+  "phase": "evaluation (exploratory)",
+  "realistic_round_trip_bps": 11.999999999999998,
+  "policies": {
+    "A_cash": {
+      "policy": "cash",
+      "n": null,
+      "gross_mean_bps": 0.0,
+      "net_mean_bps": 0.0
+    },
+    "B_single_entry": {
+      "policy": "single_entry_full_size",
+      "n": 5658,
+      "gross_mean_bps": 1.9257278951389585,
+      "gross_median_bps": 0.0,
+      "net_mean_bps": -10.07427210486104,
+      "downside_var": 7.862725090028917e-05,
+      "cvar5_bps": -273.0699983769729,
+      "win_rate": 0.49946977730646874
+    },
+    "H_theoretical_average_campaign": {
+      "policy": "tester+add+partial (theoretical-avg)",
+      "n": 5658,
+      "gross_mean_bps": 1.0309796193720124,
+      "gross_median_bps": -1.781269941128739,
+      "net_mean_bps": -10.969020380627986,
+      "downside_var": 2.76496211861761e-05,
+      "cvar5_bps": -161.27890215502677,
+      "win_rate": 0.47172145634499824
+    }
+  },
+  "note": "Campaign accounting from actual fills (campaign.py). Theoretical-average reduction is NOT rewarded; only realized economic P&L. Gross>0 but net-of-cost<0 for both.",
+  "verdict": "Gross: B=1.93bps, H=1.03bps. Net of 12bps cost: B=-10.07bps, H=-10.97bps. Theoretical-average campaign structure changes the payoff/variance profile but neither policy is net-positive after realistic cost; cash (A=0) dominates net. Consistent with the M3 gate."
+}

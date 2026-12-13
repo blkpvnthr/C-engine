@@ -1,0 +1,25 @@
+{
+  "version": "12-rl-feature-admission",
+  "admitted_minute_bar_statistical": [
+    "ib_high/low/width",
+    "or_high/low/width",
+    "prior_high/low/close",
+    "daily_range",
+    "distance_to_target_bps",
+    "distance_to_stop_bps",
+    "range_realized_vs_expected",
+    "time_of_day"
+  ],
+  "admitted_campaign": [
+    "theoretical_break_even",
+    "realized/unrealized P&L",
+    "tester/core/tactical",
+    "campaign_mfe/mae",
+    "distance_from_break_even",
+    "downside_exposure"
+  ],
+  "microstructure": "EXECUTION-only (not admitted as directional predictors)",
+  "ddqn_vs_sac": "DDQN: discrete setup-selection/abstention on statistical structure; SAC: sizing/stop/target on distance-to-target/stop + campaign state + downside risk",
+  "gate": "admission is provisional; full RL training GATED until a net-of-cost positive expectancy is shown",
+  "status": "provisional registry; no training launched"
+}

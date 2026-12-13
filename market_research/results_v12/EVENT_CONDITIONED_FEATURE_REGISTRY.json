@@ -1,0 +1,33 @@
+{
+  "version": "12-event-conditioned-feature-registry",
+  "events": [
+    "OR_breakout",
+    "IB_breakout",
+    "prior_high_approach",
+    "gap",
+    "breakout_retest",
+    "pullback",
+    "failed_breakout"
+  ],
+  "minute_bar_features": [
+    "or_high/low/mid/width",
+    "ib_high/low/mid/width/std",
+    "daily_range",
+    "prior_high/low/close",
+    "gap_size",
+    "distance_to_target_bps",
+    "distance_to_stop_bps",
+    "bars_since_breakout",
+    "range_realized_vs_expected"
+  ],
+  "microstructure_features_conditional": [
+    "OFI(1s..5m)",
+    "microprice_dev",
+    "QI",
+    "trade_signed_imbalance",
+    "spread_bps",
+    "depth"
+  ],
+  "causal_rule": "features available only at/after the event's completion bar; no future information",
+  "status": "minute-bar features computed (statistics.py); microstructure features EXECUTION-only pending utility"
+}

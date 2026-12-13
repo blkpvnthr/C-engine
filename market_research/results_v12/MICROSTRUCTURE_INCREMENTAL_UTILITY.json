@@ -1,0 +1,12 @@
+{
+  "version": "12-microstructure-incremental-utility",
+  "l1_m4_real_tick_result": {
+    "samples": 2124,
+    "ofi_oos_r2": -93.7,
+    "sign_accuracy": 0.476,
+    "diagnosed": "unstable-OLS-slope on ~zero signal (pred var 94x target var); not an outlier/overlap bug"
+  },
+  "incremental_predictive_utility": "NOT demonstrated for short-horizon direction",
+  "reframe": "Microstructure retained as an EXECUTION/confirmation input (reduce effective spread paid / adverse selection), per spec M2 \u2014 NOT as a standalone directional predictor. This is the only channel by which the ~2-4bps gross conditional edge could plausibly become net-positive.",
+  "further_data": "bounded event-window SIP retrieval only if an execution-timing experiment is authorized"
+}
