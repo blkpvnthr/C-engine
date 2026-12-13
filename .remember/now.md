@@ -1,5 +1,5 @@
 
 ## 09:20 | feature/peao
-Completed PEAO-M0 reconciliation: 3 parallel audits (sizing/risk; opt/RL/ATLAS; acct/attrs/gateway), 1908 tests passed, identified fractional-orders dead-data + missing TWR + worktree-branch-integration gap; tag pre-peao-m0-baseline.
-## 09:08 | worktree-marketdata
-M7 Market Data screener + universe builder: approved design w/ 1/10/∞-tier limits + 30-symbol cap; mapped FE/BE/Supabase/OCI+Alpaca; tunnel + endpoints verified; isolated-worktree impl starting.
+CP7.1/7.2: ATLAS background scheduler (276 cargo pass), GLACIAL autonomous observation + scientific interpretation (15 algos, 33 gloss entries, 11 modules), page restructure (8 sections); 117 vitest + 15 Playwright all pass; afd1698 & 09ebc69 tagged.
+## 09:24 | worktree-marketdata
+M7 Market-Data + Universe: spec approved w/ refinements, 3-tier recon done, contracts (Envelope+models+errors+policies+migrations+TS) @26c798f (m7-0-contracts-local), 17 tests green, M7.1/2/4 workstreams parallel.
