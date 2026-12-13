@@ -1,36 +1,107 @@
 {
-  "version": "12-M4-campaign-benchmarks",
+  "version": "12-M11-reference-policies-A-H",
   "setup": "IB_breakout_1x",
   "phase": "evaluation (exploratory)",
   "realistic_round_trip_bps": 11.999999999999998,
+  "exposure_matched": "returns per $ of average deployed capital",
   "policies": {
     "A_cash": {
-      "policy": "cash",
-      "n": null,
+      "n": 5658,
       "gross_mean_bps": 0.0,
-      "net_mean_bps": 0.0
+      "net_mean_bps": 0.0,
+      "cvar5_bps": 0.0,
+      "downside_var": 0.0,
+      "win_rate": 0.0,
+      "avg_deployed_units": 0.0,
+      "avg_duration_bars": 0.0,
+      "partial_rate": 0.0
     },
-    "B_single_entry": {
-      "policy": "single_entry_full_size",
+    "B_target_only": {
+      "n": 5658,
+      "gross_mean_bps": 2.1291927685398377,
+      "net_mean_bps": -9.870807231460162,
+      "cvar5_bps": -302.55487848224834,
+      "downside_var": 0.00010901660772951042,
+      "win_rate": 0.5104277129727819,
+      "avg_deployed_units": 1.0,
+      "avg_duration_bars": 237.79551078119476,
+      "partial_rate": 0.0
+    },
+    "C_fixed_stop": {
       "n": 5658,
       "gross_mean_bps": 1.9257278951389585,
-      "gross_median_bps": 0.0,
       "net_mean_bps": -10.07427210486104,
-      "downside_var": 7.862725090028917e-05,
       "cvar5_bps": -273.0699983769729,
-      "win_rate": 0.49946977730646874
+      "downside_var": 7.862725090028917e-05,
+      "win_rate": 0.49946977730646874,
+      "avg_deployed_units": 1.0,
+      "avg_duration_bars": 216.88794627076706,
+      "partial_rate": 0.0
     },
-    "H_theoretical_average_campaign": {
-      "policy": "tester+add+partial (theoretical-avg)",
+    "D_trailing_stop": {
       "n": 5658,
-      "gross_mean_bps": 1.0309796193720124,
-      "gross_median_bps": -1.781269941128739,
-      "net_mean_bps": -10.969020380627986,
-      "downside_var": 2.76496211861761e-05,
-      "cvar5_bps": -161.27890215502677,
-      "win_rate": 0.47172145634499824
+      "gross_mean_bps": 1.747558564001273,
+      "net_mean_bps": -10.252441435998726,
+      "cvar5_bps": -258.93332946926273,
+      "downside_var": 6.881793949063004e-05,
+      "win_rate": 0.47525627430187345,
+      "avg_deployed_units": 1.0,
+      "avg_duration_bars": 202.68840579710144,
+      "partial_rate": 0.0
+    },
+    "E_tester_expand": {
+      "n": 5658,
+      "gross_mean_bps": -12.461074937410732,
+      "net_mean_bps": -24.461074937410732,
+      "cvar5_bps": -281.5114257653397,
+      "downside_var": 7.835595819267769e-05,
+      "win_rate": 0.4559915164369035,
+      "avg_deployed_units": 0.6991122642348702,
+      "avg_duration_bars": 216.88794627076706,
+      "partial_rate": 0.0
+    },
+    "F_core_tactical": {
+      "n": 5658,
+      "gross_mean_bps": -13.043051742638381,
+      "net_mean_bps": -25.04305174263838,
+      "cvar5_bps": -266.56425063725686,
+      "downside_var": 7.605759311756862e-05,
+      "win_rate": 0.49982325910215625,
+      "avg_deployed_units": 0.6991122642348702,
+      "avg_duration_bars": 216.88794627076706,
+      "partial_rate": 0.39536938847649344
+    },
+    "G_partial_reaccum": {
+      "n": 5658,
+      "gross_mean_bps": -12.98997000559037,
+      "net_mean_bps": -24.98997000559037,
+      "cvar5_bps": -279.58385263618766,
+      "downside_var": 7.895400987157712e-05,
+      "win_rate": 0.4692470837751856,
+      "avg_deployed_units": 0.7164328722235587,
+      "avg_duration_bars": 216.88794627076706,
+      "partial_rate": 0.23294450335807707
+    },
+    "H_full_theoretical_avg": {
+      "n": 5658,
+      "gross_mean_bps": -13.002882787232863,
+      "net_mean_bps": -25.002882787232863,
+      "cvar5_bps": -264.9065812702802,
+      "downside_var": 6.95336901866415e-05,
+      "win_rate": 0.4544008483563097,
+      "avg_deployed_units": 0.7100547925238154,
+      "avg_duration_bars": 202.68840579710144,
+      "partial_rate": 0.22658183103570168
     }
   },
-  "note": "Campaign accounting from actual fills (campaign.py). Theoretical-average reduction is NOT rewarded; only realized economic P&L. Gross>0 but net-of-cost<0 for both.",
-  "verdict": "Gross: B=1.93bps, H=1.03bps. Net of 12bps cost: B=-10.07bps, H=-10.97bps. Theoretical-average campaign structure changes the payoff/variance profile but neither policy is net-positive after realistic cost; cash (A=0) dominates net. Consistent with the M3 gate."
+  "cvar_decomposition_bps": {
+    "baseline_B": -302.55487848224834,
+    "add_fixed_stop_B_to_C": 29.484880105275465,
+    "add_trailing_C_to_D": 14.136668907710146,
+    "add_staged_entry_C_to_E": -8.441427388366833,
+    "add_partial_reaccum_E_to_G": 1.9275731291520515,
+    "full_H_vs_B": 37.648297211968156,
+    "note": "positive delta = tail (CVaR) improved (less negative) by that mechanism"
+  },
+  "verdict": "A-H exposure-matched. Tail-risk (CVaR) is reduced most by PROTECTIVE STOPS (fixed stop +29bps), NOT by theoretical-average staging (staged entry WORSENS gross and the tail here \u2014 adding on strength buys near local tops in this mean-reverting regime). Best NET mean across B-H = -9.87 bps (< 0): no reference policy is net-positive after the realistic 12 bps cost; cash (A=0) dominates net. Results are rule-sensitive (noise-dominated) \u2014 unsurprising given no robust underlying edge. Consistent with the M7 gate."
 }
