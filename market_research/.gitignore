@@ -51,3 +51,8 @@ results_*/
 *secret*
 *credential*
 *token*
+
+# V12 deliverables (small machine-readable reports + docs)
+!results_v12/**/*.json
+!results_v12/**/*.md
+!results_v12/**/*.csv

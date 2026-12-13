@@ -1,0 +1,97 @@
+{
+  "version": "12-M2-directional-edge-gate",
+  "question": "Does opening-range breakout DIRECTION predict the remaining-session return?",
+  "or_breakout_continuation": {
+    "n": 35619,
+    "k": 18179,
+    "empirical": 0.5103736769701563,
+    "posterior_mean": 0.5103730945228938,
+    "posterior_sd": 0.002648606090878181,
+    "ci95": [
+      0.5051814010201389,
+      0.5155636847525105
+    ],
+    "prior": "Beta(1.0,1.0)"
+  },
+  "mean_direction_signed_remaining_return": 0.0003670002971382254,
+  "median_direction_signed_remaining_return": 0.0002436884686616292,
+  "n": 35619,
+  "std": 0.01977008744674839,
+  "best_conditional_continuation": 0.5205530642750373,
+  "conditional_continuation": {
+    "gap_up": {
+      "n": 18052,
+      "k": 9250,
+      "empirical": 0.5124085973853313,
+      "posterior_mean": 0.5124072227761161,
+      "posterior_sd": 0.003719953463460536,
+      "ci95": [
+        0.5051150311907204,
+        0.5196968107112157
+      ],
+      "prior": "Beta(1.0,1.0)"
+    },
+    "gap_down": {
+      "n": 15350,
+      "k": 7778,
+      "empirical": 0.5067100977198697,
+      "posterior_mean": 0.5067092235539343,
+      "posterior_sd": 0.00403491395213579,
+      "ci95": [
+        0.49880021807688935,
+        0.5146165733027153
+      ],
+      "prior": "Beta(1.0,1.0)"
+    },
+    "open_inside_prior_ib": {
+      "n": 12243,
+      "k": 6304,
+      "empirical": 0.5149064771706281,
+      "posterior_mean": 0.5149040424663128,
+      "posterior_sd": 0.004516269512387648,
+      "ci95": [
+        0.5060501635292805,
+        0.523753310059951
+      ],
+      "prior": "Beta(1.0,1.0)"
+    },
+    "open_outside_prior_ib": {
+      "n": 21159,
+      "k": 10724,
+      "empirical": 0.5068292452384329,
+      "posterior_mean": 0.506828599782619,
+      "posterior_sd": 0.0034367753394997733,
+      "ci95": [
+        0.5000920995961848,
+        0.5135638773904823
+      ],
+      "prior": "Beta(1.0,1.0)"
+    },
+    "inverse_etf": {
+      "n": 2674,
+      "k": 1392,
+      "empirical": 0.5205684367988033,
+      "posterior_mean": 0.5205530642750373,
+      "posterior_sd": 0.009655585007327838,
+      "ci95": [
+        0.5016154090080167,
+        0.5394616204141192
+      ],
+      "prior": "Beta(1.0,1.0)"
+    },
+    "conventional": {
+      "n": 32945,
+      "k": 16787,
+      "empirical": 0.5095462133859463,
+      "posterior_mean": 0.5095456338968647,
+      "posterior_sd": 0.0027540785083320822,
+      "ci95": [
+        0.5041472248660928,
+        0.5149429452627461
+      ],
+      "prior": "Beta(1.0,1.0)"
+    }
+  },
+  "t_stat_mean_signed_return": 3.5034722897878154,
+  "edge_verdict": "STATISTICALLY DETECTABLE BUT ECONOMICALLY NEGLIGIBLE \u2014 unconditional continuation 0.5104 (t\u22483.5 at n=35619), best simple conditional continuation 0.5206; mean signed remaining return 3.67 bps \u2014 below realistic costs and not an investable directional signal. GATE FOR FULL RL TRAINING: NOT MET."
+}

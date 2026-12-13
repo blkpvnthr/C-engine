@@ -1,0 +1,24 @@
+{
+  "version": "12-M2-bayesian-models",
+  "models": {
+    "binary_events": {
+      "method": "Beta-Binomial conjugate",
+      "prior": "Beta(1,1) uniform",
+      "posterior": "Beta(1+k, 1+n-k)",
+      "uncertainty": "posterior sd + 95% credible interval",
+      "aleatoric_vs_epistemic": "epistemic shrinks with n; aleatoric is the Bernoulli variance"
+    },
+    "daily_range": "empirical percentiles (no normality); Student-t predictive available if needed",
+    "targets": "conditional first-passage / competing-risk survival (schema in STATISTICAL_TARGET_SCHEMA.json)"
+  },
+  "windows_months": [
+    3,
+    6,
+    12,
+    24,
+    36,
+    "expanding",
+    "ewma"
+  ],
+  "pit_rule": "monthly snapshots use only sessions strictly before the effective date"
+}

@@ -1,0 +1,29 @@
+{
+  "version": "12-rl-observation-schema",
+  "organizing_principle": "statistical-trading methodology (not generic feature rankings)",
+  "branches": [
+    {"id": 1,  "name": "daily_range_stats",        "source": "statistics.py daily_range_normalized", "causal": "updates intraday as realized range accrues"},
+    {"id": 2,  "name": "overnight_premarket_stats", "source": "LIMITED — RTH bars lack overnight/premarket ticks; only premarket summary features where present", "causal": "pre-open"},
+    {"id": 3,  "name": "opening_range_structure",   "source": "statistics.py OR (bars[0:5])", "causal": "NOT available before 09:35 ET"},
+    {"id": 4,  "name": "initial_balance_structure", "source": "statistics.py IB (bars[0:60])", "causal": "NOT available before 10:30 ET"},
+    {"id": 5,  "name": "prior_session_relationships","source": "statistics.py prev struct", "causal": "available at open"},
+    {"id": 6,  "name": "outstanding_statistical_targets","source": "STATISTICAL_TARGET_SCHEMA.json registry", "causal": "recomputed each completed minute"},
+    {"id": 7,  "name": "multiscale_candle_geometry","source": "reuse V4/V11.1 features.candle_ratio", "causal": "per completed bar"},
+    {"id": 8,  "name": "directional_trajectory_forecasts","source": "reuse V5/V11.1 Forecast heads", "causal": "per completed bar"},
+    {"id": 9,  "name": "bayesian_posterior_uncertainty","source": "BAYESIAN_MODEL_REGISTRY posteriors (epistemic+aleatoric)", "causal": "PIT monthly snapshot active at session date"},
+    {"id": 10, "name": "cross_instrument_relationships","source": "reuse V8 cointegration/lead-lag", "causal": "per completed bar"},
+    {"id": 11, "name": "portfolio_state",           "source": "research_v11_2 ledger.state()", "causal": "live"},
+    {"id": 12, "name": "campaign_state",            "source": "research_v12/campaign.py observation()", "causal": "live"},
+    {"id": 13, "name": "market_regime",             "source": "reuse V9.1 regime", "causal": "PIT"},
+    {"id": 14, "name": "time_of_day_context",       "source": "minute index / session fraction", "causal": "live"}
+  ],
+  "mechanisms_to_investigate": ["feature-specific encoders","gated feature selection","temporal attention",
+    "cross-instrument attention","instrument identity embeddings","shared latent","objective-specific heads",
+    "availability masks","DDQN-specific subset","SAC-specific subset"],
+  "causality_rules": [
+    "first-5-min features unavailable before 09:35 ET",
+    "completed-IB features unavailable before 10:30 ET",
+    "never use completed session high/low/close/range before causally available",
+    "distinguish continuous minute observations from sparse historical predictions; never interpolate future-derived features"
+  ]
+}
