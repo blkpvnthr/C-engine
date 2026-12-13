@@ -14,3 +14,6 @@ V11.2 complete (22.23× speedup, 503-session eval, certified+tracked); V12 M2 st
 ## 09:44 | worktree-marketdata
 
 M7 spec committed; M7.0–M7.4 complete (opsgateway 8 endpoints [59t✓], GLACIAL proxy [11t✓], universe-persistence [20t✓], lightweight-charts v5 [32t✓]; 193 backend tests pass); frontend foundation begun (HTTP client, store, shared CSS, ProvenanceBadge, SecurityCard); worktree `GLACIAL-m7` isolated off c05e76c; tagged m7-0–m7-4 for rollback.
+## 09:59 | worktree-marketdata
+
+M7.6–M7.8 (Wave 3) done: universe panel (snapshot save/open-in-Lab), expanded modal (indicators + crosshair OHLC), lab landing (read-only + roadmap) + router/nav; 166 vitest ✓, tsc clean; consolidated verification running pre-commit.
