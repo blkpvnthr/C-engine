@@ -56,3 +56,11 @@ results_*/
 !results_v12/**/*.json
 !results_v12/**/*.md
 !results_v12/**/*.csv
+
+# V13 multi-day/vol raw data (regenerable from Alpaca) stays OUT
+research_v13/daily_data/
+research_v13/options_data/
+# ...but DO keep V13 deliverables (small machine-readable reports + docs + manifests)
+!results_v13/**/*.json
+!results_v13/**/*.md
+!results_v13/**/*.csv

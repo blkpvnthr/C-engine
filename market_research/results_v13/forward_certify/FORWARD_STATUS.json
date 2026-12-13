@@ -1,0 +1,32 @@
+{
+  "cutoff": "2026-12-11",
+  "config_hash": "4d4c1d7590f7bae2",
+  "forward_ledger": "/Users/blkpvnthr/C-engine/market_research/results_v13/forward_certify/forward_months.jsonl",
+  "genuine_forward_months_recorded": 0,
+  "dry_run_mechanism_check": {
+    "months": 14,
+    "certify_preview": {
+      "version": "13-forward-certification",
+      "config_hash": "4d4c1d7590f7bae2",
+      "forward_months": 14,
+      "required": 24,
+      "per_candidate": {
+        "xs_momentum_126_5": {
+          "forward_months": 14,
+          "mean_excess": -0.009973903960900119,
+          "bootstrap_ci_lo": null,
+          "status": "PENDING",
+          "note": "Only 14/24 forward months \u2014 cannot certify."
+        },
+        "st_reversal_10_10": {
+          "forward_months": 14,
+          "mean_excess": 0.0053519254373559895,
+          "bootstrap_ci_lo": null,
+          "status": "PENDING",
+          "note": "Only 14/24 forward months \u2014 cannot certify."
+        }
+      }
+    }
+  },
+  "note": "Genuine forward certification begins only with months AFTER the cutoff, recorded immutably one at a time. The dry-run above validates the machinery on in-sample recent months and is NOT forward evidence."
+}

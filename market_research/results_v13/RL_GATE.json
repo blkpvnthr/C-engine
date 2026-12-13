@@ -1,0 +1,23 @@
+{
+  "version": "13-M9-rl-gate",
+  "rl_training_gate": "CLOSED",
+  "rationale": "No candidate beats the equal-weight-of-same-universe selection hurdle out-of-sample with a bootstrap CI clearing zero, and no selective candidate beats a random same-breadth placebo. Strategies that beat cap-weighted SPY do so via the equal-weight/diversification tilt (placebo-degenerate, regime-dependent) \u2014 portfolio construction, not selection alpha. The options VRP is positive but statistically insignificant on ~26 cycles (NEED-MORE-DATA). Training an RL 'allocator' on a signal that does not beat equal-weight would fit noise; the gate stays CLOSED until an M7 ACCEPT or an M8 forward PASS exists.",
+  "accepts": [],
+  "quarantine": [
+    "equal_weight_cleanuniv",
+    "xs_momentum_126_5",
+    "st_reversal_10_10"
+  ],
+  "rejects": [
+    "risk_parity_clean",
+    "voltarget_risk_parity_clean",
+    "ts_momentum_126",
+    "voltarget_ts_momentum_126"
+  ],
+  "options_vrp": {
+    "verdict": "NEED-MORE-DATA",
+    "p_two": 0.11676330235108034,
+    "n_cycles": 26
+  },
+  "promotion_path": "M7 ACCEPT  OR  M8 forward-certify PASS (>=24 forward months, excess-vs-EW CI_lo>0) -> human approval -> (separate) live admission. No automatic promotion."
+}
