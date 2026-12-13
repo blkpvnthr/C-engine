@@ -1,0 +1,37 @@
+{
+  "version": "12-M0-capability-matrix",
+  "legend": [
+    "implemented",
+    "tested",
+    "benchmarked",
+    "statistically_validated",
+    "certified",
+    "scaffolded",
+    "blocked",
+    "not_attempted"
+  ],
+  "components": {
+    "integer_execution_ledger (V11.2)": "tested+certified (reused; fp64 batched==scalar; integer\u2194float \u22643e-5)",
+    "vectorized_portfolio_env (V11.2)": "tested+certified (reused)",
+    "statistical_intelligence (statistics.py)": "implemented+tested (OR/IB/daily/prior PIT; Beta-Binomial; 41 monthly snapshots)",
+    "intraday_strategy_setups (target_expectancy/auction_setups)": "implemented+benchmarked (ORB/IB/prior/VWAP/power-hour; IBS/session/breadth conditioning)",
+    "dynamic_probability_engine (M3)": "implemented (first-passage target/stop, competing outcomes, time-varying)",
+    "bayesian_subsystem (bayes.py M4)": "implemented+tested (BetaBinomial, DecayedBetaBinomial, hierarchical shrink, NIG, BOCPD)",
+    "mcmc (mcmc.py M5)": "implemented+tested (Metropolis-Hastings + R-hat + ESS; offline only; conjugate used in hot path)",
+    "decision_theory (decision_theory.py M6)": "implemented+tested (expected posterior loss, asymmetric, reward-hacking guards)",
+    "bayesian_strategy_selection (thompson_select.py M7)": "implemented+benchmarked (Gaussian Thompson vs cash/uniform/UCB/empirical)",
+    "theoretical_average_campaign (campaign.py M8)": "implemented+tested+benchmarked (B=A-(R-C)/Q; A-H policies; tail-risk only)",
+    "portfolio_equity_optimizer (cengine/peao M9)": "reused (PeaoEquityOptimizer adapter; tested)",
+    "distributional_rl (dist_model/dist_trainer M10/M12)": "scaffolded+tested (QR-DQN/TQC; Stage-C pilot run; training GATED)",
+    "reward_engineering (M11)": "implemented (basis-point reconciled equity reward; penalties configurable)",
+    "edge_decay_changepoint (edge_decay.py M4)": "implemented+statistically_validated (IB breakouts' early edge DECAYED to insignificance)",
+    "microstructure_L1 (research_v12/microstructure)": "implemented+tested (ingestion/features/encoder); directional utility NONE; execution-only",
+    "patient_entry_fill_model (patient_entry/surgical_spread)": "implemented+benchmarked (trade-through; real per-instrument spreads measured)",
+    "historical_replay_eval (M13)": "implemented (chronological phases; cost sweep; exploratory holdout \u2014 genuine forward holdout MISSING)",
+    "STRIX_evidence (M14)": "scaffolded (provenance manifests + integrity hashes; independent STRIX verification BLOCKED/unreached)",
+    "GLACIAL_integration (M15)": "not_attempted this phase (prior GLACIAL observatory separate; C-Engine API contracts unchanged)",
+    "full_rl_training (M12 stages D-G)": "blocked (research gate not satisfied \u2014 no durable net-positive edge)",
+    "250M_model (M12)": "feasibility-only (prior scaling probe 253.5M @7.87GiB<24; training GATED)"
+  },
+  "reuse_note": "Heavy reuse of V11.2 execution core + V12 statistics/campaign/PEAO; new this phase = bayes/mcmc/decision_theory/thompson/edge_decay."
+}

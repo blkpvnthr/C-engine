@@ -1,0 +1,112 @@
+{
+  "version": "12-M4-edge-decay",
+  "method": "NormalInverseGamma early-vs-late mean CI + DecayedBetaBinomial P(profitable day) + BOCPD change-point on daily outcomes",
+  "setups": {
+    "OR_breakout_1x": {
+      "n_days": 838,
+      "early_mean_bps": 2.1895626707171707,
+      "early_ci_bps": [
+        -0.5305348275372467,
+        4.909660168971588
+      ],
+      "late_mean_bps": -1.0656338726904948,
+      "late_ci_bps": [
+        -4.4718287154920775,
+        2.3405609701110883
+      ],
+      "decayed_recent_P_profitable_day": 0.4775582069121347,
+      "decayed_ci": [
+        0.37512420702173216,
+        0.5809474305226092
+      ],
+      "recent_changepoint_detected": false,
+      "edge_decaying": false
+    },
+    "OR_breakout_0.5x_tightstop": {
+      "n_days": 838,
+      "early_mean_bps": -0.2769065635070683,
+      "early_ci_bps": [
+        -1.7923501279995446,
+        1.238537000985408
+      ],
+      "late_mean_bps": 0.2895171234232084,
+      "late_ci_bps": [
+        -1.5477915753402371,
+        2.1268258221866536
+      ],
+      "decayed_recent_P_profitable_day": 0.5065613627140686,
+      "decayed_ci": [
+        0.4034144288182389,
+        0.609429013751818
+      ],
+      "recent_changepoint_detected": true,
+      "edge_decaying": false
+    },
+    "IB_breakout_1x": {
+      "n_days": 838,
+      "early_mean_bps": 6.330800295323907,
+      "early_ci_bps": [
+        0.6537770334215874,
+        12.007823557226226
+      ],
+      "late_mean_bps": 0.7535589971127483,
+      "late_ci_bps": [
+        -5.743404179238852,
+        7.250522173464348
+      ],
+      "decayed_recent_P_profitable_day": 0.4765108566324646,
+      "decayed_ci": [
+        0.3741091449386518,
+        0.5799123713401586
+      ],
+      "recent_changepoint_detected": true,
+      "edge_decaying": true
+    },
+    "IB_breakout_0.5x": {
+      "n_days": 838,
+      "early_mean_bps": 4.431963591715738,
+      "early_ci_bps": [
+        0.7474060670844683,
+        8.116521116347007
+      ],
+      "late_mean_bps": -0.6862735429236433,
+      "late_ci_bps": [
+        -5.383610751048049,
+        4.011063665200761
+      ],
+      "decayed_recent_P_profitable_day": 0.4792132868753485,
+      "decayed_ci": [
+        0.3767291947646357,
+        0.5825821559061823
+      ],
+      "recent_changepoint_detected": true,
+      "edge_decaying": true
+    },
+    "prior_high_breakout": {
+      "n_days": 837,
+      "early_mean_bps": 0.9461199995393355,
+      "early_ci_bps": [
+        -3.0770804308674546,
+        4.969320429946125
+      ],
+      "late_mean_bps": -1.6346510113045916,
+      "late_ci_bps": [
+        -6.12021408717628,
+        2.850912064567097
+      ],
+      "decayed_recent_P_profitable_day": 0.4785429002557859,
+      "decayed_ci": [
+        0.37607892486045397,
+        0.5819201875705836
+      ],
+      "recent_changepoint_detected": true,
+      "edge_decaying": false
+    }
+  },
+  "setups_with_decaying_edge": [
+    "IB_breakout_1x",
+    "IB_breakout_0.5x"
+  ],
+  "setups_with_late_period_significantly_positive": [],
+  "verdict": "No setup has a late-period daily mean-return credible interval strictly above 0; edge decay flagged for: IB_breakout_1x, IB_breakout_0.5x. Combined with the surgical holdout (recent net strongly negative), the statistical setups' zero-cost daily expectancy is NOT stably positive over time \u2014 non-stationary/weak, not a durable edge. RL training gate stays CLOSED."
+}

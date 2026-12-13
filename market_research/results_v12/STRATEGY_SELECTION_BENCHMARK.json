@@ -1,0 +1,60 @@
+{
+  "version": "12-M7-thompson-strategy-selection",
+  "arms": "5 statistical setups + explicit cash",
+  "method": "Gaussian Thompson (NIG per arm) vs cash/uniform/empirical-best-so-far/UCB; offline chronological replay; 3 seeds",
+  "zero_cost": {
+    "thompson": {
+      "mean_daily_bps": 1.3890823290094094,
+      "test_mean_daily_bps": -0.2626433842581315,
+      "cumulative_pct": 11.640509917098854
+    },
+    "cash": {
+      "mean_daily_bps": 0.0,
+      "test_mean_daily_bps": 0.0,
+      "cumulative_pct": 0.0
+    },
+    "uniform": {
+      "mean_daily_bps": 0.9641508435491143,
+      "test_mean_daily_bps": -0.3517045182956912,
+      "cumulative_pct": 8.079584068941578
+    },
+    "empirical_bestsofar": {
+      "mean_daily_bps": 2.704310347781042,
+      "test_mean_daily_bps": 0.8986326294615606,
+      "cumulative_pct": 22.662120714405134
+    },
+    "ucb": {
+      "mean_daily_bps": 0.3172506680700848,
+      "test_mean_daily_bps": -2.5866969877684785,
+      "cumulative_pct": 2.6585605984273104
+    }
+  },
+  "realistic_cost": {
+    "thompson": {
+      "mean_daily_bps": -3.566535290601504,
+      "test_mean_daily_bps": -2.336856190381383,
+      "cumulative_pct": -29.88756573524061
+    },
+    "cash": {
+      "mean_daily_bps": 0.0,
+      "test_mean_daily_bps": 0.0,
+      "cumulative_pct": 0.0
+    },
+    "uniform": {
+      "mean_daily_bps": -11.035849156450885,
+      "test_mean_daily_bps": -12.351704518295689,
+      "cumulative_pct": -92.4804159310584
+    },
+    "empirical_bestsofar": {
+      "mean_daily_bps": -0.23514459943612046,
+      "test_mean_daily_bps": 0.0,
+      "cumulative_pct": -1.9705117432746893
+    },
+    "ucb": {
+      "mean_daily_bps": -1.1553039636677536,
+      "test_mean_daily_bps": 0.0,
+      "cumulative_pct": -9.681447215535774
+    }
+  },
+  "verdict": "ZERO-COST: Thompson test mean -0.26 bps/day vs cash 0 vs uniform -0.35. REALISTIC-COST (12bps): Thompson test -2.34 bps vs cash 0. At realistic cost the Bayesian selector does NOT beat cash on the held-out test period (cash arm dominates) \u2014 consistent with no durable edge; the selector correctly abstains much of the time but cannot manufacture positive net expectancy. RL training gate stays CLOSED."
+}
