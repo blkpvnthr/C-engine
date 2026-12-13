@@ -124,3 +124,30 @@ class ResolveQuarantine:
     sequence: int
     resolution: str
     timestamp_ns: int = 0
+
+
+# Evidence/risk-driven lifecycle control signals (PF2). These carry NO economic effect on the
+# ledger; they drive the lifecycle state machine only. Fills drive execution-side transitions.
+LIFECYCLE_SIGNALS = (
+    "confirm",          # evidence supports the thesis -> CONFIRMING
+    "core",             # position matured into a core holding -> CORE_HOLDING
+    "pullback",         # harvested, now monitoring for a reload opportunity -> PULLBACK_MONITORING
+    "reload_arm",       # a reload is justified; the next add becomes a RELOADING add
+    "invalidate",       # thesis invalidated (evidence) -> INVALIDATED (from any active state)
+    "mandatory_exit",   # independent risk control demands exit -> LIQUIDATING (any active state)
+)
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleSignal:
+    """A non-economic lifecycle control signal. ``signal`` is one of :data:`LIFECYCLE_SIGNALS`."""
+
+    event_id: str
+    sequence: int
+    signal: str
+    reason: str = ""
+    timestamp_ns: int = 0
+
+    def __post_init__(self) -> None:
+        if self.signal not in LIFECYCLE_SIGNALS:
+            raise ValueError(f"LifecycleSignal.signal must be one of {LIFECYCLE_SIGNALS}")

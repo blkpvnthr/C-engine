@@ -10,9 +10,11 @@ See ``docs/profit_funded/PF1_ACCOUNTING_DESIGN.md``.
 from __future__ import annotations
 
 from .events import (
+    LIFECYCLE_SIGNALS,
     MONEY_SCALE,
     Dividend,
     Fill,
+    LifecycleSignal,
     ResolveQuarantine,
     Split,
     UnsupportedCorporateAction,
@@ -29,18 +31,30 @@ from .ledger import (
     QuarantinedLedger,
     ReconciliationResult,
 )
+from .lifecycle_state import (
+    IllegalTransition,
+    LifecycleState,
+    PositionLifecycle,
+    Transition,
+)
 
-PF_VERSION = "pf1"
+PF_VERSION = "pf2"
 
 __all__ = [
     "MONEY_SCALE",
+    "LIFECYCLE_SIGNALS",
     "Fill",
     "Split",
     "Dividend",
     "UnsupportedCorporateAction",
     "ResolveQuarantine",
+    "LifecycleSignal",
     "PositionLedger",
     "ReconciliationResult",
+    "PositionLifecycle",
+    "LifecycleState",
+    "Transition",
+    "IllegalTransition",
     "LedgerError",
     "OversellError",
     "LifecycleClosed",
