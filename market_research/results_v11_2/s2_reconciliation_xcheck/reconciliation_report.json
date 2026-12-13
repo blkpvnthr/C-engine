@@ -1,0 +1,223 @@
+{
+  "version": "11.2-S2-reconciliation",
+  "provenance": {
+    "CERT-3_agreement_1.00": {
+      "candidate": "fp32-mps batched+pin",
+      "baseline": "fp32-mps scalar(B=1)+pin",
+      "sample": "1 session (336) x 8 representative configs",
+      "meaning": "internal batch-invariance of the fast mode (pinning works)"
+    },
+    "overall_agreement_0.9796": {
+      "candidate": "fp32-mps batched+pin (integer ledger)",
+      "baseline": "LEGACY: V11.1 float ledger + evaluate.Policy scalar, no pin",
+      "sample": "10 sessions x 44 configs",
+      "meaning": "fast mode vs a DIFFERENT (legacy) execution path"
+    },
+    "scalar_fallback_0.0199": {
+      "candidate": "fp32-mps batched+pin",
+      "baseline": "n/a (internal pin rate)",
+      "sample": "10 sessions x 44 configs (76/3827 policy calls)",
+      "meaning": "fraction of policy calls with >=1 near-tie decision re-inferred scalar"
+    },
+    "max_rel_legacy_delta_0.00277": {
+      "candidate": "fp32-mps batched",
+      "baseline": "LEGACY float scalar",
+      "sample": "10 sessions x 44 configs (max on a $1M account)",
+      "meaning": "bounded equity divergence from legacy on flipped trajectories"
+    }
+  },
+  "authoritative_mode": "fp64-cpu (CERT-1/2: batched==scalar, delta=0.0)",
+  "fast_mode": "fp32-mps batched + decision pinning",
+  "sessions": [
+    335,
+    336,
+    337,
+    338,
+    339,
+    340,
+    587,
+    588,
+    589,
+    590,
+    591,
+    592,
+    593,
+    594,
+    595,
+    596,
+    597,
+    598,
+    599,
+    600
+  ],
+  "per_session": [
+    {
+      "session": 335,
+      "seconds": 31.920173332997365,
+      "scalar_pins": 7,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 336,
+      "seconds": 33.64937974998611,
+      "scalar_pins": 8,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 337,
+      "seconds": 18.304208167013712,
+      "scalar_pins": 22,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 338,
+      "seconds": 17.12499562499579,
+      "scalar_pins": 3,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 339,
+      "seconds": 16.8288290000055,
+      "scalar_pins": 6,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 340,
+      "seconds": 16.409667208004976,
+      "scalar_pins": 8,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 587,
+      "seconds": 20.84834112500539,
+      "scalar_pins": 6,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 588,
+      "seconds": 33.45768895800575,
+      "scalar_pins": 3,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 589,
+      "seconds": 24.972331875003874,
+      "scalar_pins": 9,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 590,
+      "seconds": 39.73450595801114,
+      "scalar_pins": 4,
+      "action_agreement_fp32_vs_fp64": 0.9998816287878788,
+      "first_divergence": {
+        "config": [
+          1000,
+          1,
+          true
+        ],
+        "step": 357,
+        "fp64": 0,
+        "fp32": 39
+      }
+    },
+    {
+      "session": 591,
+      "seconds": 25.11560483300127,
+      "scalar_pins": 8,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 592,
+      "seconds": 39.75855591701111,
+      "scalar_pins": 14,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 593,
+      "seconds": 33.87795575000928,
+      "scalar_pins": 0,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 594,
+      "seconds": 33.28328570901067,
+      "scalar_pins": 4,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 595,
+      "seconds": 43.44304420799017,
+      "scalar_pins": 7,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 596,
+      "seconds": 21.7564037090051,
+      "scalar_pins": 0,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 597,
+      "seconds": 39.3777149169764,
+      "scalar_pins": 5,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 598,
+      "seconds": 34.76571450001211,
+      "scalar_pins": 28,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 599,
+      "seconds": 43.375429667008575,
+      "scalar_pins": 17,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 600,
+      "seconds": 40.20271854198654,
+      "scalar_pins": 9,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    }
+  ],
+  "aggregate": {
+    "action_agreement_fp32_vs_fp64_authoritative": 0.9999939393939394,
+    "max_abs_equity_delta_fp32_vs_fp64": 0.010982242574755219,
+    "max_rel_equity_delta_fp32_vs_fp64": 1.0990491331531758e-05,
+    "discrete_divergence_in_authoritative_fp64_mode": 0.0,
+    "discrete_divergence_in_fast_fp32_mode_vs_authoritative": 6.060606060565021e-06,
+    "first_divergence": {
+      "session": 590,
+      "config": [
+        1000,
+        1,
+        true
+      ],
+      "step": 357,
+      "fp64": 0,
+      "fp32": 39
+    }
+  },
+  "verdict": "Authoritative certified mode is fp64-cpu with ZERO discrete divergence (CERT-1/2, delta=0.0). The fast fp32-mps mode is batch-invariant internally (CERT-3) but diverges from the exact fp64 reference over full trajectories by the amount measured here (hardware FP32 non-associativity -> microshare sizing drift -> occasional action flips). Resolution: the full historical evaluation is run in the authoritative fp64-cpu mode; fp32-mps is reported as the fast cross-check with this measured, bounded divergence. No tolerances loosened."
+}

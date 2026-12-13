@@ -80,6 +80,18 @@ class PeaoM4(unittest.TestCase):
         # adapter leaves halted rows alone; the ledger is what flattens them
         self.assertTrue((out[0] == prop[0]).all())
 
+    def test_no_overflow_on_invalid_price_large_account(self):
+        # Regression: a zero/invalid price must not produce an astronomical weight-cap that overflows
+        # INT64 (weight*equity/~0). Large account + a knocked-out price.
+        configs = [(1_000_000, 1, True)]
+        s, il = self._ledger_with_holdings(configs)
+        opt = PeaoEquityOptimizer(configs)
+        s.bars[il.t - 1, 0, 3] = 0.0           # invalid last price for symbol 0
+        prop = il.units.copy()
+        prop[0, 1] = 5_000_000                  # a buy on a valid symbol
+        out = opt(il, prop.copy(), np.array([0]))   # must not raise OverflowError
+        self.assertTrue((out >= 0).all())
+
     def test_end_to_end_runs_and_flat(self):
         torch.manual_seed(0)
         _, DDQN, Actor, *_ = API

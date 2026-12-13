@@ -1,0 +1,39 @@
+{
+  "manifest": {
+    "version": "11.2-S3-full-eval",
+    "mode": "fp32-mps",
+    "device": "mps",
+    "batch": 22,
+    "source": "/Users/blkpvnthr/C-engine/market_research/results_v11_1/20261212T145600Z",
+    "n_configs": 44,
+    "sessions": {
+      "validation": 252,
+      "evaluation": 251
+    },
+    "costs": {
+      "half_spread_bps": 2.0,
+      "slippage_bps": 3.0,
+      "impact_bps": 10.0,
+      "commission_bps": 0.0
+    }
+  },
+  "monitor": {
+    "sessions_done": 503,
+    "sessions_failed": [],
+    "psteps": 8459088,
+    "seconds": 1859.0091012970952,
+    "scalar_pins": 3533,
+    "peak_mps_bytes": 1209106432,
+    "swaps": 0,
+    "throughput_pstep_s": 4550.320917793141,
+    "wall_seconds": 1902.652428150177,
+    "within_24gib": true
+  },
+  "v11_1_comparison": {
+    "compared": 67,
+    "max_abs_delta": 67546.43650548358,
+    "max_rel_delta": 0.07133032729030267,
+    "median_abs_delta": 0.02403970071236472
+  },
+  "economic_rows": 88
+}

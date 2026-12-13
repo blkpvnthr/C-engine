@@ -1,0 +1,147 @@
+{
+  "version": "11.2-S4-expectancy",
+  "cost_model": {
+    "half_spread_bps": 2.0,
+    "slippage_bps": 3.0,
+    "impact_bps": 10.0,
+    "commission_bps": 0.0,
+    "participation": 0.01
+  },
+  "round_trip_cost_frac": 0.0012,
+  "benchmarks": {
+    "cash": {
+      "gross": {
+        "n": 503,
+        "mean_daily": 0.0,
+        "cumulative": 0.0,
+        "daily_sharpe_annualized": null,
+        "win_rate": 0.0
+      },
+      "net": {
+        "n": 503,
+        "mean_daily": 0.0,
+        "cumulative": 0.0,
+        "daily_sharpe_annualized": null,
+        "win_rate": 0.0
+      },
+      "per_phase_gross": {
+        "validation": {
+          "n": 252,
+          "mean_daily": 0.0,
+          "cumulative": 0.0,
+          "daily_sharpe_annualized": null,
+          "win_rate": 0.0
+        },
+        "evaluation": {
+          "n": 251,
+          "mean_daily": 0.0,
+          "cumulative": 0.0,
+          "daily_sharpe_annualized": null,
+          "win_rate": 0.0
+        }
+      }
+    },
+    "equal_weight": {
+      "gross": {
+        "n": 503,
+        "mean_daily": 2.605162842632077e-06,
+        "cumulative": -0.011263860252943347,
+        "daily_sharpe_annualized": 0.00580418485598224,
+        "win_rate": 0.5347912524850894
+      },
+      "net": {
+        "n": 503,
+        "mean_daily": -0.0011973948371573676,
+        "cumulative": -0.4595315015932123,
+        "daily_sharpe_annualized": -2.667741481157628,
+        "win_rate": 0.42147117296222664
+      },
+      "per_phase_gross": {
+        "validation": {
+          "n": 252,
+          "mean_daily": 0.00026507979007067396,
+          "cumulative": 0.06011915480648056,
+          "daily_sharpe_annualized": 0.5102762364258953,
+          "win_rate": 0.5436507936507936
+        },
+        "evaluation": {
+          "n": 251,
+          "mean_daily": -0.00026091518003173677,
+          "cumulative": -0.06733489790820135,
+          "daily_sharpe_annualized": -0.7153435982156898,
+          "win_rate": 0.5258964143426295
+        }
+      }
+    },
+    "buy_hold_spy": {
+      "gross": {
+        "n": 503,
+        "mean_daily": -3.594432485374665e-05,
+        "cumulative": -0.037269438313528025,
+        "daily_sharpe_annualized": -0.06379099463062106,
+        "win_rate": 0.5308151093439364
+      },
+      "net": {
+        "n": 503,
+        "mean_daily": -0.0012359443248537464,
+        "cumulative": -0.4737682266531116,
+        "daily_sharpe_annualized": -2.1934510694328377,
+        "win_rate": 0.44532803180914515
+      },
+      "per_phase_gross": {
+        "validation": {
+          "n": 252,
+          "mean_daily": 0.0003065666017755621,
+          "cumulative": 0.06583523583076856,
+          "daily_sharpe_annualized": 0.4656509869391786,
+          "win_rate": 0.5396825396825397
+        },
+        "evaluation": {
+          "n": 251,
+          "mean_daily": -0.00037981983684811244,
+          "cumulative": -0.09673603449967627,
+          "daily_sharpe_annualized": -0.8462964321531263,
+          "win_rate": 0.5219123505976095
+        }
+      }
+    },
+    "momentum_prevclose": {
+      "gross": {
+        "n": 503,
+        "mean_daily": -0.00032178771501380194,
+        "cumulative": -0.16265163501044755,
+        "daily_sharpe_annualized": -0.6490077487085734,
+        "win_rate": 0.5009940357852882
+      },
+      "net": {
+        "n": 503,
+        "mean_daily": -0.0015217877150138018,
+        "cumulative": -0.5423770767864259,
+        "daily_sharpe_annualized": -3.0692657701090598,
+        "win_rate": 0.4274353876739563
+      },
+      "per_phase_gross": {
+        "validation": {
+          "n": 252,
+          "mean_daily": -0.000545937479697941,
+          "cumulative": -0.13678115107406064,
+          "daily_sharpe_annualized": -1.0003856559069388,
+          "win_rate": 0.4880952380952381
+        },
+        "evaluation": {
+          "n": 251,
+          "mean_daily": -9.674492337873012e-05,
+          "cumulative": -0.029969785725343256,
+          "daily_sharpe_annualized": -0.21952387716387647,
+          "win_rate": 0.5139442231075697
+        }
+      }
+    }
+  },
+  "diagnosis": {
+    "equal_weight_gross_mean_daily": 2.605162842632077e-06,
+    "equal_weight_net_mean_daily": -0.0011973948371573676,
+    "transaction_cost_drag_per_session": 0.0012,
+    "note": "If even gross benchmark/RL expectancy is ~0 or negative, the limitation is a weak predictive signal / reward-objective problem, not primarily transaction costs. Cost drag is reported separately; increasing parameter count does not fix a weak learning objective."
+  }
+}

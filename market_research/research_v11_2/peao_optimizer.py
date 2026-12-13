@@ -58,9 +58,10 @@ class PeaoEquityOptimizer:
             increasing = prop > cur                                 # buy side only
             if not increasing.any():
                 continue
-            # per-name weight cap -> max units allowed for an increased name
-            safe_p = np.maximum(p, 1e-12)
-            cap_shares = r.max_position_weight * e[i] / safe_p
+            # per-name weight cap -> max units allowed for an increased name. Guard invalid prices
+            # (p<=0): those names cannot be bought (proposal there is non-increasing), so a zero cap is
+            # safe and avoids an astronomical shares = weight*equity/~0 that would overflow INT64.
+            cap_shares = np.where(p > 0, r.max_position_weight * e[i] / np.maximum(p, 1e-12), 0.0)
             cap_units = il._to_units(cap_shares[None, :])[0]
             # target capital utilization cap on the increasing names (scale down proportionally)
             prop_shares = prop / scale

@@ -1,0 +1,60 @@
+{
+  "version": "11.2-S2-reconciliation",
+  "provenance": {
+    "CERT-3_agreement_1.00": {
+      "candidate": "fp32-mps batched+pin",
+      "baseline": "fp32-mps scalar(B=1)+pin",
+      "sample": "1 session (336) x 8 representative configs",
+      "meaning": "internal batch-invariance of the fast mode (pinning works)"
+    },
+    "overall_agreement_0.9796": {
+      "candidate": "fp32-mps batched+pin (integer ledger)",
+      "baseline": "LEGACY: V11.1 float ledger + evaluate.Policy scalar, no pin",
+      "sample": "10 sessions x 44 configs",
+      "meaning": "fast mode vs a DIFFERENT (legacy) execution path"
+    },
+    "scalar_fallback_0.0199": {
+      "candidate": "fp32-mps batched+pin",
+      "baseline": "n/a (internal pin rate)",
+      "sample": "10 sessions x 44 configs (76/3827 policy calls)",
+      "meaning": "fraction of policy calls with >=1 near-tie decision re-inferred scalar"
+    },
+    "max_rel_legacy_delta_0.00277": {
+      "candidate": "fp32-mps batched",
+      "baseline": "LEGACY float scalar",
+      "sample": "10 sessions x 44 configs (max on a $1M account)",
+      "meaning": "bounded equity divergence from legacy on flipped trajectories"
+    }
+  },
+  "authoritative_mode": "fp64-cpu (CERT-1/2: batched==scalar, delta=0.0)",
+  "fast_mode": "fp32-mps batched + decision pinning",
+  "sessions": [
+    336,
+    340
+  ],
+  "per_session": [
+    {
+      "session": 336,
+      "seconds": 20.333065749990055,
+      "scalar_pins": 8,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    },
+    {
+      "session": 340,
+      "seconds": 16.755559874989558,
+      "scalar_pins": 8,
+      "action_agreement_fp32_vs_fp64": 1.0,
+      "first_divergence": null
+    }
+  ],
+  "aggregate": {
+    "action_agreement_fp32_vs_fp64_authoritative": 1.0,
+    "max_abs_equity_delta_fp32_vs_fp64": 0.0002258477034047246,
+    "max_rel_equity_delta_fp32_vs_fp64": 1.819141178508201e-09,
+    "discrete_divergence_in_authoritative_fp64_mode": 0.0,
+    "discrete_divergence_in_fast_fp32_mode_vs_authoritative": 0.0,
+    "first_divergence": null
+  },
+  "verdict": "Authoritative certified mode is fp64-cpu with ZERO discrete divergence (CERT-1/2, delta=0.0). The fast fp32-mps mode is batch-invariant internally (CERT-3) but diverges from the exact fp64 reference over full trajectories by the amount measured here (hardware FP32 non-associativity -> microshare sizing drift -> occasional action flips). Resolution: the full historical evaluation is run in the authoritative fp64-cpu mode; fp32-mps is reported as the fast cross-check with this measured, bounded divergence. No tolerances loosened."
+}

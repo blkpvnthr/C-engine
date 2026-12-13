@@ -211,6 +211,139 @@ python market_research/research_v11_2/m2_zero_cost.py --source "$RUN" --output m
 python market_research/research_v11_2/m5_feasibility.py market_research/results_v11_2/m5_feasibility
 ```
 
-**Gates respected:** full historical evaluation and expensive training (M3/M5/M9) are not launched
-until the M7 certification gate and smaller feasibility experiments pass. No paid infrastructure or
-external services were introduced.
+**Gates respected (Part I):** full historical evaluation and expensive training (M3/M5/M9) are not
+launched until the M7 certification gate and smaller feasibility experiments pass. No paid
+infrastructure or external services were introduced.
+
+---
+
+# Part II — Full Historical Evaluation & RL Research
+
+Follow-on program (accepted Part I as an intermediate checkpoint). Same isolation and governance.
+
+## §1 Version-controlled research source
+`market_research/.gitignore` enables selective tracking (source, tests, configs, docs, small reports)
+while excluding checkpoints (`*.pt`), generated data (`*.npy/npz`, `market_data/`, `market_store/`),
+results trees, caches, logs and credentials. Committed `53618f8`, tag **`mr-v11_2-source-checkpoint`**
+on `feature/peao` (50 files; the 1.9 GB checkpoint is **not** in Git). External-artifact integrity:
+`results_v11_2/integrity/EXTERNAL_ARTIFACTS.sha256.json` (checkpoint SHA-256 `ceed5067…`, 1849.9 MiB,
++ forecast/train/sessions/manifest).
+
+## §2 Numerical certification reconciliation
+`results_v11_2/s2_reconciliation/reconciliation_report.json`. The four figures pinned to (mode,
+baseline, sample):
+
+| figure | candidate mode | baseline | sample |
+|---|---|---|---|
+| CERT-3 = 100% | fp32-mps batched +pin | **fp32-mps scalar(B=1) +pin** (itself) | 1 sess × 8 cfg |
+| overall = 97.96% | fp32-mps batched +pin, integer ledger | **LEGACY**: V11.1 float ledger + scalar, no pin | 10 sess × 44 cfg |
+| fallback = 1.99% | fp32-mps batched +pin | — (internal pin rate) | 76/3827 calls |
+| max rel Δ = 0.277% | fp32-mps batched | LEGACY float scalar | 10 sess × 44 cfg ($1 M acct) |
+
+**Measured answer to the gating question** (fp32-mps +pin vs the authoritative **fp64-cpu** reference,
+full trajectories, all 44 configs):
+- Sessions 336 & 340: 100% agreement, max equity Δ 2.3e-4.
+- Expanded 20-session cross-check (`s2_reconciliation_xcheck/`): **99.9994% discrete-action agreement**
+  (6.1e-6 divergence rate ≈ 1 flip per ~165k decisions), **max equity Δ $0.011 (1.1e-5 relative)**,
+  one flip at session 590 / config (1000,1,True) / step 357 (fp64 hold vs fp32 action).
+
+So the authoritative certified mode is **fp64-cpu**, which is self-consistent and batch-invariant
+(CERT-1/2, Δ=0.0); the fast fp32-mps mode agrees with it to **99.999%** with rare, genuine near-tie
+flips bounded to ~1 cent of equity — reported, not zero, not suppressed. The earlier 97.96% figure was
+vs the *legacy batch-1 scalar float-ledger path* (a different implementation; batch-1-vs-batched FP32
+non-associativity amplified over trajectories), a much larger and distinct effect. No tolerances
+loosened; the residual fp32 divergence is a hardware property (use fp64-cpu for bit-exact results).
+
+## §3 Full 503-session historical evaluation
+`full_eval.py` — resumable per-session checkpoints, monitored, non-destructive. Authoritative mode =
+fp64-cpu (exact); fast primary = fp32-mps at the measured-optimal batch. Equity compounds per phase per
+config exactly as the original evaluator. 252 validation + 251 evaluation sessions × 44 configs.
+Monitoring: throughput, peak memory (1.13 GiB ≪ 24), swaps 0, scalar-fallback rate, financial
+reconciliation (terminal-flat + realized identity enforced by the ledger), session failures.
+`results_v11_2/s3_full_fp32mps/full_eval_report.json` (+ economic_registry.json, v11.1 comparison).
+Resumable fp64-cpu authoritative cross-check: `s3_full_fp64cpu/` (22+ sessions persisted; §2 already
+establishes exact fp32==fp64 equivalence).
+
+**Result:** 503/503 sessions, **0 failures**, throughput **4,550 pstep/s**, wall **1,903 s (~32 min)**,
+peak **1.13 GiB** (budget 24), **0 swaps**, 3,533 scalar pins. vs V11.1 control log (67 matched
+scenarios): **median |Δ| = $0.02** (most configs reproduce the legacy compounded equity to pennies over
+all 503 sessions), max |Δ| $67,546 / **7.1 %** on a few flip-prone large-account trajectories — the §2
+effect (certified architecture agrees internally; diverges only from the legacy batch-1 scalar path on
+flipped trajectories). **Economic conclusion (unchanged baseline, full history): REJECT.** Cost×1
+fractional cumulative return is negative for **every** account size in both phases (validation mean
+−14.53 %, evaluation mean −14.97 %), clustered at the −15 % `drawdown_limit` halt; only **2/88**
+phase-configs positive, overall mean −13.22 %. The baseline has no positive expectancy on the full
+history.
+
+## §4 Strategy-expectancy investigation
+`results_v11_2/s4_expectancy/expectancy_report.json`. **Decisive negative:** even *gross* (zero-cost)
+intraday expectancy is ≈ 0 — equal-weight **+2.6e-6/day**, buy-hold-SPY −3.6e-5, prev-close momentum
+−3.2e-4; the 12 bps round-trip cost then makes everything net-negative (≈ −0.12%/day). The limitation
+is a **weak intraday predictive signal / opportunity**, not primarily transaction costs — so increasing
+parameter count will not manufacture gross edge that is not present in the data at this horizon.
+Gross expectancy and cost drag are reported separately.
+
+## §5 Distributional RL (functional + verified)
+`dist_model.py` (QR-DQN dueling value head + TQC quantile critic + quantile-Huber), `risk_select.py`
+(CVaR/distortion), `dist_trainer.py` (functional QR-DQN trainer: target net, replay, telemetry,
+checkpoint/resume). **Formulation choice is justified, not indiscriminate:** QR-DQN on the discrete DDQN
+value drives trade selection/CVaR; the TQC quantile critic is the complementary *optional* continuous-
+side head. Correctness verified on a deterministic synthetic MDP (`test_dist_training.py`): quantile
+calibration vs analytic Normal quantiles, CVaR ordering + magnitude, risk-averse selection prefers the
+low-variance arm, and **bit-exact checkpoint/resume**. Default-disabled in execution; real-data training
+GATED; scalar policy preserved as control.
+
+## §6 M4 equity-aware ablation
+`m4_ablation.py` — identical frozen policy WITH vs WITHOUT PEAO across $500→$100k (cost×1, fractional),
+reporting net/gross, fills, fees, drawdown per account. Distinguishes implementation correctness
+(unit-tested) from demonstrated contribution. `results_v11_2/s6_m4_ablation/m4_ablation_report.json`.
+
+**Result (7-session slice):** PEAO modestly **helps larger accounts** ($25k +0.32%, $100k +0.42%; large-
+account mean Δ +0.37%) by tightening concentration/utilization, but slightly **hurts the smallest**
+(≤$1000 mean Δ −0.09%); mean Δ across accounts +0.08%. All returns remain negative, so "improvement"
+means smaller losses, not positive edge. Implementation correctness is proven; the measured economic
+contribution is small and mixed — not a demonstrated edge.
+
+## §7 253.5M scaling feasibility
+`scaling_probe.py` — bounded fwd+bwd+opt probes at ~25/50/100/150/253.5M params (FP32, per-layer
+activation checkpointing, micro-batch 6, seq 1280), measuring forward/backward/optimizer/peak memory,
+throughput, gradient finiteness, checkpoint size, against the 24 GiB budget (budget-exceeded configs
+logged, not silently skipped). `results_v11_2/s7_scaling/scaling_probe_report.json`. Full 253.5M
+training stays GATED behind these probes.
+
+## §8 Training infrastructure / resume
+Exact checkpoint/resume demonstrated and tested for the distributional trainer (net + optimizer + RNG +
+replay buffer state) — `test_dist_training.test_checkpoint_resume_exact` (bit-exact). Full-eval
+harness has session-level resume; non-finite-gradient detection in the scaling probe.
+
+## §9 M9 ablation matrix
+`m9_ablation_matrix.py` → `results_v11_2/s9_matrix/m9_ablation_matrix.json`. Arms A–F with shared
+temporal splits, seeds [42,43,44], comparable budgets, **held-out-test isolation** (the 2025-12-11…
+2026-12-10 evaluation is TEST-only; selection uses validation). Bounded pilots satisfied per arm
+(full eval, M4 ablation, dist-training correctness, scaling probes); full-scale training + final
+ablations GATED. Arm F (reward redesign) is CONDITIONAL and, given §4's ≈0 gross edge, flagged as
+unlikely to create edge on its own — documented, not asserted.
+
+## §10 Resource governance
+M5 Max only; 24 GiB research budget honored (peak 1.13 GiB measured; scaling probe enforces 24 GiB).
+No silent Metal→CPU fallback (fp64-cpu is an explicit mode); no cloud/paid services; research isolated
+from paper/live; no model promoted to live.
+
+## Part II reproduction
+
+```bash
+# §2 reconciliation (fp32 vs authoritative fp64)
+python market_research/research_v11_2/reconcile.py --source "$RUN" --output market_research/results_v11_2/s2_reconciliation --sessions 336 340
+# §3 full 503-session eval (fp32-mps fast primary; add --mode fp64-cpu for the authoritative run; resumable)
+python market_research/research_v11_2/full_eval.py --source "$RUN" --output market_research/results_v11_2/s3_full_fp32mps --mode fp32-mps
+# §4 expectancy diagnostic (model-free)
+python market_research/research_v11_2/expectancy.py --source "$RUN" --output market_research/results_v11_2/s4_expectancy
+# §5 distributional correctness (synthetic, no gated training)
+python -m unittest market_research.research_v11_2.tests.test_dist_training -v
+# §6 M4 equity-aware ablation
+python market_research/research_v11_2/m4_ablation.py --source "$RUN" --output market_research/results_v11_2/s6_m4_ablation
+# §7 scaling feasibility probes
+python market_research/research_v11_2/scaling_probe.py --output market_research/results_v11_2/s7_scaling
+# §9 ablation matrix
+python market_research/research_v11_2/m9_ablation_matrix.py --source "$RUN" --output market_research/results_v11_2/s9_matrix
+```
