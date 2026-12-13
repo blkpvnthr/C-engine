@@ -1,0 +1,38 @@
+{
+  "version": "12-M21-trend-feature-ablation",
+  "base_features": 13,
+  "trend_features": 8,
+  "selector_without_trend": {
+    "validation": {
+      "mean_improvement_bps": 1.8304646081707414,
+      "std_bps": 1.3801879506020605,
+      "all_seeds_positive": false,
+      "params": 26560
+    },
+    "evaluation": {
+      "mean_improvement_bps": 0.9631001926518916,
+      "std_bps": 0.7514063125095872,
+      "all_seeds_positive": false,
+      "params": 26560
+    }
+  },
+  "selector_with_trend": {
+    "validation": {
+      "mean_improvement_bps": 1.7854807762895504,
+      "std_bps": 1.5854822918724985,
+      "all_seeds_positive": false,
+      "params": 27584
+    },
+    "evaluation": {
+      "mean_improvement_bps": 1.0095148537800147,
+      "std_bps": 0.8437597760468261,
+      "all_seeds_positive": false,
+      "params": 27584
+    }
+  },
+  "trend_feature_delta_bps": {
+    "validation": -0.04498383188119104,
+    "evaluation": 0.04641466112812309
+  },
+  "verdict": "Adding the trend branch changes validation improvement by -0.04 bps and evaluation by +0.05 bps. Trend features add no reliable RL selection utility (within cross-seed noise), consistent with M18 (no FDR-significant trend conditioning) \u2014 trend-following does NOT establish an intraday edge here; retained as optional context only, not admitted as a load-bearing predictor."
+}

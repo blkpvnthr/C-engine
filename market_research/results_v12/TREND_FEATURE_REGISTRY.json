@@ -1,0 +1,80 @@
+{
+  "version": "12-M17-trend-feature-registry",
+  "daily": [
+    {
+      "name": "bullish",
+      "def": "SMA60>SMA260",
+      "causal": "prior session closes only"
+    },
+    {
+      "name": "strength",
+      "def": "(SMA60-SMA260)/SMA260",
+      "causal": "prior"
+    },
+    {
+      "name": "slope_fast",
+      "def": "5-session change of SMA60 (pct)",
+      "causal": "prior"
+    },
+    {
+      "name": "slope_slow",
+      "def": "5-session change of SMA260 (pct)",
+      "causal": "prior"
+    },
+    {
+      "name": "accel",
+      "def": "change in SMA60 slope",
+      "causal": "prior"
+    },
+    {
+      "name": "dist_fast",
+      "def": "(last_close-SMA60)/SMA60",
+      "causal": "prior"
+    },
+    {
+      "name": "dist_slow",
+      "def": "(last_close-SMA260)/SMA260",
+      "causal": "prior"
+    },
+    {
+      "name": "crossover_age",
+      "def": "sessions since sign(SMA60-SMA260) flipped",
+      "causal": "prior"
+    },
+    {
+      "name": "vol_norm_strength",
+      "def": "strength / daily-return-vol",
+      "causal": "prior"
+    },
+    {
+      "name": "available_mask",
+      "def": ">=260 prior valid closes",
+      "causal": "mask"
+    }
+  ],
+  "intraday": [
+    {
+      "name": "sma_5_15_spread",
+      "scale": "minute",
+      "causal": "completed bars <= decision"
+    },
+    {
+      "name": "sma_15_30_spread",
+      "scale": "minute",
+      "causal": "completed bars"
+    },
+    {
+      "name": "sma_30_60_spread",
+      "scale": "minute",
+      "causal": "completed bars"
+    },
+    {
+      "name": "intraday_up",
+      "def": "sma_30_60_spread>0",
+      "causal": "completed bars"
+    }
+  ],
+  "warmup": "daily >=260 sessions; intraday >=60 completed minute bars",
+  "admission": "OPTIONAL CONTEXT ONLY \u2014 M18 (no FDR-significant conditioning) and M21 (~0 RL delta) show no intraday edge; not admitted as a load-bearing predictor",
+  "source": "daily SMAs from RTH session closes (store); no CSV/tick backfill"
+}

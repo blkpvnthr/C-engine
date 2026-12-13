@@ -1,0 +1,65 @@
+{
+  "version": "12-M18-trend-conditioned-target-probabilities",
+  "setups": {
+    "IB_breakout_0.5x": {
+      "bullish": {
+        "n": 4239,
+        "p_target_raw": 0.35881104033970274,
+        "p_target_shrunk": 0.3589705747110141
+      },
+      "bearish": {
+        "n": 1202,
+        "p_target_raw": 0.4043261231281198,
+        "p_target_shrunk": 0.40413721578904194
+      }
+    },
+    "IB_breakout_1x": {
+      "bullish": {
+        "n": 4243,
+        "p_target_raw": 0.13834551025218006,
+        "p_target_shrunk": 0.138510244758657
+      },
+      "bearish": {
+        "n": 1206,
+        "p_target_raw": 0.21144278606965175,
+        "p_target_shrunk": 0.21082314307190442
+      }
+    },
+    "OR_breakout_0.5x_tightstop": {
+      "bullish": {
+        "n": 6225,
+        "p_target_raw": 0.5132530120481927,
+        "p_target_shrunk": 0.5132627141728134
+      },
+      "bearish": {
+        "n": 1813,
+        "p_target_raw": 0.5284059569773856,
+        "p_target_shrunk": 0.5282736770372177
+      }
+    },
+    "OR_breakout_1x": {
+      "bullish": {
+        "n": 6332,
+        "p_target_raw": 0.4281427668982944,
+        "p_target_shrunk": 0.42823397649530714
+      },
+      "bearish": {
+        "n": 1864,
+        "p_target_raw": 0.4715665236051502,
+        "p_target_shrunk": 0.47141306724957044
+      }
+    },
+    "prior_high_breakout": {
+      "bullish": {
+        "n": 3260,
+        "p_target_raw": 0.3150306748466258,
+        "p_target_shrunk": 0.315152730562368
+      },
+      "bearish": {
+        "n": 855,
+        "p_target_raw": 0.3543859649122807,
+        "p_target_shrunk": 0.3539439499937906
+      }
+    }
+  }
+}

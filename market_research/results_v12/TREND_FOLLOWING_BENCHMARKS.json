@@ -1,0 +1,8 @@
+{
+  "version": "12-M19-trend-following-benchmarks",
+  "standalone_daily_trend_long_when_bullish": {
+    "mean_session_buyhold_when_bullish_bps": -0.6970802614272559,
+    "mean_session_buyhold_all_bps": 3.0398879612609444,
+    "interpretation": "long-when-bullish return is passive market DRIFT (beta), not intraday timing alpha; reported to separate the two per M22."
+  }
+}
