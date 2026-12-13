@@ -1,0 +1,90 @@
+{
+  "version": "12-mean-reversion",
+  "hypothesis": "long-only mean reversion (buy stretched-down)",
+  "cost_bps": 1.0,
+  "liquid_core": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA",
+    "VTI",
+    "RSP",
+    "XLK",
+    "XLF",
+    "XLV",
+    "XLY",
+    "XLP",
+    "XLE",
+    "XLI"
+  ],
+  "setups": {
+    "MR_vwap": {
+      "validation": {
+        "n": 1532,
+        "mean_net_bps": 0.3779886110755169,
+        "bootstrap_ci_lo_bps": 3.7248295514313443,
+        "p": 0.7487354814660783
+      },
+      "evaluation": {
+        "n": 1630,
+        "mean_net_bps": -1.9736248978592283,
+        "bootstrap_ci_lo_bps": 0.5955472663915502,
+        "p": 0.07833358924298639
+      },
+      "decaying": false
+    },
+    "MR_or_low_reclaim": {
+      "validation": {
+        "n": 2259,
+        "mean_net_bps": -0.3618131764957584,
+        "bootstrap_ci_lo_bps": -1.8372318786942765,
+        "p": 0.6343724393330383
+      },
+      "evaluation": {
+        "n": 2314,
+        "mean_net_bps": -2.1300114458644193,
+        "bootstrap_ci_lo_bps": -3.3169898236384565,
+        "p": 0.007480539215924731
+      },
+      "decaying": false
+    },
+    "MR_ib_low_reclaim": {
+      "validation": {
+        "n": 1524,
+        "mean_net_bps": -1.3388502608936421,
+        "bootstrap_ci_lo_bps": -1.284663147253524,
+        "p": 0.15642894666165796
+      },
+      "evaluation": {
+        "n": 1534,
+        "mean_net_bps": -1.6298667561674527,
+        "bootstrap_ci_lo_bps": -1.137319915037254,
+        "p": 0.08217022811471386
+      },
+      "decaying": false
+    },
+    "MR_gap_fill": {
+      "validation": {
+        "n": 816,
+        "mean_net_bps": 4.556481732405119,
+        "bootstrap_ci_lo_bps": -11.05608720772553,
+        "p": 0.09067469138989481
+      },
+      "evaluation": {
+        "n": 983,
+        "mean_net_bps": -0.5169924243029912,
+        "bootstrap_ci_lo_bps": -7.598759596505588,
+        "p": 0.8279431573087699
+      },
+      "decaying": false
+    }
+  },
+  "fdr_significant": {
+    "MR_vwap": false,
+    "MR_or_low_reclaim": true,
+    "MR_ib_low_reclaim": false,
+    "MR_gap_fill": false
+  },
+  "qualifying_setups": [],
+  "verdict": "No long-only mean-reversion setup clears the gate (net-positive OOS + bootstrap CI>0 + FDR-significant + non-decaying) at real liquid cost. The reversion hypothesis does not surface a durable trainable edge either. RL training gate stays CLOSED; I will not manufacture one."
+}
