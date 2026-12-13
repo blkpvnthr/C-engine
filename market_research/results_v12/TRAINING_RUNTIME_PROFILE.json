@@ -1,0 +1,14 @@
+{
+  "version": "12-M38-runtime-profile",
+  "stageC_pilot": {
+    "params": 26560,
+    "instances": 106720,
+    "seeds": 3,
+    "device": "cpu (tiny selector; MPS unnecessary)",
+    "wall_seconds_approx": 45,
+    "metal_gib": 0.0,
+    "swaps": 0
+  },
+  "full_distributional_ddqn_sac": "NOT run (gated); prior V11.2 scaling probe: 253.5M trains fwd+bwd+opt @7.87GiB<24 on MPS",
+  "note": "per 'demonstrate learning before scaling', no capacity scaling given weak non-robust Stage-C signal"
+}

@@ -1,0 +1,9 @@
+{
+  "version": "12-M24E-power-hour",
+  "entries_in_power_hour": {
+    "n": 884,
+    "mean_bps": -4.356245518753487
+  },
+  "net_bps": -16.356245518753486,
+  "note": "breakout entries during 15:00-16:00 ET; mandatory session-end liquidation enforced"
+}

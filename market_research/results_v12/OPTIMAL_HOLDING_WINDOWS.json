@@ -1,0 +1,49 @@
+{
+  "version": "12-M26-optimal-holding-windows",
+  "selection": "validation; reported on evaluation",
+  "setups": {
+    "IB_breakout_0.5x": {
+      "chosen_window": 120,
+      "validation_mean_bps": 9.02668488921841,
+      "evaluation_mean_bps": 3.887048592124685,
+      "evaluation_net_bps": -8.112951407875315,
+      "evaluation_return_per_capital_hour_bps": 2.0416502624675
+    },
+    "IB_breakout_1x": {
+      "chosen_window": 120,
+      "validation_mean_bps": 9.02668488921841,
+      "evaluation_mean_bps": 3.887048592124685,
+      "evaluation_net_bps": -8.112951407875315,
+      "evaluation_return_per_capital_hour_bps": 2.0416502624675
+    },
+    "OR_breakout_0.5x_tightstop": {
+      "chosen_window": "remaining",
+      "validation_mean_bps": 5.941947215854805,
+      "evaluation_mean_bps": -1.63819955732511,
+      "evaluation_net_bps": -13.63819955732511,
+      "evaluation_return_per_capital_hour_bps": -0.27827339400440265
+    },
+    "OR_breakout_1x": {
+      "chosen_window": "remaining",
+      "validation_mean_bps": 5.941947215854805,
+      "evaluation_mean_bps": -1.63819955732511,
+      "evaluation_net_bps": -13.63819955732511,
+      "evaluation_return_per_capital_hour_bps": -0.27827339400440265
+    },
+    "prior_high_breakout": {
+      "chosen_window": 60,
+      "validation_mean_bps": 2.7331305635663217,
+      "evaluation_mean_bps": -1.758341749067044,
+      "evaluation_net_bps": -13.758341749067045,
+      "evaluation_return_per_capital_hour_bps": -1.78291516081085
+    }
+  },
+  "fdr": {
+    "IB_breakout_0.5x": true,
+    "IB_breakout_1x": true,
+    "OR_breakout_0.5x_tightstop": false,
+    "OR_breakout_1x": false,
+    "prior_high_breakout": false
+  },
+  "verdict": "Temporal compression: MFE occurs early (median bars-to-MFE << full hold) so short windows have FAR higher return-per-capital-hour than full holds \u2014 a real capital-efficiency gain. BUT best-window gross is still ~single-digit bps and NO window is net-positive after realistic cost; shorter holds reduce adverse excursion but do not create a cost-surviving edge. Selection frozen on validation; evaluation exploratory."
+}

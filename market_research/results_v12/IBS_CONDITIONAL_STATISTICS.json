@@ -1,0 +1,24 @@
+{
+  "version": "12-M23-ibs-conditional-statistics",
+  "thresholds": [
+    0.1,
+    0.2,
+    0.3,
+    0.7,
+    0.8,
+    0.9
+  ],
+  "definition": "IBS=(close-low)/(high-low) at entry bar; zero-range masked",
+  "conditional": {
+    "ibs<0.3": {
+      "n": 4758,
+      "mean_bps": -0.6718840371801409,
+      "net_bps": -12.671884037180138
+    },
+    "ibs>0.7": {
+      "n": 18969,
+      "mean_bps": 2.11378427292395,
+      "net_bps": -9.88621572707605
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": "12-M24C-vwap-conditional-statistics",
+  "vwap": "bar-derived APPROXIMATION (typical-price*volume cumulative); trade-level needs ticks",
+  "conditional": {
+    "entry_above_vwap": {
+      "n": 31644,
+      "mean_bps": 0.23408984928529392,
+      "net_bps": -11.765910150714706
+    },
+    "entry_below_vwap": {
+      "n": 775,
+      "mean_bps": 5.441550903504699,
+      "net_bps": -6.5584490964953
+    }
+  }
+}

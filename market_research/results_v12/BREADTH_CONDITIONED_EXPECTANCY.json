@@ -1,0 +1,16 @@
+{
+  "version": "12-M28-breadth-conditioned-expectancy",
+  "breadth": "fraction of sampled eligible universe with close>open (SAMPLED, not exchange-wide)",
+  "conditional": {
+    "high_breadth_gt_0.6": {
+      "n": 12125,
+      "mean_bps": 0.6682293651312178,
+      "net_bps": -11.33177063486878
+    },
+    "low_breadth_lt_0.4": {
+      "n": 5157,
+      "mean_bps": -1.050745636800849,
+      "net_bps": -13.050745636800848
+    }
+  }
+}

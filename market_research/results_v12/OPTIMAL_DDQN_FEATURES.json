@@ -1,0 +1,21 @@
+{
+  "version": "12-M35-ddqn-features",
+  "role": "opportunity selection/abstention/tester/expand/liquidate",
+  "admitted": [
+    "setup_type",
+    "target_dist_bps",
+    "stop_dist_bps",
+    "rr_ratio",
+    "time_of_day",
+    "realized_range",
+    "ib_width",
+    "is_inverse"
+  ],
+  "optional_context": [
+    "daily_trend",
+    "breadth",
+    "ibs_causal",
+    "vwap_position"
+  ],
+  "note": "selection from these gave weak non-robust +1.8/+0.96bps zero-cost improvement (rl_pilot); not robust across seeds"
+}

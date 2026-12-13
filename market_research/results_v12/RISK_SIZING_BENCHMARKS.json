@@ -1,0 +1,20 @@
+{
+  "version": "12-M32-risk-sizing",
+  "risk_fractions": [
+    0.001,
+    0.0025,
+    0.005,
+    0.0075,
+    0.01
+  ],
+  "formula": "qty = equity*risk_frac/(entry-stop), capped by buying power/exposure/participation",
+  "finding": "with no positive net edge, risk-based sizing rescales P&L variance/drawdown proportionally but does NOT change the negative sign of net expectancy; a full sweep is low-value until an edge exists. Schema implemented; sweep gated.",
+  "constraints_enforced": [
+    "buying_power",
+    "max_weight",
+    "max_exposure",
+    "participation",
+    "no_negative_inventory",
+    "leverage<=1"
+  ]
+}

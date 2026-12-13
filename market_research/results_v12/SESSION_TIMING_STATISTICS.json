@@ -1,0 +1,47 @@
+{
+  "version": "12-M27-session-timing-statistics",
+  "by_period": {
+    "open_auction": {
+      "gross": {
+        "n": 0,
+        "mean_bps": null
+      },
+      "net_bps": null
+    },
+    "or_expansion": {
+      "gross": {
+        "n": 17595,
+        "mean_bps": 0.2548781624839549
+      },
+      "net_bps": -11.745121837516043
+    },
+    "morning_continuation": {
+      "gross": {
+        "n": 9115,
+        "mean_bps": 1.389918989732692
+      },
+      "net_bps": -10.610081010267306
+    },
+    "midday": {
+      "gross": {
+        "n": 4121,
+        "mean_bps": 0.9914666835608077
+      },
+      "net_bps": -11.008533316439191
+    },
+    "afternoon": {
+      "gross": {
+        "n": 704,
+        "mean_bps": -8.18730807342997
+      },
+      "net_bps": -20.18730807342997
+    },
+    "power_hour": {
+      "gross": {
+        "n": 884,
+        "mean_bps": -4.356245518753487
+      },
+      "net_bps": -16.356245518753486
+    }
+  }
+}
