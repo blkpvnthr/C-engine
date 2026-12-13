@@ -1,0 +1,6 @@
+{
+  "version": "12-L1-ingestion-registry",
+  "runs": [],
+  "status": "BLOCKED",
+  "note": "populated per successful backfill chunk (symbol, range, rows, sha256, provenance)"
+}

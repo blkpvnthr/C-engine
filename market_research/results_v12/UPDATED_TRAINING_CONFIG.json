@@ -1,0 +1,144 @@
+{
+  "version": "12-L1-updated-training-config",
+  "status": "ready-but-GATED (directional-edge gate not met AND Level 1 tick data unavailable)",
+  "execution_core": "reuses certified V11.2 integer ledger + vectorized env (market_research/research_v11_2)",
+  "zero_cost_training": {
+    "commission_bps": 0.0,
+    "half_spread_bps": 0.0,
+    "slippage_bps": 0.0,
+    "impact_bps": 0.0,
+    "cost_multiplier": 0.0,
+    "_note": "zero THEORETICAL costs for training only; realistic + stressed costs evaluated separately"
+  },
+  "risk_and_structure_constraints_ALWAYS_ON": {
+    "long_only": true,
+    "allow_short": false,
+    "allow_margin": false,
+    "allow_inverse_etfs": true,
+    "participation": 0.01,
+    "max_weight": 0.2,
+    "max_exposure": 0.95,
+    "drawdown_limit": 0.15,
+    "execution_delay_minutes": 1,
+    "min_order_dollars": 1.0,
+    "mandatory_eod_liquidation": true,
+    "_note": "zero costs must NOT disable buying-power, liquidity, participation, position, exposure, delay or drawdown constraints"
+  },
+  "reward": {
+    "formula": "r_t = 10000 * (E_{t+1} - E_t) / E_session_start",
+    "units": "basis points of session-start equity",
+    "gamma": 1.0,
+    "episode": "finite intraday session",
+    "reconciles_to": "actual daily portfolio P&L",
+    "forbidden": [
+      "rewarding turnover",
+      "rewarding trade count",
+      "rewarding theoretical-average reduction",
+      "future outcomes as contemporaneous reward"
+    ]
+  },
+  "distributional_rl": {
+    "ddqn_quantiles": 64,
+    "sac_critic_quantiles": 64,
+    "reuses": "research_v11_2/dist_model.py (QRDDQN + QuantileCritic) + dist_trainer.py + risk_select.py (CVaR)",
+    "risk_objectives": [
+      "conditional variance",
+      "downside semi-variance",
+      "CVaR",
+      "max drawdown",
+      "critic disagreement"
+    ]
+  },
+  "resource_budget": {
+    "device": "Apple M5 Max, 48 GiB unified",
+    "metal_budget_gib": 24,
+    "silent_mps_cpu_fallback": false,
+    "fp64_cpu_reference": true,
+    "swap_target": 0
+  },
+  "inverse_etf_metadata": {
+    "SPXU": {
+      "underlying": "S&P 500",
+      "direction": "inverse",
+      "leverage": -3.0,
+      "reset": "daily",
+      "present_in_data": true
+    },
+    "SQQQ": {
+      "underlying": "Nasdaq-100",
+      "direction": "inverse",
+      "leverage": -3.0,
+      "reset": "daily",
+      "present_in_data": true
+    },
+    "TZA": {
+      "underlying": "Russell 2000",
+      "direction": "inverse",
+      "leverage": -3.0,
+      "reset": "daily",
+      "present_in_data": true
+    },
+    "SOXS": {
+      "underlying": "Semiconductors",
+      "direction": "inverse",
+      "leverage": -3.0,
+      "reset": "daily",
+      "present_in_data": true
+    },
+    "_conventional_and_leveraged_present": [
+      "SPY",
+      "UPRO",
+      "QQQ",
+      "TQQQ",
+      "IWM",
+      "TNA",
+      "SOXX",
+      "SOXL",
+      "XLK"
+    ],
+    "_caveat": "inverse/leveraged ETF returns are NOT exact benchmark multiples over multi-bar horizons (daily reset + path dependence); modeled from their own price series, not synthesized from the benchmark."
+  },
+  "accounts": [
+    500,
+    821,
+    1000,
+    2500,
+    5000,
+    10000,
+    25000,
+    100000
+  ],
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "temporal_splits": {
+    "train": "2023-08-10..2024-12-06",
+    "validation": "2024-12-09..2025-12-10 (selection only)",
+    "evaluation": "2025-12-11..2026-12-10 (repeatedly inspected \u2014 NOT a genuine untouched holdout)",
+    "future_untouched_holdout": "must be established before any production-readiness claim"
+  },
+  "microstructure": {
+    "encoder": "MicrostructureEncoder (causal TCN + gated selection)",
+    "windows": [
+      "1s",
+      "5s",
+      "15s",
+      "30s",
+      "1m",
+      "5m"
+    ],
+    "latent_dim": 64,
+    "auxiliary_forecast_horizons_s": [
+      1,
+      5,
+      15,
+      30,
+      60,
+      300,
+      900
+    ],
+    "status": "GATED on Level 1 tick data (no Alpaca creds / no archive)"
+  }
+}

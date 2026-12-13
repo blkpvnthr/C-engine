@@ -1,0 +1,2177 @@
+{
+  "version": "12-L1-feature-registry",
+  "base_features": 24,
+  "windows": [
+    "1s",
+    "5s",
+    "15s",
+    "30s",
+    "1m",
+    "5m"
+  ],
+  "total_candidate_features": 144,
+  "status": "schema ready; values BLOCKED on tick data",
+  "note": "24+ base x 6 windows = 144 candidate features; a research budget, not a final dimension; redundancy/importance pruning gated on real data.",
+  "features": [
+    {
+      "id": "spread_abs__1s",
+      "base": "spread_abs",
+      "window": "1s",
+      "definition": "ask-bid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_abs__5s",
+      "base": "spread_abs",
+      "window": "5s",
+      "definition": "ask-bid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_abs__15s",
+      "base": "spread_abs",
+      "window": "15s",
+      "definition": "ask-bid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_abs__30s",
+      "base": "spread_abs",
+      "window": "30s",
+      "definition": "ask-bid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_abs__1m",
+      "base": "spread_abs",
+      "window": "1m",
+      "definition": "ask-bid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_abs__5m",
+      "base": "spread_abs",
+      "window": "5m",
+      "definition": "ask-bid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_rel_bps__1s",
+      "base": "spread_rel_bps",
+      "window": "1s",
+      "definition": "1e4*(ask-bid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_rel_bps__5s",
+      "base": "spread_rel_bps",
+      "window": "5s",
+      "definition": "1e4*(ask-bid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_rel_bps__15s",
+      "base": "spread_rel_bps",
+      "window": "15s",
+      "definition": "1e4*(ask-bid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_rel_bps__30s",
+      "base": "spread_rel_bps",
+      "window": "30s",
+      "definition": "1e4*(ask-bid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_rel_bps__1m",
+      "base": "spread_rel_bps",
+      "window": "1m",
+      "definition": "1e4*(ask-bid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_rel_bps__5m",
+      "base": "spread_rel_bps",
+      "window": "5m",
+      "definition": "1e4*(ask-bid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "top_depth__1s",
+      "base": "top_depth",
+      "window": "1s",
+      "definition": "bid_sz+ask_sz",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "top_depth__5s",
+      "base": "top_depth",
+      "window": "5s",
+      "definition": "bid_sz+ask_sz",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "top_depth__15s",
+      "base": "top_depth",
+      "window": "15s",
+      "definition": "bid_sz+ask_sz",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "top_depth__30s",
+      "base": "top_depth",
+      "window": "30s",
+      "definition": "bid_sz+ask_sz",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "top_depth__1m",
+      "base": "top_depth",
+      "window": "1m",
+      "definition": "bid_sz+ask_sz",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "top_depth__5m",
+      "base": "top_depth",
+      "window": "5m",
+      "definition": "bid_sz+ask_sz",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_change__1s",
+      "base": "spread_change",
+      "window": "1s",
+      "definition": "\u0394 abs spread",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_change__5s",
+      "base": "spread_change",
+      "window": "5s",
+      "definition": "\u0394 abs spread",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_change__15s",
+      "base": "spread_change",
+      "window": "15s",
+      "definition": "\u0394 abs spread",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_change__30s",
+      "base": "spread_change",
+      "window": "30s",
+      "definition": "\u0394 abs spread",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_change__1m",
+      "base": "spread_change",
+      "window": "1m",
+      "definition": "\u0394 abs spread",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "spread_change__5m",
+      "base": "spread_change",
+      "window": "5m",
+      "definition": "\u0394 abs spread",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi__1s",
+      "base": "qi",
+      "window": "1s",
+      "definition": "(bid_sz-ask_sz)/(bid_sz+ask_sz)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi__5s",
+      "base": "qi",
+      "window": "5s",
+      "definition": "(bid_sz-ask_sz)/(bid_sz+ask_sz)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi__15s",
+      "base": "qi",
+      "window": "15s",
+      "definition": "(bid_sz-ask_sz)/(bid_sz+ask_sz)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi__30s",
+      "base": "qi",
+      "window": "30s",
+      "definition": "(bid_sz-ask_sz)/(bid_sz+ask_sz)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi__1m",
+      "base": "qi",
+      "window": "1m",
+      "definition": "(bid_sz-ask_sz)/(bid_sz+ask_sz)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi__5m",
+      "base": "qi",
+      "window": "5m",
+      "definition": "(bid_sz-ask_sz)/(bid_sz+ask_sz)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_timeweighted__1s",
+      "base": "qi_timeweighted",
+      "window": "1s",
+      "definition": "time-weighted QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_timeweighted__5s",
+      "base": "qi_timeweighted",
+      "window": "5s",
+      "definition": "time-weighted QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_timeweighted__15s",
+      "base": "qi_timeweighted",
+      "window": "15s",
+      "definition": "time-weighted QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_timeweighted__30s",
+      "base": "qi_timeweighted",
+      "window": "30s",
+      "definition": "time-weighted QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_timeweighted__1m",
+      "base": "qi_timeweighted",
+      "window": "1m",
+      "definition": "time-weighted QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_timeweighted__5m",
+      "base": "qi_timeweighted",
+      "window": "5m",
+      "definition": "time-weighted QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_delta__1s",
+      "base": "qi_delta",
+      "window": "1s",
+      "definition": "\u0394 QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_delta__5s",
+      "base": "qi_delta",
+      "window": "5s",
+      "definition": "\u0394 QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_delta__15s",
+      "base": "qi_delta",
+      "window": "15s",
+      "definition": "\u0394 QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_delta__30s",
+      "base": "qi_delta",
+      "window": "30s",
+      "definition": "\u0394 QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_delta__1m",
+      "base": "qi_delta",
+      "window": "1m",
+      "definition": "\u0394 QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_delta__5m",
+      "base": "qi_delta",
+      "window": "5m",
+      "definition": "\u0394 QI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_persistence__1s",
+      "base": "qi_persistence",
+      "window": "1s",
+      "definition": "sign-agreement over last k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_persistence__5s",
+      "base": "qi_persistence",
+      "window": "5s",
+      "definition": "sign-agreement over last k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_persistence__15s",
+      "base": "qi_persistence",
+      "window": "15s",
+      "definition": "sign-agreement over last k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_persistence__30s",
+      "base": "qi_persistence",
+      "window": "30s",
+      "definition": "sign-agreement over last k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_persistence__1m",
+      "base": "qi_persistence",
+      "window": "1m",
+      "definition": "sign-agreement over last k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "qi_persistence__5m",
+      "base": "qi_persistence",
+      "window": "5m",
+      "definition": "sign-agreement over last k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_window__1s",
+      "base": "ofi_window",
+      "window": "1s",
+      "definition": "\u03a3 event OFI (Cont-Kukanov-Stoikov)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_window__5s",
+      "base": "ofi_window",
+      "window": "5s",
+      "definition": "\u03a3 event OFI (Cont-Kukanov-Stoikov)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_window__15s",
+      "base": "ofi_window",
+      "window": "15s",
+      "definition": "\u03a3 event OFI (Cont-Kukanov-Stoikov)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_window__30s",
+      "base": "ofi_window",
+      "window": "30s",
+      "definition": "\u03a3 event OFI (Cont-Kukanov-Stoikov)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_window__1m",
+      "base": "ofi_window",
+      "window": "1m",
+      "definition": "\u03a3 event OFI (Cont-Kukanov-Stoikov)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_window__5m",
+      "base": "ofi_window",
+      "window": "5m",
+      "definition": "\u03a3 event OFI (Cont-Kukanov-Stoikov)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_cumulative__1s",
+      "base": "ofi_cumulative",
+      "window": "1s",
+      "definition": "cumulative OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_cumulative__5s",
+      "base": "ofi_cumulative",
+      "window": "5s",
+      "definition": "cumulative OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_cumulative__15s",
+      "base": "ofi_cumulative",
+      "window": "15s",
+      "definition": "cumulative OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_cumulative__30s",
+      "base": "ofi_cumulative",
+      "window": "30s",
+      "definition": "cumulative OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_cumulative__1m",
+      "base": "ofi_cumulative",
+      "window": "1m",
+      "definition": "cumulative OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_cumulative__5m",
+      "base": "ofi_cumulative",
+      "window": "5m",
+      "definition": "cumulative OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_depth_norm__1s",
+      "base": "ofi_depth_norm",
+      "window": "1s",
+      "definition": "OFI / avg depth",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_depth_norm__5s",
+      "base": "ofi_depth_norm",
+      "window": "5s",
+      "definition": "OFI / avg depth",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_depth_norm__15s",
+      "base": "ofi_depth_norm",
+      "window": "15s",
+      "definition": "OFI / avg depth",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_depth_norm__30s",
+      "base": "ofi_depth_norm",
+      "window": "30s",
+      "definition": "OFI / avg depth",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_depth_norm__1m",
+      "base": "ofi_depth_norm",
+      "window": "1m",
+      "definition": "OFI / avg depth",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_depth_norm__5m",
+      "base": "ofi_depth_norm",
+      "window": "5m",
+      "definition": "OFI / avg depth",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_acceleration__1s",
+      "base": "ofi_acceleration",
+      "window": "1s",
+      "definition": "\u0394 window OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_acceleration__5s",
+      "base": "ofi_acceleration",
+      "window": "5s",
+      "definition": "\u0394 window OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_acceleration__15s",
+      "base": "ofi_acceleration",
+      "window": "15s",
+      "definition": "\u0394 window OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_acceleration__30s",
+      "base": "ofi_acceleration",
+      "window": "30s",
+      "definition": "\u0394 window OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_acceleration__1m",
+      "base": "ofi_acceleration",
+      "window": "1m",
+      "definition": "\u0394 window OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "ofi_acceleration__5m",
+      "base": "ofi_acceleration",
+      "window": "5m",
+      "definition": "\u0394 window OFI",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_buy_vol__1s",
+      "base": "aggr_buy_vol",
+      "window": "1s",
+      "definition": "Lee-Ready buy volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_buy_vol__5s",
+      "base": "aggr_buy_vol",
+      "window": "5s",
+      "definition": "Lee-Ready buy volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_buy_vol__15s",
+      "base": "aggr_buy_vol",
+      "window": "15s",
+      "definition": "Lee-Ready buy volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_buy_vol__30s",
+      "base": "aggr_buy_vol",
+      "window": "30s",
+      "definition": "Lee-Ready buy volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_buy_vol__1m",
+      "base": "aggr_buy_vol",
+      "window": "1m",
+      "definition": "Lee-Ready buy volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_buy_vol__5m",
+      "base": "aggr_buy_vol",
+      "window": "5m",
+      "definition": "Lee-Ready buy volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_sell_vol__1s",
+      "base": "aggr_sell_vol",
+      "window": "1s",
+      "definition": "Lee-Ready sell volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_sell_vol__5s",
+      "base": "aggr_sell_vol",
+      "window": "5s",
+      "definition": "Lee-Ready sell volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_sell_vol__15s",
+      "base": "aggr_sell_vol",
+      "window": "15s",
+      "definition": "Lee-Ready sell volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_sell_vol__30s",
+      "base": "aggr_sell_vol",
+      "window": "30s",
+      "definition": "Lee-Ready sell volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_sell_vol__1m",
+      "base": "aggr_sell_vol",
+      "window": "1m",
+      "definition": "Lee-Ready sell volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "aggr_sell_vol__5m",
+      "base": "aggr_sell_vol",
+      "window": "5m",
+      "definition": "Lee-Ready sell volume",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "signed_vol_imbalance__1s",
+      "base": "signed_vol_imbalance",
+      "window": "1s",
+      "definition": "(buy-sell)/(buy+sell)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "signed_vol_imbalance__5s",
+      "base": "signed_vol_imbalance",
+      "window": "5s",
+      "definition": "(buy-sell)/(buy+sell)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "signed_vol_imbalance__15s",
+      "base": "signed_vol_imbalance",
+      "window": "15s",
+      "definition": "(buy-sell)/(buy+sell)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "signed_vol_imbalance__30s",
+      "base": "signed_vol_imbalance",
+      "window": "30s",
+      "definition": "(buy-sell)/(buy+sell)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "signed_vol_imbalance__1m",
+      "base": "signed_vol_imbalance",
+      "window": "1m",
+      "definition": "(buy-sell)/(buy+sell)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "signed_vol_imbalance__5m",
+      "base": "signed_vol_imbalance",
+      "window": "5m",
+      "definition": "(buy-sell)/(buy+sell)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "trade_intensity__1s",
+      "base": "trade_intensity",
+      "window": "1s",
+      "definition": "trades per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "trade_intensity__5s",
+      "base": "trade_intensity",
+      "window": "5s",
+      "definition": "trades per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "trade_intensity__15s",
+      "base": "trade_intensity",
+      "window": "15s",
+      "definition": "trades per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "trade_intensity__30s",
+      "base": "trade_intensity",
+      "window": "30s",
+      "definition": "trades per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "trade_intensity__1m",
+      "base": "trade_intensity",
+      "window": "1m",
+      "definition": "trades per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "trade_intensity__5m",
+      "base": "trade_intensity",
+      "window": "5m",
+      "definition": "trades per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd__1s",
+      "base": "cvd",
+      "window": "1s",
+      "definition": "cumulative volume delta",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd__5s",
+      "base": "cvd",
+      "window": "5s",
+      "definition": "cumulative volume delta",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd__15s",
+      "base": "cvd",
+      "window": "15s",
+      "definition": "cumulative volume delta",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd__30s",
+      "base": "cvd",
+      "window": "30s",
+      "definition": "cumulative volume delta",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd__1m",
+      "base": "cvd",
+      "window": "1m",
+      "definition": "cumulative volume delta",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd__5m",
+      "base": "cvd",
+      "window": "5m",
+      "definition": "cumulative volume delta",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd_change__1s",
+      "base": "cvd_change",
+      "window": "1s",
+      "definition": "\u0394 CVD",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd_change__5s",
+      "base": "cvd_change",
+      "window": "5s",
+      "definition": "\u0394 CVD",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd_change__15s",
+      "base": "cvd_change",
+      "window": "15s",
+      "definition": "\u0394 CVD",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd_change__30s",
+      "base": "cvd_change",
+      "window": "30s",
+      "definition": "\u0394 CVD",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd_change__1m",
+      "base": "cvd_change",
+      "window": "1m",
+      "definition": "\u0394 CVD",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cvd_change__5m",
+      "base": "cvd_change",
+      "window": "5m",
+      "definition": "\u0394 CVD",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "depth_depletion__1s",
+      "base": "depth_depletion",
+      "window": "1s",
+      "definition": "min(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_depletion__5s",
+      "base": "depth_depletion",
+      "window": "5s",
+      "definition": "min(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_depletion__15s",
+      "base": "depth_depletion",
+      "window": "15s",
+      "definition": "min(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_depletion__30s",
+      "base": "depth_depletion",
+      "window": "30s",
+      "definition": "min(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_depletion__1m",
+      "base": "depth_depletion",
+      "window": "1m",
+      "definition": "min(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_depletion__5m",
+      "base": "depth_depletion",
+      "window": "5m",
+      "definition": "min(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_replenishment__1s",
+      "base": "depth_replenishment",
+      "window": "1s",
+      "definition": "max(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_replenishment__5s",
+      "base": "depth_replenishment",
+      "window": "5s",
+      "definition": "max(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_replenishment__15s",
+      "base": "depth_replenishment",
+      "window": "15s",
+      "definition": "max(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_replenishment__30s",
+      "base": "depth_replenishment",
+      "window": "30s",
+      "definition": "max(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_replenishment__1m",
+      "base": "depth_replenishment",
+      "window": "1m",
+      "definition": "max(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "depth_replenishment__5m",
+      "base": "depth_replenishment",
+      "window": "5m",
+      "definition": "max(\u0394depth,0) PROXY",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": true
+    },
+    {
+      "id": "quote_update_intensity__1s",
+      "base": "quote_update_intensity",
+      "window": "1s",
+      "definition": "valid quote updates per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "quote_update_intensity__5s",
+      "base": "quote_update_intensity",
+      "window": "5s",
+      "definition": "valid quote updates per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "quote_update_intensity__15s",
+      "base": "quote_update_intensity",
+      "window": "15s",
+      "definition": "valid quote updates per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "quote_update_intensity__30s",
+      "base": "quote_update_intensity",
+      "window": "30s",
+      "definition": "valid quote updates per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "quote_update_intensity__1m",
+      "base": "quote_update_intensity",
+      "window": "1m",
+      "definition": "valid quote updates per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "quote_update_intensity__5m",
+      "base": "quote_update_intensity",
+      "window": "5m",
+      "definition": "valid quote updates per window",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_dev_bps__1s",
+      "base": "microprice_dev_bps",
+      "window": "1s",
+      "definition": "1e4*(microprice-mid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_dev_bps__5s",
+      "base": "microprice_dev_bps",
+      "window": "5s",
+      "definition": "1e4*(microprice-mid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_dev_bps__15s",
+      "base": "microprice_dev_bps",
+      "window": "15s",
+      "definition": "1e4*(microprice-mid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_dev_bps__30s",
+      "base": "microprice_dev_bps",
+      "window": "30s",
+      "definition": "1e4*(microprice-mid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_dev_bps__1m",
+      "base": "microprice_dev_bps",
+      "window": "1m",
+      "definition": "1e4*(microprice-mid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_dev_bps__5m",
+      "base": "microprice_dev_bps",
+      "window": "5m",
+      "definition": "1e4*(microprice-mid)/mid",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_momentum__1s",
+      "base": "microprice_momentum",
+      "window": "1s",
+      "definition": "\u0394 microprice over k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_momentum__5s",
+      "base": "microprice_momentum",
+      "window": "5s",
+      "definition": "\u0394 microprice over k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_momentum__15s",
+      "base": "microprice_momentum",
+      "window": "15s",
+      "definition": "\u0394 microprice over k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_momentum__30s",
+      "base": "microprice_momentum",
+      "window": "30s",
+      "definition": "\u0394 microprice over k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_momentum__1m",
+      "base": "microprice_momentum",
+      "window": "1m",
+      "definition": "\u0394 microprice over k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "microprice_momentum__5m",
+      "base": "microprice_momentum",
+      "window": "5m",
+      "definition": "\u0394 microprice over k",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cond_price_response__1s",
+      "base": "cond_price_response",
+      "window": "1s",
+      "definition": "\u03b2 of forward return on OFI (predictive)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cond_price_response__5s",
+      "base": "cond_price_response",
+      "window": "5s",
+      "definition": "\u03b2 of forward return on OFI (predictive)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cond_price_response__15s",
+      "base": "cond_price_response",
+      "window": "15s",
+      "definition": "\u03b2 of forward return on OFI (predictive)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cond_price_response__30s",
+      "base": "cond_price_response",
+      "window": "30s",
+      "definition": "\u03b2 of forward return on OFI (predictive)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cond_price_response__1m",
+      "base": "cond_price_response",
+      "window": "1m",
+      "definition": "\u03b2 of forward return on OFI (predictive)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    },
+    {
+      "id": "cond_price_response__5m",
+      "base": "cond_price_response",
+      "window": "5m",
+      "definition": "\u03b2 of forward return on OFI (predictive)",
+      "causal": true,
+      "source": "Level 1 quotes/trades (as-of, trailing window)",
+      "objective": [
+        "directional",
+        "liquidity",
+        "risk"
+      ],
+      "availability": "validity-masked",
+      "proxy": false
+    }
+  ]
+}

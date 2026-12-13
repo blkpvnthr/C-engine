@@ -1,0 +1,6 @@
+{
+  "version": "12-L1-statistical_target_conditioning",
+  "status": "BLOCKED",
+  "blocker": "BLOCKED on Level 1 tick data: no Alpaca credentials and no local quote/trade archive. Not fabricated.",
+  "compares": "P(target|structure) vs P(target|structure+microstructure)"
+}

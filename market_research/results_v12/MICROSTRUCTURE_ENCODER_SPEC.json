@@ -1,0 +1,10 @@
+{
+  "version": "12-L1-encoder-spec",
+  "input": "(B, T, F) windowed multiscale L1 features + (B, T) validity mask",
+  "blocks": "causal dilated Conv1d (left-padding), dilations 1,2,4,8; GELU; LayerNorm; residual",
+  "feature_selection": "learnable per-feature sigmoid gates (interpretable sparsity)",
+  "pooling": "masked last-step + masked mean (multiscale temporal pooling)",
+  "output": "(B, latent) causal latent",
+  "integration": "concatenated into the V12 observation; feeds QR-DQN value head + TQC SAC critics",
+  "causality": "output[t] depends only on inputs <= t; no future leakage"
+}

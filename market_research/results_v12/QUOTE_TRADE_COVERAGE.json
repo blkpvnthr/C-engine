@@ -1,0 +1,19 @@
+{
+  "version": "12-L1-quote-trade-coverage",
+  "representative_universe": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "TQQQ",
+    "SQQQ",
+    "TNA",
+    "TZA",
+    "SOXL",
+    "SOXS"
+  ],
+  "credentials_present": false,
+  "local_quote_archive": [],
+  "local_trade_archive": [],
+  "status": "BLOCKED",
+  "blocker": "No Alpaca credentials in environment (APCA_API_KEY_ID/SECRET or ALPACA_*). Cannot verify SIP entitlement or backfill quotes/trades. No local tick archive exists. NOT fabricating ticks. Provide creds to unblock L1-M1; until then a clearly-labelled bar-only control is used."
+}

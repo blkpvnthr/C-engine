@@ -1,0 +1,5 @@
+{
+  "version": "12-L1-order_flow_statistics",
+  "status": "BLOCKED",
+  "blocker": "BLOCKED on Level 1 tick data: no Alpaca credentials and no local quote/trade archive. Not fabricated."
+}

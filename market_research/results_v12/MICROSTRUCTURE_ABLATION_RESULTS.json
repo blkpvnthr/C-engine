@@ -1,0 +1,6 @@
+{
+  "version": "12-L1-microstructure_ablation_results",
+  "status": "BLOCKED",
+  "blocker": "BLOCKED on Level 1 tick data: no Alpaca credentials and no local quote/trade archive. Not fabricated.",
+  "variants": "A..H (see MICROSTRUCTURE_ACCEPTANCE_REPORT.md)"
+}
