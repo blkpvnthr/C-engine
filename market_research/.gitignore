@@ -1,0 +1,53 @@
+# Market Research — selective tracking: SOURCE, tests, configs, docs, small manifests only.
+# Large checkpoints, generated datasets, evaluation outputs, caches and logs stay OUT of Git.
+
+# Large model checkpoints / weights
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# Generated numeric data / caches
+*.npy
+*.npz
+*.h5
+*.hdf5
+*.parquet
+*.feather
+market_data/
+**/market_store/
+**/factor_research/
+**/__pycache__/
+*.pyc
+
+# Evaluation outputs / results trees (reproducible from source + external artifacts)
+results/
+results_*/
+# ...but DO keep small machine-readable reports and integrity manifests from results trees:
+!results_v11_2/**/acceptance_report.json
+!results_v11_2/**/certification_report.json
+!results_v11_2/**/m2_zero_cost_report.json
+!results_v11_2/**/m1_6_batch_sweep.json
+!results_v11_2/**/m5_feasibility_report.json
+!results_v11_2/**/diagnostic.json
+!results_v11_2/_recovery/**/recovery_manifest.json
+!results_v11_2/**/EXTERNAL_ARTIFACTS.sha256.json
+!results_v11_2/**/full_eval_report.json
+!results_v11_2/**/full_eval_sessions/*.json
+
+# Logs / temporary
+*.log
+*.tmp
+*.bak
+*.backup
+*.backup.*
+*.pre_*
+*.source.json
+
+# Credentials / secrets (never commit)
+*.pem
+*.key
+.env
+*secret*
+*credential*
+*token*

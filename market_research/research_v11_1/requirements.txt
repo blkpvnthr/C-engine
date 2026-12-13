@@ -1,0 +1,11 @@
+numpy>=1.26
+pandas>=2.2
+exchange-calendars>=4.5
+torch>=2.5
+gymnasium>=1.0,<2
+
+lightgbm>=4.5,<5
+scipy>=1.11
+alphalens-reloaded>=0.4.3,<1
+pyfolio-reloaded>=0.9.9,<1
+empyrical-reloaded>=0.5.9,<1

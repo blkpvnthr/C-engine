@@ -1,0 +1,69 @@
+{
+  "version": "11.2-M1.6-adaptive-metal",
+  "session": 340,
+  "hardware": {
+    "mps_available": true,
+    "mps_built": true,
+    "silent_fallback_env": null
+  },
+  "n_configs": 44,
+  "sweep": [
+    {
+      "seconds": 46.9264154129487,
+      "inference_seconds": 42.0039764145331,
+      "scalar_pins": 8,
+      "portfolio_steps": 16896,
+      "portfolio_steps_per_s": 360.05307141652634,
+      "peak_mps_bytes": 53149696,
+      "batch_size": 1
+    },
+    {
+      "seconds": 7.769561958994018,
+      "inference_seconds": 6.983632811054122,
+      "scalar_pins": 8,
+      "portfolio_steps": 16896,
+      "portfolio_steps_per_s": 2174.6399718765674,
+      "peak_mps_bytes": 58572800,
+      "batch_size": 8
+    },
+    {
+      "seconds": 4.507249957969179,
+      "inference_seconds": 4.047437160945265,
+      "scalar_pins": 8,
+      "portfolio_steps": 16896,
+      "portfolio_steps_per_s": 3748.6272466710034,
+      "peak_mps_bytes": 107544576,
+      "batch_size": 16
+    },
+    {
+      "seconds": 3.090795874973992,
+      "inference_seconds": 2.767169070284581,
+      "scalar_pins": 8,
+      "portfolio_steps": 16896,
+      "portfolio_steps_per_s": 5466.5531738300815,
+      "peak_mps_bytes": 135004160,
+      "batch_size": 22
+    },
+    {
+      "seconds": 4.0148744999896735,
+      "inference_seconds": 3.6864533260231838,
+      "scalar_pins": 8,
+      "portfolio_steps": 16896,
+      "portfolio_steps_per_s": 4208.350721807981,
+      "peak_mps_bytes": 1246593024,
+      "batch_size": 44
+    }
+  ],
+  "fp64_cpu_fallback": {
+    "seconds": 4.0297702079988085,
+    "inference_seconds": 3.8463627951568924,
+    "scalar_pins": 0,
+    "portfolio_steps": 3072,
+    "portfolio_steps_per_s": 762.3263465252429,
+    "peak_mps_bytes": 0,
+    "configs": 8,
+    "wall_seconds": 4.0900455840164796
+  },
+  "best_batch_size": 22,
+  "largest_is_not_fastest": true
+}

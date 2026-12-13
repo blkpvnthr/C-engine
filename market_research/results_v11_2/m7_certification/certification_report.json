@@ -1,0 +1,77 @@
+{
+  "version": "11.2-M7-certification",
+  "session": 336,
+  "device": "mps",
+  "configs": [
+    [
+      500,
+      1,
+      true
+    ],
+    [
+      821,
+      1,
+      true
+    ],
+    [
+      2500,
+      1,
+      false
+    ],
+    [
+      10000,
+      1,
+      true
+    ],
+    [
+      10000,
+      2,
+      true
+    ],
+    [
+      25000,
+      2,
+      true
+    ],
+    [
+      100000,
+      1,
+      true
+    ],
+    [
+      1000000,
+      1,
+      false
+    ]
+  ],
+  "checks": {
+    "CERT-1_fp64_batched_eq_scalar": {
+      "passed": true,
+      "first_divergence": null,
+      "max_equity_delta": 0.0,
+      "configs_tested": 8,
+      "seconds": 12.114062917011324
+    },
+    "CERT-2_fp64_batch_invariant": {
+      "passed": true,
+      "chunking": [
+        4,
+        4
+      ],
+      "first_divergence": null,
+      "max_equity_delta": 0.0,
+      "seconds": 3.3867037080053706
+    },
+    "CERT-3_fp32mps_characterization": {
+      "gating": false,
+      "action_agreement_batched_vs_scalar": 1.0,
+      "first_divergence": null,
+      "max_equity_delta": 6.0594145907089114e-05,
+      "scalar_pins": 1,
+      "note": "fp32-mps is not bitwise reproducible vs scalar on GPU; divergence is measured, not suppressed. Exact parity is provided by the fp64-cpu reference.",
+      "seconds": 10.685119290981675
+    }
+  },
+  "certification_gate_passed": true,
+  "summary": "PASS: fp64 batched execution is bit-exact to scalar across batch sizes on the unchanged baseline; fp32-mps characterised separately."
+}

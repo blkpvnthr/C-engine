@@ -1,0 +1,40 @@
+{
+  "created_utc": "20261213T130811Z",
+  "hashes": {
+    "v11_2_source": {
+      "research_v11_2/diagnose.py": "589ec336130937af3467736622b4e1b1bc2a38075875a33584e998a9e0433990",
+      "research_v11_2/evaluate.py": "e572fd5daf44fd6e2169dedf592f3189114a9fafda5b460e034d1c9327646697",
+      "research_v11_2/ledger.py": "8c06500130964875bb3258d8427facf434a718feb8ae2cc491594c07e1c478a1",
+      "research_v11_2/numerical.py": "5bb21532d181ce4aa7962e564652d63624fed6c3fd4ce982a80f87057899125c",
+      "research_v11_2/policy.py": "db9f1b08d92ec20a9994403f9b76c31d7201d61ee53f51cd6ba0c3547635b353",
+      "research_v11_2/run_m1.py": "2f8e8b517284d1c54a1927b15118910598d50f3197f4e67ae6fe4e0195fa9a7e",
+      "research_v11_2/vecenv.py": "17e2a8e38cbf5a48166c8e4c585253e918a43c7f7c60e2de7daffb84d5e52dcb"
+    },
+    "v11_2_tests": {
+      "research_v11_2/tests/test_evaluate.py": "2e8d7093522145fdfae7d5b1eb914f1643f63dc283ac1d396be3d8fcd4bdec03",
+      "research_v11_2/tests/test_integer_ledger.py": "07d22ffbcb01a839132ef7467827db842e9fc9a96c09fbdfedf86ccc77e8921e",
+      "research_v11_2/tests/test_ledger_vs_v11_1.py": "dc99dd2e6107e8c4de77b54e089554e9bea29cf7d69564032e7f34cff5b01675",
+      "research_v11_2/tests/test_vecenv.py": "dd0a138440f770b4fc950ecbf874e72ca5aa6c765bb3a5f6da009199f182aa7e"
+    },
+    "immutable_control_v11_1": {
+      "research_v11_1/atlas.py": "7cbc464d51b57bba57cc46e39681124570d80bea585bdde8a36b098a899538f4",
+      "research_v11_1/data.py": "8dddc23a5712193080a54549dae3cf927e065c142145463c703b3479e7c4430d",
+      "research_v11_1/env.py": "b179677253a5bba4a23c08ac976618ff94fbe3bc08294b2d4efc0c7a2c1f6fb3",
+      "research_v11_1/factor_research.py": "04454183a320b23ef5c8b00d51a1a6edc762ab7bdc69abb3ec61c604f8b63114",
+      "research_v11_1/features.py": "316c1e28caeafa519fd9cb00e5d5d28729c57578ef508e07812e28b2bf8d97ac",
+      "research_v11_1/lightgbm_benchmark.py": "33b589c173867a601a7fab6dd34ab5d8aa73bde347297386f12933c92eb79f08",
+      "research_v11_1/model.py": "53854b9d6225eab36517a6fa1294336c2b28d505cda02429e2c5cbe0c95da50d",
+      "research_v11_1/replay.py": "eed181e8b44ab6e515525202851e1d4782c35805bca2c66c3416c7d9559977b5",
+      "research_v11_1/research.py": "5ea4cbfc606b5a84b149c356be05d36b013647b8d4940738f97b3734fca1842d",
+      "research_v11_1/trade_analysis.py": "d8d9e2e7ad70749e1d5d23ec42a861fffca070b63d0be6fb83b98bc472ecfa20",
+      "research_v11_1/trainer.py": "088cd9d848f9128c0ba7ef0d97e990e060876587aceabe6e1d42e62161edd3c2"
+    },
+    "immutable_control_v10": {
+      "research_v10/environment.py": "decf041eb68574c125b285770e4628dcb017b22b57031961ac19ebadce9912e0",
+      "research_v10/policies.py": "53dbec5c87b8da052e2156a5dee987508afc6dc56bb8219abd9fb9b2a7e24737",
+      "research_v10/replay.py": "a4effa2fd227f2509f45b1d0011e45932028388549530eba44f8791e2c4684c2",
+      "research_v10/research.py": "36f6a5cf016a5cc68611f3f28a5b6068d2453a03bf8e71bd544a3798665464f2",
+      "research_v10/training_interface.py": "a9c0b88fcaefab34e27d0c1c6fa1ba6ed30151978e66dadeeede8bf8a7f8dffa"
+    }
+  }
+}
