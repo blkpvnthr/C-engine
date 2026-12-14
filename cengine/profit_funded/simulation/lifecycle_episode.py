@@ -40,12 +40,16 @@ _SELL = {ActionType.TRIM, ActionType.LIQUIDATE, ActionType.REPLACE}
 def run_lifecycle_episode(out_dir, *, account_id: str, starting_equity_dollars: float,
                           symbol_bars: dict, benchmark_bars: list, git_commit: str,
                           created_ns: int, policy=None, signal_config: SignalConfig | None = None,
-                          risk_gate=None, allow_fractional: bool = True,
+                          risk_gate=None, allow_fractional: bool = True, peao_policy=None,
                           data_label: str = "synthetic", notes: str | None = None) -> dict:
     """Run the integrated lifecycle episode and write the canonical artifact directory plus the
-    §9 ``lifecycle_decisions.parquet`` instrumentation. Returns a small result summary."""
+    §9 ``lifecycle_decisions.parquet`` instrumentation. Returns a small result summary.
+
+    When ``peao_policy`` is supplied it conditions the whole lifecycle on equity (§2): the policy
+    resolves entry threshold / sizing / exposure cap from it, and the runner enforces the
+    equity-conditioned portfolio limits (max concurrent positions, cash reserve)."""
     from ..lifecycle_policy import UnifiedLifecyclePolicy
-    policy = policy or UnifiedLifecyclePolicy()
+    policy = policy or UnifiedLifecyclePolicy(peao_policy=peao_policy)
     scfg = signal_config or SignalConfig()
     fm = ConservativeFillModel()
     MS = 10_000
@@ -113,9 +117,25 @@ def run_lifecycle_episode(out_dir, *, account_id: str, starting_equity_dollars: 
             market = baseline_signals(bars, t, peak_price_ticks=peak[sym],
                                       entry_price_ticks=entry_px[sym], holding=holding,
                                       config=scfg)
-            account = AccountInputs(available_cash_ticks=cash, equity_ticks=equity_now)
+            # §2: equity-conditioned portfolio limits — hold back the cash reserve from the policy.
+            resolved_pf = peao_policy.resolve(equity_now / MS) if peao_policy else None
+            avail = cash
+            if resolved_pf is not None:
+                avail = max(0, cash - int(resolved_pf.cash_reserve_fraction * equity_now))
+            account = AccountInputs(available_cash_ticks=avail, equity_ticks=equity_now)
             dec = policy.decide(lifecycle=lc, market=market, account=account,
                                 fractionable=allow_fractional)
+            # §2: enforce max concurrent positions — a new tester is deferred (retain cash) once
+            # the equity-conditioned concurrency cap is reached.
+            if (resolved_pf is not None and dec.stage == "tester" and not holding):
+                open_count = sum(1 for s in symbol_bars
+                                 if lifecycles[s].ledger.remaining_quantity.units > 0)
+                if open_count >= resolved_pf.max_concurrent_positions:
+                    from ..lifecycle_policy import LifecycleDecision
+                    dec = LifecycleDecision(
+                        ActionType.HOLD, "retain_cash", None, None, None,
+                        f"PEAO concurrency cap {resolved_pf.max_concurrent_positions} reached "
+                        f"({open_count} open)")
             # §3: classify scale/reload availability every holding bar (no gate weakened)
             if holding:
                 diag = policy.diagnose_actions(lifecycle=lc, market=market, account=account)

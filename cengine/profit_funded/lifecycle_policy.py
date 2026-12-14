@@ -163,16 +163,39 @@ class UnifiedLifecyclePolicy:
                  harvesting: HarvestingPolicy | None = None,
                  reloading: ReloadingPolicy | None = None,
                  protection: ProfitProtectionPolicy | None = None,
-                 config: LifecyclePolicyConfig | None = None) -> None:
+                 config: LifecyclePolicyConfig | None = None,
+                 peao_policy=None) -> None:
         self.cte = cte or CounterfactualEvaluator()
-        self.sizer = sizer or TesterSizer()
+        # §2: PEAO conditions the whole lifecycle via the EXISTING EquityConditionedPolicy — the
+        # SAME policy threads into the tester sizer, so sizing/thresholds share one equity mapping.
+        self.peao_policy = peao_policy
+        self.sizer = sizer or TesterSizer(policy=peao_policy)
         self.scaling = scaling or ScalingPolicy(self.cte)
         self.harvesting = harvesting or HarvestingPolicy(self.cte)
         self.reloading = reloading or ReloadingPolicy(self.cte)
         self.protection = protection or ProfitProtectionPolicy(self.cte)
         self.config = config or LifecyclePolicyConfig()
 
-    def _context(self, market: MarketInputs, account: AccountInputs) -> DecisionContext:
+    def _resolved(self, account: AccountInputs):
+        """Resolve the PEAO policy at this account's equity, or None when PEAO is not wired."""
+        if self.peao_policy is None:
+            return None
+        return self.peao_policy.resolve(account.equity_ticks / 10_000)
+
+    def _entry_confidence_threshold(self, resolved) -> float:
+        return (resolved.signal_confidence_threshold if resolved is not None
+                else self.config.min_entry_confidence)
+
+    def _peao_exposure_cap_ticks(self, resolved, account: AccountInputs) -> int | None:
+        if resolved is None:
+            return None
+        return int(resolved.max_position_weight * account.equity_ticks)
+
+    def _context(self, market: MarketInputs, account: AccountInputs,
+                 resolved=None) -> DecisionContext:
+        # §2: an equity-conditioned PEAO weight overrides the static account cap when wired.
+        max_weight = (resolved.max_position_weight if resolved is not None
+                      else account.max_position_weight)
         return DecisionContext(
             mark_price_ticks=market.mark_price_ticks,
             available_cash_ticks=account.available_cash_ticks,
@@ -186,18 +209,19 @@ class UnifiedLifecyclePolicy:
             opportunity_cost_rate=market.opportunity_cost_rate,
             risk_aversion=account.risk_aversion,
             improvement_threshold_ticks=account.improvement_threshold_ticks,
-            max_position_weight=account.max_position_weight,
+            max_position_weight=max_weight,
         )
 
     def decide(self, *, lifecycle: PositionLifecycle, market: MarketInputs,
                account: AccountInputs, fractionable: bool | None = None,
                opportunity: ReplacementOpportunity | None = None) -> LifecycleDecision:
         led = lifecycle.ledger
-        ctx = self._context(market, account)
+        resolved = self._resolved(account)
+        ctx = self._context(market, account, resolved)
 
         # ---- flat: discover + construct a viable tester, else retain cash --------------------
         if led.remaining_quantity.units == 0:
-            return self._entry(lifecycle, market, account, fractionable)
+            return self._entry(lifecycle, market, account, fractionable, resolved)
 
         # ---- holding: MANDATORY risk exit first — never CTE-vetoable (§4) --------------------
         if market.mandatory_exit_reason:
@@ -223,7 +247,8 @@ class UnifiedLifecyclePolicy:
             return self._from_rec("harvest", harv)
 
         add_qty = self._fraction_qty(led.remaining_quantity, self.config.scale_add_fraction)
-        if add_qty.units > 0:
+        cap_ticks = self._peao_exposure_cap_ticks(resolved, account)
+        if add_qty.units > 0 and self._peao_allows_add(led, ctx, add_qty, cap_ticks):
             scale = self.scaling.evaluate(
                 led, ctx, add_quantity=add_qty,
                 momentum_persistence=market.momentum_persistence,
@@ -251,10 +276,12 @@ class UnifiedLifecyclePolicy:
                                  "no triggered action — retain core exposure")
 
     # ------------------------------------------------------------------ helpers
-    def _entry(self, lifecycle, market, account, fractionable) -> LifecycleDecision:
-        if market.confidence < self.config.min_entry_confidence:
+    def _entry(self, lifecycle, market, account, fractionable, resolved=None) -> LifecycleDecision:
+        threshold = self._entry_confidence_threshold(resolved)
+        if market.confidence < threshold:
             return LifecycleDecision(ActionType.HOLD, "retain_cash", None, None, None,
-                                     f"confidence {market.confidence:.2f} below entry threshold")
+                                     f"confidence {market.confidence:.2f} below entry "
+                                     f"threshold {threshold:.2f}")
         plan = self.sizer.plan(
             lifecycle.symbol, equity_ticks=account.equity_ticks,
             available_cash_ticks=account.available_cash_ticks,
@@ -299,15 +326,22 @@ class UnifiedLifecyclePolicy:
             return {"scale": StageDiagnostic("scale", ActionAvailability.NOT_APPLICABLE, "flat"),
                     "reload": StageDiagnostic("reload", ActionAvailability.NOT_APPLICABLE, "flat"),
                     "_": na}
-        ctx = self._context(market, account)
-        return {"scale": self._diag_scale(led, ctx, market),
+        resolved = self._resolved(account)
+        ctx = self._context(market, account, resolved)
+        cap_ticks = self._peao_exposure_cap_ticks(resolved, account)
+        return {"scale": self._diag_scale(led, ctx, market, cap_ticks),
                 "reload": self._diag_reload(led, ctx, market)}
 
-    def _diag_scale(self, led, ctx, market: MarketInputs) -> StageDiagnostic:
+    def _diag_scale(self, led, ctx, market: MarketInputs,
+                    cap_ticks: int | None = None) -> StageDiagnostic:
         add_qty = self._fraction_qty(led.remaining_quantity, self.config.scale_add_fraction)
         if add_qty.units <= 0:
             return StageDiagnostic("scale", ActionAvailability.REJECTED_LIFECYCLE,
                                    "no add capacity (position too small to scale)")
+        if not self._peao_allows_add(led, ctx, add_qty, cap_ticks):
+            return StageDiagnostic("scale", ActionAvailability.REJECTED_PEAO,
+                                   "post-add exposure exceeds equity-conditioned weight cap",
+                                   add_qty.units)
         if market.momentum_persistence <= 0.0:
             return StageDiagnostic("scale", ActionAvailability.NO_OPPORTUNITY,
                                    "no momentum signal", add_qty.units)
@@ -351,6 +385,15 @@ class UnifiedLifecyclePolicy:
                                    "reload not fundable from available cash", reload_qty.units)
         return StageDiagnostic("reload", ActionAvailability.REJECTED_CTE,
                                " / ".join(rec.reasons), reload_qty.units)
+
+    def _peao_allows_add(self, led, ctx, add_qty: Quantity, cap_ticks: int | None) -> bool:
+        """§2: an ADD is blocked when the post-add market exposure would breach the equity-
+        conditioned PEAO weight cap. No cap wired -> always allowed (the CTE still governs edge)."""
+        if cap_ticks is None:
+            return True
+        post = led.market_exposure_ticks(ctx.mark_price_ticks) + add_qty.notional_ticks(
+            ctx.mark_price_ticks)
+        return post <= cap_ticks
 
     @staticmethod
     def _fraction_qty(remaining: Quantity, fraction: float) -> Quantity:
