@@ -98,6 +98,29 @@ class ContinuousWarmupScheduler:
                 if rec.get("status") == WarmupStatus.FAILED.value:
                     rec["attempts"] = 0
 
+    def invalidate(self, symbol: str) -> bool:
+        """Mark ``symbol`` for immediate re-acquisition on the next batch, filling a
+        mid-session bar gap without waiting for the ``refresh_after_s`` staleness clock.
+
+        Used by the engine when a live SIP gap feed-quarantines a symbol: its recent
+        history has a hole, so we drop its warm-progress record (``_eligible`` then
+        returns True) and let the already-running, bounded, rate-limited scheduler
+        re-fetch it through the same proven REST ingest + native-window path used for
+        staleness refresh. No new fetch mechanism, no extra endpoint load beyond one
+        bounded batch slot. Idempotent, cheap (in-memory + progress persist), never
+        raises. Returns True if a record was actually cleared. M3.
+        """
+        try:
+            key = str(symbol).upper().strip()
+            if not key:
+                return False
+            if self._progress["symbols"].pop(key, None) is None:
+                return False
+            self._save_progress()
+            return True
+        except Exception:  # noqa: BLE001 — backfill scheduling must never disrupt ingestion
+            return False
+
     def _eligible(self, sym: str, now: float) -> bool:
         rec = self._progress["symbols"].get(sym)
         if rec is None:
