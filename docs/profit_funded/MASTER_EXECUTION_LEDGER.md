@@ -25,7 +25,7 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | Native contract §3 audit (conflict-reject, buy-ceil) | COMPONENT_VERIFIED | `risk_engine.cpp` | — |
 | Fractional reservations | COMPONENT_VERIFIED | `cengine/reservations.py`, 9 tests | restart recovery, broker reconcile, OOO events (§4) |
 | NativeRiskAdapter/SimulatedRiskGate fractional wiring | COMPONENT_VERIFIED | `native_adapters.py`, `risk_gate.py` | TOCTOU audit, persistent-state integration |
-| Minute-level event-driven kernel | IN_PROGRESS | this milestone | fills/latency/settlement/corp-actions |
+| Minute-level event-driven kernel | COMPONENT_VERIFIED | `simulation/kernel.py` (8 tests), `kernel_lifecycle.py` (2 tests) | corporate-action events, stop orders, dependent-replacement, exchange-calendar sessions, genuine-minute-data run |
 | Lifecycle episode runner (daily) | COMPONENT_VERIFIED | `simulation/lifecycle_episode.py` | superseded by persistent kernel |
 | Baseline signal provider (research-only) | COMPONENT_VERIFIED | `simulation/signals.py` | replace w/ admitted PF8.1 |
 | B0–B7 comparative baselines + harness | COMPONENT_VERIFIED | `baselines.py`, `comparison.py`, 14 tests | B8 (admission), B9 (RL); ablations |
@@ -44,16 +44,19 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 
 ## Execution ledger (live)
 
-- **Current milestone:** Track A — persistent minute-level event-driven kernel (§5).
-- **Just completed:** fractional reservations (§1/§2) + native §3 audit; tag `pf-fractional-reservations-local`.
-- **Active tracks:** A (kernel) primary; B/C/D to follow in subsequent milestones.
+- **Current milestone:** Track A persistent kernel DELIVERED (SimulationClock loop / resting-order
+  lifecycle / conservative FillEngine / T+N settlement / fractional reservations / native-risk per
+  order / no same-bar look-ahead / deterministic replay / UnifiedLifecyclePolicy runs over it).
+- **Just completed:** master ledger; persistent kernel `simulation/kernel.py` + `kernel_lifecycle.py`.
+- **Active tracks next:** A remainder (corp-action events, stop orders, genuine-minute-data run),
+  then B (PF8.1 features), C (PF9.1), D (reporting/PDF).
 - **Recovery tags (local):** pre-native-fractional-local, pf-native-fractional-and-baselines-local,
-  pf-native-fractional-wired-local, pf-fractional-reservations-local.
+  pf-native-fractional-wired-local, pf-fractional-reservations-local, pf-persistent-kernel-local.
 - **Known external blockers:** STRIX repo unreachable; GLACIAL separate repos; OCI deploy gated;
   no options/fundamental/news feeds; paid/quantum services forbidden (zero-cost policy).
-- **Next executable tasks:** (1) persistent SimulatedBroker + OrderLifecycle + FillEngine with
-  reservation-integrated native risk; (2) SettlementEngine + corporate actions; (3) wire the
-  UnifiedLifecyclePolicy over the persistent kernel; (4) Track B feature scaffolding.
+- **Next executable tasks:** (1) corporate-action events + exchange-calendar sessions in the kernel;
+  (2) genuine minute-data kernel run ($821/$10k) producing tear sheets; (3) Track B multi-TF causal
+  feature scaffolding + statistical baselines; (4) Track D account-tearsheet heatmap/rolling + PDF.
 
 ## Guardrails (never violate)
 Long-only; exact fixed-point; native RiskEngine sole authority; account isolation; deterministic
