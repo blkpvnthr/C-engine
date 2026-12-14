@@ -183,13 +183,55 @@ class SimulationKernel:
         return led
 
     # ------------------------------------------------------------------ run
+    def _process_bar(self, t, symbol_bars, decide_fn, ca, on_fill, view):
+        """Execute exactly one bar (settle → corp actions → mark → fill resting → decide/submit →
+        equity). Returns (n_fills_delta, equity_ticks, deployed_fraction). This is the single
+        canonical per-bar body shared by batch run() and the step-wise RL environment — so the env
+        can never diverge in accounting/execution from the certified backtester."""
+        from dataclasses import replace as _replace
+        n_fills = 0
+        self._settle_due(t)
+        for sym in symbol_bars:
+            for ev in ca.get((sym, t), ()):
+                lc = self._ledger(sym)
+                self._seq[sym] += 1
+                lc.apply(_replace(ev, sequence=self._seq[sym]))
+        for sym, bars in symbol_bars.items():
+            if t < len(bars):
+                self._ledger(sym).ledger.mark(bars[t].close_ticks)
+        for oid in list(self._open_orders):
+            order = self._open_orders.get(oid)
+            if order is None or order.submit_index >= t:
+                continue
+            bar = symbol_bars[order.symbol][t] if t < len(symbol_bars[order.symbol]) else None
+            if bar is None:
+                continue
+            filled = self._try_fill(order, bar, t)
+            if filled:
+                n_fills += 1
+                if on_fill is not None:
+                    on_fill(order, filled[0], filled[1])
+            if order.status == "resting" and order.tif == "day" and order.submit_index < t:
+                order.status = "expired"
+                self._reservations.release(order.client_order_id)
+                self._open_orders.pop(order.client_order_id, None)
+        self._last_equity = self._equity_ticks(symbol_bars, t)
+        for req in (decide_fn(view, t, None) or []):
+            if req.is_cancel:
+                self._cancel(req.cancel_id)
+            else:
+                self._submit(req, symbol_bars, t)
+        eq = self._equity_ticks(symbol_bars, t)
+        mv_t = sum(lc.ledger.market_exposure_ticks(symbol_bars[s][t].close_ticks)
+                   for s, lc in self._ledgers.items() if t < len(symbol_bars[s]))
+        return n_fills, eq, (mv_t / eq if eq > 0 else 0.0)
+
     def run(self, symbol_bars: dict, decide_fn, *, on_fill=None,
             corporate_actions: dict | None = None) -> KernelResult:
         """``corporate_actions`` maps symbol -> list of (bar_index, Split|Dividend). Each event is
         applied to the authoritative ledger at the TOP of its bar (before fills), re-stamped onto
         the kernel's monotonic per-symbol sequence, so corporate actions adjust basis/quantity
         exactly and never create spurious fills or signals."""
-        from dataclasses import replace as _replace
         n = max((len(b) for b in symbol_bars.values()), default=0)
         ca: dict[tuple[str, int], list] = {}
         for sym, events in (corporate_actions or {}).items():
@@ -201,54 +243,10 @@ class SimulationKernel:
         n_fills = 0
 
         for t in range(n):
-            self._settle_due(t)
-
-            # 0. corporate actions for this bar (basis/quantity adjust on the authoritative ledger)
-            for sym in symbol_bars:
-                for ev in ca.get((sym, t), ()):
-                    lc = self._ledger(sym)
-                    self._seq[sym] += 1
-                    lc.apply(_replace(ev, sequence=self._seq[sym]))
-
-            # 1. mark ledgers to this bar's close
-            for sym, bars in symbol_bars.items():
-                if t < len(bars):
-                    self._ledger(sym).ledger.mark(bars[t].close_ticks)
-
-            # 2. execute RESTING orders against bar t (submitted on an earlier bar -> no look-ahead)
-            for oid in list(self._open_orders):
-                order = self._open_orders.get(oid)
-                if order is None or order.submit_index >= t:
-                    continue  # submitted this bar -> cannot fill same bar
-                bar = symbol_bars[order.symbol][t] if t < len(symbol_bars[order.symbol]) else None
-                if bar is None:
-                    continue
-                filled = self._try_fill(order, bar, t)
-                if filled:
-                    n_fills += 1
-                    if on_fill is not None:
-                        on_fill(order, filled[0], filled[1])
-                # DAY orders expire at end of the bar after their fill attempt
-                if order.status == "resting" and order.tif == "day" and order.submit_index < t:
-                    order.status = "expired"
-                    self._reservations.release(order.client_order_id)
-                    self._open_orders.pop(order.client_order_id, None)
-
-            # 3. decision step — equity reflects post-fill state at bar t; new orders REST (fill
-            #    next bar, no look-ahead); cancels release immediately.
-            self._last_equity = self._equity_ticks(symbol_bars, t)
-            for req in (decide_fn(view, t, None) or []):
-                if req.is_cancel:
-                    self._cancel(req.cancel_id)
-                    continue
-                self._submit(req, symbol_bars, t)
-
-            # 4. record equity (settled + unsettled + marked market value) + deployed fraction
-            eq = self._equity_ticks(symbol_bars, t)
+            nf, eq, dep = self._process_bar(t, symbol_bars, decide_fn, ca, on_fill, view)
+            n_fills += nf
             equity_series.append(eq)
-            mv_t = sum(lc.ledger.market_exposure_ticks(symbol_bars[s][t].close_ticks)
-                       for s, lc in self._ledgers.items() if t < len(symbol_bars[s]))
-            deployed.append(mv_t / eq if eq > 0 else 0.0)
+            deployed.append(dep)
 
         positions = {s: lc.ledger.remaining_quantity for s, lc in self._ledgers.items()}
         last = n - 1
