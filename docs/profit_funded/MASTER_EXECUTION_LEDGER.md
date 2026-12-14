@@ -54,6 +54,17 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | STV-004 Bayesian / STV-005 Meta-RL | NOT_STARTED | gated on PF8.1 admission / PF11 |
 | AMRL-M06 certified RL env (Gymnasium) | NOT_STARTED | gated on §33 admission (kernel validated) |
 
+## PBM program (Pin Bar Magic — NEW primary foundation; SuperTrend/STV = challenger/feature)
+
+| Milestone | Status | Evidence |
+|-----------|--------|----------|
+| PBM-M00 immutable Pine | COMPONENT_VERIFIED | `docs/strategies/PBM_PIN_BAR_MAGIC_PINE_REFERENCE.pine` |
+| PBM-M01 faithful reference | COMPONENT_VERIFIED | `strategies/pin_bar_magic.py` PBM001Reference (EMA/WilderATR/pin-bar/fan/pierce), 9 tests |
+| PBM-M02 corrected long-only | COMPONENT_VERIFIED | PBM002LongOnly (entry=qualifying pin-bar high, real stop, strictly long-only); genuine daily 10–16 signals/symbol/780 bars |
+| PBM-M03 stop-entry + protective-order integration | NOT_STARTED | kernel supports stop orders? (currently market/limit) — extend |
+| PBM-M04 profit-funded lifecycle (PBM→UnifiedLifecyclePolicy over kernel) | NOT_STARTED | directly analogous to STV-003 `make_stv003_decider` |
+| PBM-M05..M14 | NOT_STARTED | fan/pierce intelligence, PEAO, Bayesian, multi-TF, Meta-RL, autonomous refinement |
+
 ## Execution ledger (live)
 
 - **Current milestone:** Track A persistent kernel DELIVERED (SimulationClock loop / resting-order
