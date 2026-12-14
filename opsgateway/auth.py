@@ -143,30 +143,37 @@ class _TokenVerifier:
                 self._cache[key] = (expiry, principal)
         return principal
 
-    def _fetch_user_remote(self, token: str) -> dict:
-        url = self._settings.supabase_url.rstrip("/") + "/auth/v1/user"
+    def _fetch_user_one(self, url: str, anon_key: str, token: str) -> dict:
+        """Call one project's /auth/v1/user. 200 -> user body; raises HTTPError(401/403)
+        when the token is not this project's; raises URLError/OSError/TimeoutError on outage."""
         req = urllib.request.Request(
-            url,
+            url.rstrip("/") + "/auth/v1/user",
             headers={
                 "Authorization": f"Bearer {token}",
-                "apikey": self._settings.supabase_anon_key,
+                "apikey": anon_key,
                 "Accept": "application/json",
             },
             method="GET",
         )
-        try:
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403):
-                raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid or expired token")
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _fetch_user_remote(self, token: str) -> dict:
+        outage: Optional[Exception] = None
+        for url, anon_key in self._settings.identity_projects:
+            try:
+                return self._fetch_user_one(url, anon_key, token)
+            except urllib.error.HTTPError as exc:
+                if exc.code in (401, 403):
+                    continue  # not this project's token — try the next
+                outage = exc
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                outage = exc
+        if outage is not None:
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE, "identity provider unavailable"
-            ) from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise HTTPException(
-                status.HTTP_503_SERVICE_UNAVAILABLE, "identity provider unavailable"
-            ) from exc
+            ) from outage
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid or expired token")
 
     def _build_principal(self, token: str, exp: Optional[int]) -> Principal:
         body = self._fetch_user(token)

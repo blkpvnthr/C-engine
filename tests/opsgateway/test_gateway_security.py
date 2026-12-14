@@ -332,3 +332,64 @@ def test_identity_projects_single_when_second_absent():
         "CENGINE_GATEWAY_SUPABASE_ANON_KEY": "anon-aibxl",
     })
     assert s.identity_projects == (("https://aibxl.supabase.co", "anon-aibxl"),)
+
+
+# ------------------------------------------------- multi-issuer token verification
+
+import urllib.error as _urllib_error
+
+
+def _settings_two():
+    return load_settings({
+        "CENGINE_GATEWAY_SUPABASE_URL": "https://aibxl.supabase.co",
+        "CENGINE_GATEWAY_SUPABASE_ANON_KEY": "anon-aibxl",
+        "CENGINE_GATEWAY_SUPABASE_URL_2": "https://glacial.supabase.co",
+        "CENGINE_GATEWAY_SUPABASE_ANON_KEY_2": "anon-glacial",
+        "CENGINE_GATEWAY_OWNER_EMAILS": "op@example.com",
+    })
+
+
+def _http_error(code):
+    return _urllib_error.HTTPError("u", code, "x", {}, None)
+
+
+def test_aibxl_accepts_first_glacial_not_called(monkeypatch):
+    v = _TokenVerifier(_settings_two())
+    calls = []
+    def one(url, anon, token):
+        calls.append(url)
+        return {"id": "u1", "email": "op@example.com", "app_metadata": {}}
+    monkeypatch.setattr(v, "_fetch_user_one", one)
+    body = v._fetch_user_remote("tok")
+    assert body["email"] == "op@example.com"
+    assert calls == ["https://aibxl.supabase.co"]  # stopped at first
+
+
+def test_glacial_accepts_after_aibxl_401(monkeypatch):
+    v = _TokenVerifier(_settings_two())
+    def one(url, anon, token):
+        if "aibxl" in url:
+            raise _http_error(401)
+        return {"id": "u2", "email": "op@example.com", "app_metadata": {}}
+    monkeypatch.setattr(v, "_fetch_user_one", one)
+    assert v._fetch_user_remote("tok")["id"] == "u2"
+
+
+def test_both_reject_raises_401(monkeypatch):
+    v = _TokenVerifier(_settings_two())
+    monkeypatch.setattr(v, "_fetch_user_one", lambda url, anon, token: (_ for _ in ()).throw(_http_error(401)))
+    with pytest.raises(HTTPException) as ei:
+        v._fetch_user_remote("tok")
+    assert ei.value.status_code == 401
+
+
+def test_outage_with_no_acceptance_raises_503(monkeypatch):
+    v = _TokenVerifier(_settings_two())
+    def one(url, anon, token):
+        if "aibxl" in url:
+            raise _urllib_error.URLError("conn refused")  # outage
+        raise _http_error(401)                            # glacial rejects
+    monkeypatch.setattr(v, "_fetch_user_one", one)
+    with pytest.raises(HTTPException) as ei:
+        v._fetch_user_remote("tok")
+    assert ei.value.status_code == 503
