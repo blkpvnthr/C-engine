@@ -55,7 +55,7 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
                          symbol_bars: dict, benchmark_bars: list, git_commit: str,
                          created_ns: int, strategy: str = "profit-funded",
                          data_label: str = "synthetic", notes: str | None = None,
-                         risk_gate=None) -> dict:
+                         risk_gate=None, record_funnel: bool = False) -> dict:
     cash = _t(starting_equity_dollars)
     lifecycles = {s: PositionLifecycle(s) for s in symbol_bars}
     sizer = TesterSizer()
@@ -69,6 +69,13 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
     bench0 = benchmark_bars[0].close_ticks
     gating = risk_gate is not None
     risk_events: list[dict] = []
+    funnel: list[dict] = []
+
+    def _funnel(bar, sym, outcome, reason):
+        if record_funnel:
+            funnel.append({"ts_ns": bar.ts_ns, "symbol": sym, "outcome": outcome,
+                           "reason": reason, "cash_ticks": cash,
+                           "equity_ticks": cash + _mkt(t), "price_ticks": bar.close_ticks})
 
     def _mkt(t):
         return sum(lifecycles[s].ledger.market_exposure_ticks(symbol_bars[s][t].close_ticks)
@@ -88,16 +95,18 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
                 out[s] = (w, int(avg) if avg is not None else 0)
         return out
 
-    def _submit(lc, sym, side, qty, price, bar, t) -> int:
+    def _submit(lc, sym, side, qty, price, bar, t):
         """Apply an order, gating EVERY submission through the native RiskEngine when a gate is set.
-        Returns the signed cash delta (0 if skipped/rejected). No order bypasses the gate."""
+        Returns (signed_cash_delta, status, reason); status in {applied, risk_rejected, skipped}.
+        No order bypasses the gate."""
         if gating:
             whole = qty.whole_shares_toward_zero()
             if whole <= 0:
+                reason = "sub-share order not gateable (whole-share mode)"
                 risk_events.append({"ts_ns": bar.ts_ns, "symbol": sym, "side": side,
                                     "quantity": 0, "accepted": False, "source": "skipped",
-                                    "reason": "sub-share order not gateable (whole-share mode)"})
-                return 0
+                                    "reason": reason})
+                return 0, "skipped", reason
             d = risk_gate.evaluate(symbol=sym, side=side, quantity_shares=whole,
                                    mark_price_ticks=price, now_ns=bar.ts_ns, cash_ticks=cash,
                                    buying_power_ticks=cash, equity_ticks=cash + _mkt(t),
@@ -105,11 +114,11 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
             risk_events.append({"ts_ns": bar.ts_ns, "symbol": sym, "side": side, "quantity": whole,
                                 "accepted": d.accepted, "source": d.source, "reason": d.reason})
             if not d.accepted:
-                return 0
+                return 0, "risk_rejected", d.reason or d.source
         seqs[sym] += 1
         lc.apply(Fill(f"{sym}{seqs[sym]}", seqs[sym], side, qty, price))
         notional = qty.notional_ticks(price)
-        return -notional if side == "buy" else notional
+        return (-notional if side == "buy" else notional), "applied", None
 
     for t in range(n):
         equity_now = cash + _mkt(t)
@@ -130,16 +139,33 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
             last_bar = t == n - 1
 
             if last_bar and led.remaining_quantity.units > 0:
-                cash += _submit(lc, sym, "sell", led.remaining_quantity,
-                                fm.market_fill("sell", bar, 0), bar, t)
+                delta, status, reason = _submit(lc, sym, "sell", led.remaining_quantity,
+                                                fm.market_fill("sell", bar, 0), bar, t)
+                cash += delta
+                _funnel(bar, sym, "mandatory_exit" if status == "applied" else "hold",
+                        reason or "end-of-horizon liquidation")
             elif led.remaining_quantity.units == 0 and bar.close_ticks > bar.open_ticks:
                 plan = sizer.plan(sym, equity_ticks=equity_now, available_cash_ticks=cash,
                                   price_ticks=bar.close_ticks, confidence=0.6,
                                   fractionable=not gating)  # whole-share when natively risk-gated
-                if plan.viable and plan.quantity.units > 0:
+                if not (plan.viable and plan.quantity.units > 0):
+                    _funnel(bar, sym, "not_viable",
+                            plan.reason or "tester plan non-viable")
+                else:
                     price = fm.market_fill("buy", bar, 0)
-                    if gating or cash >= plan.quantity.notional_ticks(price):
-                        cash += _submit(lc, sym, "buy", plan.quantity, price, bar, t)
+                    need = plan.quantity.notional_ticks(price)
+                    if not gating and cash < need:
+                        _funnel(bar, sym, "insufficient_cash",
+                                f"need {need} ticks, have {cash} ticks")
+                    else:
+                        delta, status, reason = _submit(lc, sym, "buy", plan.quantity, price, bar, t)
+                        cash += delta
+                        if status == "applied":
+                            _funnel(bar, sym, "buy", f"tester entry {plan.quantity} @ {price}")
+                        elif status == "risk_rejected":
+                            _funnel(bar, sym, "risk_rejected", reason)
+                        else:  # skipped (whole-share floored to zero under gating)
+                            _funnel(bar, sym, "not_viable", reason)
             elif led.remaining_quantity.units > 0:
                 ctx = DecisionContext(mark_price_ticks=bar.close_ticks, tail_loss_fraction=0.2,
                                       expected_return_per_share_ticks=0)
@@ -147,8 +173,15 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
                                        atr_ticks=max(1, bar.high_ticks - bar.low_ticks),
                                        asset_class="large_cap")
                 if rec.accept and rec.action in (ActionType.LIQUIDATE, ActionType.TRIM):
-                    cash += _submit(lc, sym, "sell", led.remaining_quantity,
-                                    fm.market_fill("sell", bar, 0), bar, t)
+                    delta, status, reason = _submit(lc, sym, "sell", led.remaining_quantity,
+                                                    fm.market_fill("sell", bar, 0), bar, t)
+                    cash += delta
+                    _funnel(bar, sym, "protect_exit" if status == "applied" else "hold",
+                            reason or f"protective {rec.action.name.lower()}")
+                else:
+                    _funnel(bar, sym, "hold", "position held (no protective trigger)")
+            else:
+                _funnel(bar, sym, "no_signal", "flat, no entry signal (not an up-day)")
 
         mkt = _mkt(t)
         realized = _realized()
@@ -174,4 +207,5 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
         configuration={"symbols": list(symbol_bars), "sessions": n,
                        "starting_equity_dollars": starting_equity_dollars, "data": data_label,
                        "native_risk_gated": gating},
-        records=recorder.records, metrics=report, risk_events=risk_events or None)
+        records=recorder.records, metrics=report, risk_events=risk_events or None,
+        decision_funnel=funnel if record_funnel else None)

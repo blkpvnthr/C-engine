@@ -29,7 +29,7 @@ def _dollars(ticks):
 
 def write_backtest_artifacts(run_dir, *, manifest: BacktestManifest, configuration: dict,
                              records: list[EquityRecord], metrics: MetricsReport,
-                             trade_pnls=None, risk_events=None) -> dict:
+                             trade_pnls=None, risk_events=None, decision_funnel=None) -> dict:
     """Write the full artifact directory and return a map of artifact name -> path."""
     run = Path(run_dir)
     (run / "charts").mkdir(parents=True, exist_ok=True)
@@ -65,6 +65,9 @@ def write_backtest_artifacts(run_dir, *, manifest: BacktestManifest, configurati
     if risk_events:
         pd.DataFrame(list(risk_events)).to_parquet(run / "risk_events.parquet")
         paths["risk_events.parquet"] = str(run / "risk_events.parquet")
+    if decision_funnel is not None:
+        pd.DataFrame(list(decision_funnel)).to_parquet(run / "decision_funnel.parquet")
+        paths["decision_funnel.parquet"] = str(run / "decision_funnel.parquet")
 
     # charts
     eq_svg = charts.equity_curve_svg(equity, benchmark, title="Account equity (money-ticks)")
