@@ -100,8 +100,8 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
     def _submit(lc, sym, side, qty, price, bar, t):
         """Apply an order, gating EVERY submission through the native RiskEngine when a gate is set.
         Returns (signed_cash_delta, status, reason); status in {applied, risk_rejected, skipped}.
-        No order bypasses the gate. When ``allow_fractional`` is set, a fractional order is gated by
-        its exact notional (§4); otherwise gating is whole-share only (sub-share orders are skipped)."""
+        No order bypasses the gate. When ``allow_fractional`` is set, a fractional order is gated
+        by its exact notional (§4); else gating is whole-share only (sub-share orders skipped)."""
         if gating:
             whole = qty.whole_shares_toward_zero()
             is_fractional = qty != Quantity.from_shares(whole)
@@ -161,7 +161,7 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
                         reason or "end-of-horizon liquidation")
             elif led.remaining_quantity.units == 0 and bar.close_ticks > bar.open_ticks:
                 # fractional when allowed (§4 remediation) or when ungated; whole-share only when
-                # natively risk-gated AND fractional is disabled (preserves the whole-share baseline)
+                # natively risk-gated AND fractional disabled (preserves the whole-share baseline)
                 plan = sizer.plan(sym, equity_ticks=equity_now, available_cash_ticks=cash,
                                   price_ticks=bar.close_ticks, confidence=0.6,
                                   fractionable=allow_fractional or not gating)
@@ -175,7 +175,8 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
                         _funnel(bar, sym, "insufficient_cash",
                                 f"need {need} ticks, have {cash} ticks")
                     else:
-                        delta, status, reason = _submit(lc, sym, "buy", plan.quantity, price, bar, t)
+                        delta, status, reason = _submit(lc, sym, "buy", plan.quantity, price,
+                                                        bar, t)
                         cash += delta
                         if status == "applied":
                             _funnel(bar, sym, "buy", f"tester entry {plan.quantity} @ {price}")

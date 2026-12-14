@@ -45,8 +45,8 @@ class SimulatedRiskGate:
         ``fractional_quantity`` (a :class:`~cengine.quantity.Quantity`), when supplied, gates a
         FRACTIONAL order whose share count is not a whole number. The native RiskEngine accepts only
         integer-share intents, so the order is gated by its EXACT notional: a single-share intent
-        priced at the fractional notional (``quantity * mark_price``). This is sound and conservative
-        — buying-power, exposure, staleness and price-collar checks all operate on the true
+        priced at the fractional notional (``quantity * mark_price``). This is sound and
+        conservative — buying-power, exposure, staleness and price-collar checks operate on the true
         fractional notional and the true quote-relative price — and it NEVER reconstructs the risk
         logic; the native engine remains the sole authority. It is a SIMULATION modeling device
         (production fractional order integration is separate, M11.4); the returned decision records

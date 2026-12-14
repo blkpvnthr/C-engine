@@ -53,7 +53,7 @@ def test_whole_quantity_path_unchanged_when_no_fractional():
 
 def test_fractional_execution_keeps_small_account_active(tmp_path):
     """§4 remediation: a tiny natively-gated account that STARVED under whole-share sizing stays
-    active with fractional execution — buys occur and 'not_viable: rounds_to_zero_shares' collapses."""
+    active with fractional execution — buys occur and 'not_viable' starvation collapses."""
     import pandas as pd
 
     from cengine.backtesting.demo import run_integration_demo, synthetic_bars
