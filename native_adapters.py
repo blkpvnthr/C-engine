@@ -136,11 +136,14 @@ class NativeRiskAdapter:
         )
         native_account.position = projected_whole
         if fractional:
-            # exact fixed-point position (nano-units); caller may supply it, else derive from the
-            # whole-share projection. The native engine then projects position in nano-units.
-            native_account.position_nanos = (
-                position_nanos if position_nanos is not None
-                else projected_whole * 1_000_000_000)
+            # Exact fixed-point RESERVATION-AWARE projected position in nano-units: authoritative
+            # held position (+/- caller override) folded with all pending reservations for the
+            # symbol. The native engine then projects and limit-checks in nano-units.
+            held_nanos = (position_nanos if position_nanos is not None
+                          else self.state.positions.quantity(intent.symbol) * 1_000_000_000)
+            native_account.position_nanos = self.state.reservations.projected_position_nanos(
+                intent.symbol, held_nanos)
+            native_account.position = native_account.position_nanos // 1_000_000_000
             request.quantity = 0
             request.quantity_nanos = int(fractional_quantity.units)
             request.long_only = self.long_only
@@ -183,12 +186,13 @@ class NativeRiskAdapter:
         open_state = native.OpenOrderRiskState()
         reservations = self.state.reservations.snapshot()
         open_state.count = len(reservations)
-        open_state.total_remaining_quantity = sum(x.quantity for x in reservations)
+        # nano-aware aggregation (whole-share reservations: nanos == quantity * 1e9, unchanged).
+        open_state.total_remaining_quantity = sum(x.nanos // 1_000_000_000 for x in reservations)
         open_state.total_buy_notional_ticks = sum(
-            x.quantity * x.price_ticks for x in reservations if x.side is Side.BUY
+            x.notional_ticks for x in reservations if x.side is Side.BUY
         )
         open_state.total_sell_notional_ticks = sum(
-            x.quantity * x.price_ticks for x in reservations if x.side is Side.SELL
+            x.notional_ticks for x in reservations if x.side is Side.SELL
         )
         request.open_orders = open_state
         request.now_ns = max(intent.created_ns, quote.received_ns, decided_ns)
@@ -211,9 +215,10 @@ class NativeRiskAdapter:
             result.message,
             intent.quantity if result.accepted else None,
         )
-        # Reserve the whole-share component (exact fractional-reservation accounting is Workstream A
-        # §3). A pure sub-share order has no whole part to reserve here.
-        if decision.approved and intent.quantity > 0:
+        # Reserve the pending order on the shared book — EXACT nano-units for fractional orders,
+        # whole shares otherwise. A truly-empty order (no whole part, no nanos) reserves nothing.
+        reserve_nanos = int(fractional_quantity.units) if fractional else 0
+        if decision.approved and (intent.quantity > 0 or reserve_nanos > 0):
             self.state.reservations.reserve(
                 RiskReservation(
                     intent.client_order_id,
@@ -221,6 +226,7 @@ class NativeRiskAdapter:
                     intent.side,
                     intent.quantity,
                     request.price_ticks,
+                    quantity_nanos=reserve_nanos,
                 )
             )
         return decision
