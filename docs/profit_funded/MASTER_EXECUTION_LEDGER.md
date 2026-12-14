@@ -42,6 +42,18 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | PF16 production readiness | NOT_STARTED | OCI deploy prior work | artifacts only (no deploy) |
 | Production shadow seam (PositionLedger) | COMPONENT_VERIFIED | `shadow_sink.py` (default-off) | operating-mode parity harness (§17) |
 
+## AMRL program (SuperTrend primary foundation)
+
+| Milestone | Status | Evidence |
+|-----------|--------|----------|
+| AMRL-M00 infrastructure audit | COMPONENT_VERIFIED | recon: no SuperTrend/RSI existed; `sma` (indicators.py), `ATRTracker` (trade.py), Strategy framework (strategies.py) reusable |
+| AMRL-M01 contracts / STV hierarchy | COMPONENT_VERIFIED | `docs/strategies/STV_HIERARCHY.md`, immutable Pine `STV_SUPERTREND_PINE_REFERENCE.pine` |
+| AMRL-M02 STV-001 deterministic reference | COMPONENT_VERIFIED | `cengine/profit_funded/strategies/stv_supertrend.py` (SuperTrend+Wilder RSI+policy), 8 tests; genuine daily: 4–8 flip+whale entries/symbol/780 bars |
+| STV-002 equity-conditioned | NOT_STARTED | — |
+| STV-003 profit-funded adaptive (SuperTrend→UnifiedLifecyclePolicy confidence) | NOT_STARTED | next: bridge over persistent kernel |
+| STV-004 Bayesian / STV-005 Meta-RL | NOT_STARTED | gated on PF8.1 admission / PF11 |
+| AMRL-M06 certified RL env (Gymnasium) | NOT_STARTED | gated on §33 admission (kernel validated) |
+
 ## Execution ledger (live)
 
 - **Current milestone:** Track A persistent kernel DELIVERED (SimulationClock loop / resting-order
