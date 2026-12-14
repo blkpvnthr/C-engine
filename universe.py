@@ -32,6 +32,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
+import operational_paths
+
 
 class InstrumentType(str, Enum):
     EQUITY = "equity"
@@ -210,8 +212,11 @@ def log_excluded(excluded: Iterable[ExcludedSymbol], log_fn: Callable[[str], Non
 # that file is missing or empty -- never a hard-coded fallback universe.
 # ======================================================================
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-UNIVERSE_TXT = PROJECT_ROOT / "universe.txt"
+PROJECT_ROOT = Path(__file__).resolve().parent  # immutable source anchor
+# The canonical universe is published (written) by the scanner and read by the engine;
+# it lives under the writable operational root so an immutable release never writes into
+# its own source tree. Identical to PROJECT_ROOT when CENGINE_OPERATIONAL_ROOT is unset.
+UNIVERSE_TXT = operational_paths.operational_path("universe.txt")
 
 # Deterministic batch size for Alpaca multi-symbol historical requests.
 # Overridable via env so an operator can dial it down under rate pressure

@@ -20,12 +20,13 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
+import operational_paths
 from cengine.lakehouse.config import LakehouseConfig
 
 TEMPORAL_DATASETS_VERSION = "atpi-temporal-datasets-1.0.0"
 GOLD_TEMPORAL_SCHEMA_VERSION = "atpi-gold-temporal-1.0.0"
 _ET = ZoneInfo("America/New_York")
-_REGISTRY = Path("reports/atpi/data_role_registry.json")
+_REGISTRY = operational_paths.operational_path("reports", "atpi", "data_role_registry.json")
 
 # Fallback frozen splits (mirror reports/atpi/data_role_registry.json; registry is source of truth).
 _FALLBACK_SPLITS = {

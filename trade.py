@@ -1014,7 +1014,9 @@ class MarketEngine:
                 from cengine.operational_discovery import make_membership_discovery_fn
 
                 reg = MembershipRegistry()
-                cache = REPO_ROOT / "data" / "membership_snapshot.json"
+                # Shared operational cache (both accounts read the same market membership);
+                # under the operational root so an immutable release never writes into itself.
+                cache = operational_paths.operational_path("data", "membership_snapshot.json")
                 if reg.load_cache(cache) and len(reg) > 0:
                     self._membership_registry = reg
                     cap = int(os.environ.get("CENGINE_DISCOVERY_MAX_SYMBOLS", "0")) or None
@@ -1232,9 +1234,9 @@ class MarketEngine:
         # shrink); bounded scanner discovery candidates are folded in.
         self.universe_sync: UniverseSubscriptionSync | None = None
         if os.environ.get("CENGINE_DYNAMIC_UNIVERSE", "1") != "0":
-            universe_path = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)), "universe.txt"
-            )
+            # Canonical universe is published by the scanner and read here; both live under
+            # the operational root (writable) so the release source stays immutable.
+            universe_path = str(operational_paths.operational_path("universe.txt"))
             if os.path.exists(universe_path):
                 try:
                     from market_scan.config import MarketScanConfig
@@ -1301,8 +1303,7 @@ class MarketEngine:
                     quotes=int(os.environ.get("CENGINE_TIER3_MAX_QUOTES", "250")))
                 self._adaptive_controller = AdaptiveSubscriptionController(
                     self.stream, caps=caps)
-                up = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                  "universe.txt")
+                up = str(operational_paths.operational_path("universe.txt"))
                 if os.path.exists(up):
                     self._canonical_for_adaptive = CanonicalUniverseManager(
                         up, source_feed=config.alpaca_feed)
@@ -1351,9 +1352,13 @@ class MarketEngine:
                         self._gpu_discovery.provider, make_sip_fetch_fn(_k, _s),
                         batch_size=int(os.environ.get("CENGINE_WARMUP_BATCH", "100")))
                     reg = self._membership_registry
-                    progress = os.path.join(
-                        os.path.dirname(os.path.abspath(__file__)),
-                        "data", "warmup_progress.json")
+                    # Warm-up progress persists across restarts under the operational root
+                    # (writable) rather than the immutable release source. NOTE: this file is
+                    # shared across accounts today exactly as before this change (pre-existing;
+                    # not newly consolidated) — the per-account audit journal, DuckDB store and
+                    # ownership lock remain isolated via their own CENGINE_*_PATH[2] scheme.
+                    progress = str(operational_paths.operational_path(
+                        "data", "warmup_progress.json"))
                     if reg is not None:
                         _warmup_universe_fn = reg.tradable_master_symbols
                         _warmup_version = reg.snapshot_meta.membership_version
@@ -4420,8 +4425,10 @@ def _engine_composition_root() -> None:
 
 logger = logging.getLogger("trade")
 
-REPO_ROOT = Path(__file__).resolve().parent
-UNIVERSE_PATH = REPO_ROOT / "universe.txt"
+REPO_ROOT = operational_paths.SOURCE_ROOT  # immutable executable source (== this file's dir)
+# Canonical universe lives under the writable operational root (published by the scanner,
+# read by the engine); identical to REPO_ROOT when CENGINE_OPERATIONAL_ROOT is unset.
+UNIVERSE_PATH = operational_paths.operational_path("universe.txt")
 
 # Modes that must never establish live broker-writing connectivity.
 _OFFLINE_MODES = {"validate"}
@@ -4918,8 +4925,8 @@ def run_validate_metal() -> int:
 
     # Persist reports (benchmarks included so the JSON set is complete).
     benchmarks = benchmark_metal(backend, repeats=15) if backend.available else {"available": False}
-    write_reports(REPO_ROOT / "reports", report, benchmarks)
-    print(f"\nreports written to {REPO_ROOT / 'reports'}")
+    write_reports(operational_paths.operational_path("reports"), report, benchmarks)
+    print(f"\nreports written to {operational_paths.operational_path('reports')}")
     # GPU readiness is reported but never gates non-GPU work; exit 0 when the
     # device is usable, 1 only if Metal was expected but the library is missing.
     return 0 if (backend.available or True) else 1
@@ -4943,8 +4950,9 @@ def run_benchmark_metal() -> int:
         size = w.get("size") or f"{w.get('assets')}a x {w.get('observations')}o"
         print(f"  {w['workload']:24} size={str(size):10} "
               f"gpu p50={w['gpu']['p50_ms']:.3f}ms  cpu p50={w['cpu']['p50_ms']:.3f}ms")
-    write_reports(REPO_ROOT / "reports", validate_metal(backend), bench)
-    print(json.dumps({"written": str(REPO_ROOT / 'reports' / 'metal_performance_benchmarks.json')}))
+    write_reports(operational_paths.operational_path("reports"), validate_metal(backend), bench)
+    print(json.dumps({"written": str(
+        operational_paths.operational_path('reports') / 'metal_performance_benchmarks.json')}))
     return 0
 
 

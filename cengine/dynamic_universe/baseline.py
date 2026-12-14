@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
 
+import operational_paths
 import universe
 
 logger = logging.getLogger(__name__)
@@ -17,7 +18,10 @@ BASELINE_UNIVERSE: tuple[str, ...] = (
     "XLP", "XLV", "GLD", "SQQQ", "SOXS", "SPXU", "SDOW", "TZA", "TQQQ", "SOXL",
 )
 
-BASELINE_TXT = universe.PROJECT_ROOT / "baseline_universe.txt"
+# Operator-managed baseline, published/seeded at runtime -> writable operational root
+# (identical to the source tree when CENGINE_OPERATIONAL_ROOT is unset). The explicit
+# CENGINE_BASELINE_UNIVERSE_PATH override (handled by the scanner) still wins.
+BASELINE_TXT = operational_paths.operational_path("baseline_universe.txt")
 
 
 @dataclass(frozen=True)

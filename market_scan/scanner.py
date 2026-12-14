@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 import amps_v4_regime
+import operational_paths
 import universe
 from market_scan import discovery as discovery_mod
 from market_scan import ranking as ranking_mod
@@ -37,14 +38,17 @@ from order_flow_engine import OrderFlowConfig, OrderFlowEngine
 
 logger = logging.getLogger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_UNIVERSE_PATH = PROJECT_ROOT / "universe.txt"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent  # immutable source anchor
+# Published universe lives under the writable operational root (same file the engine
+# reads); identical to the source tree when CENGINE_OPERATIONAL_ROOT is unset.
+DEFAULT_UNIVERSE_PATH = operational_paths.operational_path("universe.txt")
 
 
 def _live_context_path(mode: str) -> Path:
-    # Namespace by mode so a paper scanner and a live scanner in the same
-    # checkout never clobber each other's health metadata (locked decision #1).
-    return Path(__file__).resolve().parent / f"live_context_{mode}.json"
+    # Namespace by mode so a paper scanner and a live scanner never clobber each other's
+    # health metadata (locked decision #1). Written at runtime -> operational root, so an
+    # immutable release source is never written into.
+    return operational_paths.operational_path(f"live_context_{mode}.json")
 
 
 class MarketScanner:
@@ -142,7 +146,8 @@ class MarketScanner:
             state_env = os.environ.get("CENGINE_DYNAMIC_UNIVERSE_STATE")
             state_path = (
                 Path(state_env) if state_env
-                else universe.PROJECT_ROOT / "data" / "dynamic_universe" / "state.json"
+                else operational_paths.operational_path(
+                    "data", "dynamic_universe", "state.json")
             )
             emitter = None
             if self._decision_sink is not None:

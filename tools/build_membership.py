@@ -21,15 +21,19 @@ import json
 import os
 from pathlib import Path
 
+import operational_paths
 from cengine.membership import (
     MembershipRegistry,
     _read_symbol_file,
     fetch_alpaca_assets,
 )
 
-REPO = Path(__file__).resolve().parent.parent
-CACHE = REPO / "data" / "membership_snapshot.json"
-REPORT = REPO / "reports" / "market_discovery_coverage.json"
+REPO = Path(__file__).resolve().parent.parent  # immutable source anchor
+# Write the cache + coverage report where the engine reads them: under the writable
+# operational root (identical to the source tree when CENGINE_OPERATIONAL_ROOT is unset),
+# so this tool works when run against an immutable release source.
+CACHE = operational_paths.operational_path("data", "membership_snapshot.json")
+REPORT = operational_paths.operational_path("reports", "market_discovery_coverage.json")
 
 
 def _load_env() -> None:
