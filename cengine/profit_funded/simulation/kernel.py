@@ -169,14 +169,31 @@ class SimulationKernel:
         return led
 
     # ------------------------------------------------------------------ run
-    def run(self, symbol_bars: dict, decide_fn, *, on_fill=None) -> KernelResult:
+    def run(self, symbol_bars: dict, decide_fn, *, on_fill=None,
+            corporate_actions: dict | None = None) -> KernelResult:
+        """``corporate_actions`` maps symbol -> list of (bar_index, Split|Dividend). Each event is
+        applied to the authoritative ledger at the TOP of its bar (before fills), re-stamped onto
+        the kernel's monotonic per-symbol sequence, so corporate actions adjust basis/quantity
+        exactly and never create spurious fills or signals."""
+        from dataclasses import replace as _replace
         n = max((len(b) for b in symbol_bars.values()), default=0)
+        ca: dict[tuple[str, int], list] = {}
+        for sym, events in (corporate_actions or {}).items():
+            for idx, ev in events:
+                ca.setdefault((sym, idx), []).append(ev)
         view = _RuntimeView(self)
         equity_series: list[int] = []
         n_fills = 0
 
         for t in range(n):
             self._settle_due(t)
+
+            # 0. corporate actions for this bar (basis/quantity adjust on the authoritative ledger)
+            for sym in symbol_bars:
+                for ev in ca.get((sym, t), ()):
+                    lc = self._ledger(sym)
+                    self._seq[sym] += 1
+                    lc.apply(_replace(ev, sequence=self._seq[sym]))
 
             # 1. mark ledgers to this bar's close
             for sym, bars in symbol_bars.items():
