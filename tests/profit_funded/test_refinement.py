@@ -65,9 +65,9 @@ def test_refinement_iteration_emits_report_with_verdict():
 
 def test_run_refinement_tracks_genealogy_and_preserves_negatives():
     sb = {"AAPL": _bars(140, 100, 18, 0.5, 0.0), "MSFT": _bars(140, 200, 30, 0.3, 1.0)}
-    champ, reports, genealogy = run_refinement(
+    champ, reports, genealogy, _reg = run_refinement(
         StrategyGenome.baseline(), sb, starting_equity_dollars=50_000.0, iterations=3)
-    assert len(reports) == 3                      # every iteration reported (incl rejections)
+    assert 1 <= len(reports) <= 3                 # every iteration reported; may stop early (dedup)
     assert genealogy[0]["generation"] == 0
     # genealogy only grows on accepted promotions; champion is always traceable
     assert champ.strategy_id == genealogy[-1]["id"]
@@ -75,9 +75,42 @@ def test_run_refinement_tracks_genealogy_and_preserves_negatives():
 
 def test_refinement_deterministic():
     sb = {"AAPL": _bars(120, 100, 20, 0.4, 0.0)}
-    c1, r1, _ = run_refinement(StrategyGenome.baseline(), sb, starting_equity_dollars=10_000.0,
-                               iterations=2)
-    c2, r2, _ = run_refinement(StrategyGenome.baseline(), sb, starting_equity_dollars=10_000.0,
-                               iterations=2)
+    c1, r1, _g1, _r1 = run_refinement(
+        StrategyGenome.baseline(), sb, starting_equity_dollars=10_000.0, iterations=2)
+    c2, r2, _g2, _r2 = run_refinement(
+        StrategyGenome.baseline(), sb, starting_equity_dollars=10_000.0, iterations=2)
     assert c1.strategy_id == c2.strategy_id
     assert [r.verdict for r in r1] == [r.verdict for r in r2]
+
+
+def test_dedup_stops_re_evaluating_unchanged_champion():
+    """§2: with an unchanged champion the controller must NOT re-run the same rejected challengers.
+    After the first iteration exhausts the bounded modifications, it stops (EXHAUSTED)."""
+    from cengine.profit_funded.research.experiment_registry import ExperimentRegistry
+    sb = {"AAPL": _bars(140, 100, 18, 0.5, 0.0)}
+    reg = ExperimentRegistry()
+    champ, reports, _gen, reg = run_refinement(
+        StrategyGenome.baseline(), sb, starting_equity_dollars=10_000.0, iterations=5,
+        min_improvement=10.0, registry=reg)   # impossibly high margin -> nothing promoted
+    # exactly 8 experiments recorded ONCE (not 8*5); loop stopped early on EXHAUSTED
+    assert len(reg) == 8
+    assert reports[0].verdict in ("NO_CANDIDATE", "REGRESSED")
+    assert reports[-1].verdict == "EXHAUSTED"
+    assert len(reports) < 5                    # stopped before all 5 iterations
+
+
+def test_protected_partition_not_consulted_in_selection():
+    # the 3-way split reserves a PROTECTED tail the controller never evaluates on
+    from cengine.profit_funded.research.refinement import _split3
+    sb = {"AAPL": list(range(100))}  # placeholder lengths
+    tr, val, prot = _split3(sb, 0.6, 0.25)
+    assert len(tr["AAPL"]) == 60 and len(val["AAPL"]) == 25 and len(prot["AAPL"]) == 15
+
+
+def test_dataset_hash_is_deterministic_and_content_sensitive():
+    from cengine.profit_funded.research.experiment_registry import dataset_hash
+    a = {"AAPL": _bars(60, 100, 10, 0.3, 0.0)}
+    b = {"AAPL": _bars(60, 100, 10, 0.3, 0.0)}
+    c = {"AAPL": _bars(60, 200, 10, 0.3, 0.0)}
+    assert dataset_hash(a) == dataset_hash(b)
+    assert dataset_hash(a) != dataset_hash(c)

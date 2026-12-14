@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field
 from ...backtesting.reporting import metrics as _metrics
 from ..simulation.kernel import SimulationKernel
 from ..strategies.pbm_lifecycle import make_pbm004_decider
+from .experiment_registry import ExperimentRecord, ExperimentRegistry, dataset_hash
 from .strategy_genome import StrategyGenome
 
 MONEY_SCALE = 10_000
@@ -77,34 +78,48 @@ class ModificationReport:
         return asdict(self)
 
 
-def _split(symbol_bars: dict, train_frac: float):
-    train, ev = {}, {}
+def _split3(symbol_bars: dict, train_frac: float, val_frac: float):
+    """Chronological 3-way split: TRAIN (fit) / VALIDATION (walk-forward selection) / PROTECTED
+    (final qualification — the controller NEVER evaluates on it; §4)."""
+    train, val, protected = {}, {}, {}
     for s, bars in symbol_bars.items():
-        k = max(1, int(len(bars) * train_frac))
-        train[s] = bars[:k]
-        ev[s] = bars[k:]
-    return train, ev
+        k1 = max(1, int(len(bars) * train_frac))
+        k2 = max(k1 + 1, int(len(bars) * (train_frac + val_frac)))
+        train[s], val[s], protected[s] = bars[:k1], bars[k1:k2], bars[k2:]
+    return train, val, protected
 
 
 def refinement_iteration(champion: StrategyGenome, symbol_bars: dict, *,
                          starting_equity_dollars: float, iteration: int, risk_gate=None,
-                         peao_policy=None, train_frac: float = 0.7,
-                         min_improvement: float = 0.002) -> ModificationReport:
-    """One deterministic champion–challenger iteration with a chronological walk-forward split."""
-    train, ev = _split(symbol_bars, train_frac)
+                         peao_policy=None, train_frac: float = 0.6, val_frac: float = 0.25,
+                         min_improvement: float = 0.002, registry: ExperimentRegistry | None = None,
+                         seed: int = 0) -> ModificationReport:
+    """One deterministic champion–challenger iteration: chronological TRAIN/VALIDATION walk-forward
+    with a held-out PROTECTED segment (never consulted here), and condition-aware DEDUPLICATION — a
+    challenger already evaluated under the current (config, dataset, partitions, seed) is skipped,
+    so an unchanged champion cannot cause endless re-evaluation of the same rejected configs."""
+    registry = registry if registry is not None else ExperimentRegistry()
+    train, val, _protected = _split3(symbol_bars, train_frac, val_frac)
+    dh = dataset_hash(symbol_bars)
+    tp, vp = f"train:0-{int(train_frac * 100)}", \
+        f"val:{int(train_frac * 100)}-{int((train_frac + val_frac) * 100)}"
 
     def ev_(g, bars):
         return evaluate_genome(g, bars, starting_equity_dollars=starting_equity_dollars,
                                risk_gate=risk_gate, peao_policy=peao_policy)
 
     champ_train = ev_(champion, train)
-    champ_eval = ev_(champion, ev)
-    challengers = []
+    champ_eval = ev_(champion, val)
+    challengers = []          # freshly-evaluated this iteration (config not previously seen)
+    skipped = 0
     for prop in default_proposers():
         c = prop(champion)
+        if registry.seen(c.config_hash, dh, tp, vp, seed):
+            skipped += 1
+            continue          # dedup: already evaluated under identical conditions
         m = ev_(c, train)
         challengers.append((c, m))
-    # candidate: best TRAIN total_return that beats the champion by the margin
+
     ranked = sorted(challengers, key=lambda cm: cm[1]["total_return"], reverse=True)
     best = next((cm for cm in ranked
                  if cm[1]["total_return"] - champ_train["total_return"] >= min_improvement), None)
@@ -112,19 +127,36 @@ def refinement_iteration(champion: StrategyGenome, symbol_bars: dict, *,
     challenger_id = modification = None
     train_ch = eval_ch = None
     accepted = False
-    if best is None:
+    if not challengers and skipped:
+        verdict = "EXHAUSTED"
+        hypothesis = "all bounded modifications already evaluated under these conditions (dedup)"
+    elif best is None:
         verdict = "NO_CANDIDATE"
         hypothesis = "no bounded modification beat the champion on the train segment"
     else:
         cand, train_ch = best
         challenger_id, modification = cand.strategy_id, cand.origin
-        eval_ch = ev_(cand, ev)
+        eval_ch = ev_(cand, val)
         hypothesis = f"{cand.origin} improves net return without train-segment overfit"
-        # walk-forward guard: accept only if it does NOT regress on the PROTECTED eval segment
+        # walk-forward guard: accept only if it does NOT regress on the held-out VALIDATION segment
         if eval_ch["total_return"] >= champ_eval["total_return"]:
             verdict, accepted = "VALIDATED_IMPROVEMENT", True
         else:
             verdict = "REGRESSED"   # improved in-sample, failed out-of-sample -> rejected
+
+    # §2: record every freshly-evaluated challenger (config + conditions + per-config verdict).
+    for c, m in challengers:
+        promoted = accepted and c.strategy_id == challenger_id
+        beat = m["total_return"] - champ_train["total_return"] >= min_improvement
+        failed_oos = beat and not accepted and c.strategy_id == challenger_id
+        rec_verdict = ("VALIDATED_IMPROVEMENT" if promoted
+                       else "REGRESSED" if failed_oos
+                       else "candidate_not_selected" if beat else "below_margin")
+        registry.record(ExperimentRecord(
+            experiment_id=f"exp-{iteration}:{c.strategy_id}", config_hash=c.config_hash,
+            parent_id=champion.strategy_id, modification=c.origin, dataset_hash=dh,
+            train_partition=tp, eval_partition=vp, seed=seed, verdict=rec_verdict,
+            rejection_reason="" if promoted else rec_verdict, metrics=m))
     return ModificationReport(
         experiment_id=f"exp-{iteration}", parent_id=champion.strategy_id,
         challenger_id=challenger_id, modification=modification or "none", hypothesis=hypothesis,
@@ -137,23 +169,25 @@ def refinement_iteration(champion: StrategyGenome, symbol_bars: dict, *,
 
 
 def run_refinement(baseline: StrategyGenome, symbol_bars: dict, *, starting_equity_dollars: float,
-                   iterations: int, risk_gate=None, peao_policy=None, train_frac: float = 0.7,
-                   min_improvement: float = 0.002):
-    """Run successive deterministic refinement iterations. Returns (final_champion, reports,
-    genealogy). The champion advances only on walk-forward-validated improvement; negatives are
-    preserved in the reports."""
+                   iterations: int, risk_gate=None, peao_policy=None, train_frac: float = 0.6,
+                   val_frac: float = 0.25, min_improvement: float = 0.002,
+                   registry: ExperimentRegistry | None = None):
+    """Run successive deterministic refinement iterations over a SHARED experiment registry (so an
+    unchanged champion's rejected challengers are not re-evaluated). Returns (final_champion,
+    reports, genealogy, registry). The champion advances only on walk-forward-validated improvement;
+    all negatives and skips are preserved. The loop stops early once EXHAUSTED (no new config)."""
     champion = baseline
+    registry = registry if registry is not None else ExperimentRegistry()
     reports: list[ModificationReport] = []
     genealogy: list[dict] = [{"id": baseline.strategy_id, "parent": None,
                               "generation": 0, "origin": "baseline"}]
     for i in range(iterations):
         rpt = refinement_iteration(
             champion, symbol_bars, starting_equity_dollars=starting_equity_dollars, iteration=i,
-            risk_gate=risk_gate, peao_policy=peao_policy, train_frac=train_frac,
-            min_improvement=min_improvement)
+            risk_gate=risk_gate, peao_policy=peao_policy, train_frac=train_frac, val_frac=val_frac,
+            min_improvement=min_improvement, registry=registry)
         reports.append(rpt)
         if rpt.accepted and rpt.challenger_id is not None:
-            # advance the champion to the validated challenger
             for prop in default_proposers():
                 c = prop(champion)
                 if c.strategy_id == rpt.challenger_id:
@@ -161,4 +195,6 @@ def run_refinement(baseline: StrategyGenome, symbol_bars: dict, *, starting_equi
                     genealogy.append({"id": c.strategy_id, "parent": c.parent_id,
                                       "generation": c.generation, "origin": c.origin})
                     break
-    return champion, reports, genealogy
+        elif rpt.verdict == "EXHAUSTED":
+            break      # unchanged champion + all modifications already evaluated -> stop repeating
+    return champion, reports, genealogy, registry
