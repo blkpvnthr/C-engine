@@ -37,14 +37,35 @@ class SimulatedRiskGate:
     def evaluate(self, *, symbol: str, side: str, quantity_shares: int, mark_price_ticks: int,
                  now_ns: int, cash_ticks: int, buying_power_ticks: int, equity_ticks: int,
                  holdings: dict | None = None, spread_ticks: int = 20,
-                 quote_age_ns: int = 0) -> RiskGateDecision:
+                 quote_age_ns: int = 0, fractional_quantity=None) -> RiskGateDecision:
         """``holdings`` maps symbol -> (quantity_shares, average_entry_price_ticks).
 
-        ``quote_age_ns`` is how far the quote lags the clock (native rejects stale data)."""
+        ``quote_age_ns`` is how far the quote lags the clock (native rejects stale data).
+
+        ``fractional_quantity`` (a :class:`~cengine.quantity.Quantity`), when supplied, gates a
+        FRACTIONAL order whose share count is not a whole number. The native RiskEngine accepts only
+        integer-share intents, so the order is gated by its EXACT notional: a single-share intent
+        priced at the fractional notional (``quantity * mark_price``). This is sound and conservative
+        — buying-power, exposure, staleness and price-collar checks all operate on the true
+        fractional notional and the true quote-relative price — and it NEVER reconstructs the risk
+        logic; the native engine remains the sole authority. It is a SIMULATION modeling device
+        (production fractional order integration is separate, M11.4); the returned decision records
+        the real symbol/side while the native evaluation uses the notional-equivalent intent."""
         holdings = holdings or {}
         if not self.available:
             return RiskGateDecision(
                 False, "native risk authority unavailable", "native_unavailable")
+
+        # Fractional orders: gate by exact notional via a 1-share notional-equivalent intent.
+        if fractional_quantity is not None:
+            notional_ticks = fractional_quantity.notional_ticks(mark_price_ticks)
+            if notional_ticks <= 0:
+                return RiskGateDecision(False, "fractional notional rounds to zero", "native")
+            return self.evaluate(
+                symbol=symbol, side=side, quantity_shares=1, mark_price_ticks=notional_ticks,
+                now_ns=now_ns, cash_ticks=cash_ticks, buying_power_ticks=buying_power_ticks,
+                equity_ticks=equity_ticks, holdings=holdings, spread_ticks=spread_ticks,
+                quote_age_ns=quote_age_ns)
 
         from cengine.portfolio import AccountSnapshot, BrokerPosition
         from market_data.alpaca_stream import QuoteEvent

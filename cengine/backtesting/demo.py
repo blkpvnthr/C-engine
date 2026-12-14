@@ -26,6 +26,7 @@ from cengine.profit_funded import (
 from cengine.profit_funded.simulation.contracts import BarEvent
 from cengine.profit_funded.simulation.fill_model import ConservativeFillModel
 from cengine.profit_funded.sizing import TesterSizer
+from cengine.quantity import Quantity
 
 from .reporting import metrics
 from .reporting.equity import EquityRecorder
@@ -55,7 +56,8 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
                          symbol_bars: dict, benchmark_bars: list, git_commit: str,
                          created_ns: int, strategy: str = "profit-funded",
                          data_label: str = "synthetic", notes: str | None = None,
-                         risk_gate=None, record_funnel: bool = False) -> dict:
+                         risk_gate=None, record_funnel: bool = False,
+                         allow_fractional: bool = False) -> dict:
     cash = _t(starting_equity_dollars)
     lifecycles = {s: PositionLifecycle(s) for s in symbol_bars}
     sizer = TesterSizer()
@@ -98,21 +100,34 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
     def _submit(lc, sym, side, qty, price, bar, t):
         """Apply an order, gating EVERY submission through the native RiskEngine when a gate is set.
         Returns (signed_cash_delta, status, reason); status in {applied, risk_rejected, skipped}.
-        No order bypasses the gate."""
+        No order bypasses the gate. When ``allow_fractional`` is set, a fractional order is gated by
+        its exact notional (§4); otherwise gating is whole-share only (sub-share orders are skipped)."""
         if gating:
             whole = qty.whole_shares_toward_zero()
-            if whole <= 0:
-                reason = "sub-share order not gateable (whole-share mode)"
-                risk_events.append({"ts_ns": bar.ts_ns, "symbol": sym, "side": side,
-                                    "quantity": 0, "accepted": False, "source": "skipped",
-                                    "reason": reason})
-                return 0, "skipped", reason
-            d = risk_gate.evaluate(symbol=sym, side=side, quantity_shares=whole,
-                                   mark_price_ticks=price, now_ns=bar.ts_ns, cash_ticks=cash,
-                                   buying_power_ticks=cash, equity_ticks=cash + _mkt(t),
-                                   holdings=_holdings())
-            risk_events.append({"ts_ns": bar.ts_ns, "symbol": sym, "side": side, "quantity": whole,
-                                "accepted": d.accepted, "source": d.source, "reason": d.reason})
+            is_fractional = qty != Quantity.from_shares(whole)
+            if allow_fractional and is_fractional:
+                # gate the exact fractional notional through the native authority
+                d = risk_gate.evaluate(symbol=sym, side=side, quantity_shares=max(1, whole),
+                                       mark_price_ticks=price, now_ns=bar.ts_ns, cash_ticks=cash,
+                                       buying_power_ticks=cash, equity_ticks=cash + _mkt(t),
+                                       holdings=_holdings(), fractional_quantity=qty)
+                logged_qty = str(qty)
+            else:
+                if whole <= 0:
+                    reason = "sub-share order not gateable (whole-share mode)"
+                    risk_events.append({"ts_ns": bar.ts_ns, "symbol": sym, "side": side,
+                                        "quantity": 0, "accepted": False, "source": "skipped",
+                                        "reason": reason})
+                    return 0, "skipped", reason
+                d = risk_gate.evaluate(symbol=sym, side=side, quantity_shares=whole,
+                                       mark_price_ticks=price, now_ns=bar.ts_ns, cash_ticks=cash,
+                                       buying_power_ticks=cash, equity_ticks=cash + _mkt(t),
+                                       holdings=_holdings())
+                qty = Quantity.from_shares(whole)  # whole-share mode fills only the integer part
+                logged_qty = whole
+            risk_events.append({"ts_ns": bar.ts_ns, "symbol": sym, "side": side,
+                                "quantity": logged_qty, "accepted": d.accepted,
+                                "source": d.source, "reason": d.reason})
             if not d.accepted:
                 return 0, "risk_rejected", d.reason or d.source
         seqs[sym] += 1
@@ -145,9 +160,11 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
                 _funnel(bar, sym, "mandatory_exit" if status == "applied" else "hold",
                         reason or "end-of-horizon liquidation")
             elif led.remaining_quantity.units == 0 and bar.close_ticks > bar.open_ticks:
+                # fractional when allowed (§4 remediation) or when ungated; whole-share only when
+                # natively risk-gated AND fractional is disabled (preserves the whole-share baseline)
                 plan = sizer.plan(sym, equity_ticks=equity_now, available_cash_ticks=cash,
                                   price_ticks=bar.close_ticks, confidence=0.6,
-                                  fractionable=not gating)  # whole-share when natively risk-gated
+                                  fractionable=allow_fractional or not gating)
                 if not (plan.viable and plan.quantity.units > 0):
                     _funnel(bar, sym, "not_viable",
                             plan.reason or "tester plan non-viable")
