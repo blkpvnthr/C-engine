@@ -18,6 +18,7 @@ import pandas as pd
 from . import charts
 from .metrics import MetricsReport, simple_returns
 from .schemas import BacktestManifest, EquityRecord
+from .utilization import capital_utilization
 
 REPORTING_VERSION = "pf10.6"
 MONEY_SCALE = 10_000
@@ -50,6 +51,8 @@ def write_backtest_artifacts(run_dir, *, manifest: BacktestManifest, configurati
     _write("manifest.json", json.dumps({**manifest.to_dict(), "pdf_status": pdf_status}, indent=2))
     _write("configuration.json", json.dumps(configuration, indent=2))
     _write("metrics.json", json.dumps(metrics.to_dict(), indent=2))
+    utilization = capital_utilization(records)
+    _write("capital_utilization.json", json.dumps(utilization, indent=2))
 
     pd.DataFrame([r.to_dict() for r in records]).to_parquet(run / "equity.parquet")
     paths["equity.parquet"] = str(run / "equity.parquet")
@@ -77,7 +80,8 @@ def write_backtest_artifacts(run_dir, *, manifest: BacktestManifest, configurati
     paths["charts/equity_curve.svg"] = str(run / "charts" / "equity_curve.svg")
     paths["charts/drawdown.svg"] = str(run / "charts" / "drawdown.svg")
 
-    _write("tearsheet.html", _html(manifest, metrics, eq_svg, dd_svg, records, pdf_status))
+    _write("tearsheet.html",
+           _html(manifest, metrics, eq_svg, dd_svg, records, pdf_status, utilization))
     return paths
 
 
@@ -107,10 +111,15 @@ def _metric_rows(m: MetricsReport):
 
 
 def _html(manifest: BacktestManifest, metrics: MetricsReport, eq_svg: str, dd_svg: str,
-          records, pdf_status: str) -> str:
+          records, pdf_status: str, utilization: dict | None = None) -> str:
     start = _dollars(manifest.starting_equity_ticks)
     end = _dollars(records[-1].equity_ticks) if records else None
     net = (end - start) if (start is not None and end is not None) else None
+    util = utilization or {}
+    mdf = util.get("mean_deployed_fraction")
+    idle = util.get("pct_sessions_idle")
+    util_v = "undefined" if mdf is None else f"{mdf * 100:.1f}%"
+    idle_v = "undefined" if idle is None else f"{idle * 100:.1f}%"
     css = ("body{font:14px system-ui;margin:0;background:#f8fafc;color:#111}"
            ".wrap{max-width:860px;margin:0 auto;padding:24px}"
            "h1{font-size:20px;margin:0 0 2px}.sub{color:#6b7280;margin:0 0 16px}"
@@ -134,6 +143,8 @@ report {REPORTING_VERSION}</p>
 <div><div class="l">Ending equity</div><div class="v">${end:,.2f}</div></div>
 <div><div class="l">Net P&amp;L</div><div class="v">${net:,.2f}</div></div>
 <div><div class="l">Max drawdown</div><div class="v">{-metrics.max_drawdown * 100:.2f}%</div></div>
+<div><div class="l">Mean capital deployed</div><div class="v">{util_v}</div></div>
+<div><div class="l">Idle sessions</div><div class="v">{idle_v}</div></div>
 </div></div>
 <div class="card">{eq_svg}</div>
 <div class="card">{dd_svg}</div>
