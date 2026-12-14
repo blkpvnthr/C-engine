@@ -1,0 +1,61 @@
+# C-Engine — Master Execution Ledger & Acceptance Matrix
+
+Persistent per §3/§27. Statuses: NOT_STARTED · IN_PROGRESS · IMPLEMENTED · COMPONENT_VERIFIED ·
+INTEGRATION_VERIFIED · RESEARCH_VALIDATED · ECONOMICALLY_VALIDATED · BLOCKED · FALSIFIED.
+Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature/peao` (local).
+
+> Honesty rule (§3): component tests passing ≠ specification complete. No economic/production claim
+> is made from implementation completion. Distinguish implemented / research-validated / economically
+> validated / paper-validated / live-authorized.
+
+## Specification matrix (major areas)
+
+| Spec | Status | Evidence / files | Remaining |
+|------|--------|------------------|-----------|
+| PF0–PF7 lifecycle (ledger, lifecycle SM, tester, CTE, scale/harvest/reload/protect) | COMPONENT_VERIFIED | `cengine/profit_funded/*`, `tests/profit_funded/*` | exercise in persistent kernel |
+| PF8 Bayesian admission gate (research-only) | COMPONENT_VERIFIED | `bayesian.py`, `forecast_validation.py` | PF8.1 real-data admission (Track B) |
+| PF8.1 statistical intelligence | NOT_STARTED | — | Track B: multi-TF features, forecasts, admission |
+| PF9 portfolio evaluation | COMPONENT_VERIFIED | `portfolio_evaluation.py` | PF9.1 covariance/sector/ES + joint selection |
+| PF9.1 portfolio-wide optimization | IN_PROGRESS | capital-state done (`a8791ba`) | covariance/sector/ES/joint (Track C) |
+| OPT1 snapshot CTE | COMPONENT_VERIFIED | `snapshot.py`, 47× speedup | — |
+| UnifiedLifecyclePolicy (PF1–PF7 orchestration) | COMPONENT_VERIFIED | `lifecycle_policy.py`, 12 transition fixtures | run in persistent kernel |
+| §3 missing-action diagnostics | COMPONENT_VERIFIED | `ActionAvailability`, genuine distribution | — |
+| §2 PEAO lifecycle conditioning | COMPONENT_VERIFIED | `lifecycle_policy.py` peao_policy | portfolio-wide (Track C) |
+| Native fractional risk contract | COMPONENT_VERIFIED | `risk/risk_engine.*`, 13 tests, 400 differential | Linux ARM64 + benchmarks |
+| Native contract §3 audit (conflict-reject, buy-ceil) | COMPONENT_VERIFIED | `risk_engine.cpp` | — |
+| Fractional reservations | COMPONENT_VERIFIED | `cengine/reservations.py`, 9 tests | restart recovery, broker reconcile, OOO events (§4) |
+| NativeRiskAdapter/SimulatedRiskGate fractional wiring | COMPONENT_VERIFIED | `native_adapters.py`, `risk_gate.py` | TOCTOU audit, persistent-state integration |
+| Minute-level event-driven kernel | IN_PROGRESS | this milestone | fills/latency/settlement/corp-actions |
+| Lifecycle episode runner (daily) | COMPONENT_VERIFIED | `simulation/lifecycle_episode.py` | superseded by persistent kernel |
+| Baseline signal provider (research-only) | COMPONENT_VERIFIED | `simulation/signals.py` | replace w/ admitted PF8.1 |
+| B0–B7 comparative baselines + harness | COMPONENT_VERIFIED | `baselines.py`, `comparison.py`, 14 tests | B8 (admission), B9 (RL); ablations |
+| Account tear sheets (metrics/equity/charts) | COMPONENT_VERIFIED | `backtesting/reporting/*` | heatmap/rolling/PDF (Track D) |
+| Campaign candlestick tear sheets | COMPONENT_VERIFIED | `campaign_report.py` | overlays (theo-avg/break-even/trailing) |
+| Capital-utilization analytics | COMPONENT_VERIFIED | `reporting/utilization.py` | — |
+| ReportLab PDF rendering | NOT_STARTED | weasyprint blocked | Track D |
+| Historical data catalog + provenance | IN_PROGRESS | `backtesting/data.py`, §11 NVDA clean | full calendar/sessions/corp-action cert (Track A §6) |
+| PF12 economic qualification | NOT_STARTED | — | after fidelity gates (Track E) |
+| PF11 RL | NOT_STARTED | offline RL infra exists `cengine/learning/` | env after prerequisites (Track F) |
+| PF13 STRIX | BLOCKED | separate repo `/Users/blkpvnthr/STRIX` unreachable | local contracts only |
+| PF14 GLACIAL | IN_PROGRESS (separate repos) | prior M7 merged | Strategy Lab backend contracts |
+| PF15 paper validation | NOT_STARTED | — | gates + monitors (no activation) |
+| PF16 production readiness | NOT_STARTED | OCI deploy prior work | artifacts only (no deploy) |
+| Production shadow seam (PositionLedger) | COMPONENT_VERIFIED | `shadow_sink.py` (default-off) | operating-mode parity harness (§17) |
+
+## Execution ledger (live)
+
+- **Current milestone:** Track A — persistent minute-level event-driven kernel (§5).
+- **Just completed:** fractional reservations (§1/§2) + native §3 audit; tag `pf-fractional-reservations-local`.
+- **Active tracks:** A (kernel) primary; B/C/D to follow in subsequent milestones.
+- **Recovery tags (local):** pre-native-fractional-local, pf-native-fractional-and-baselines-local,
+  pf-native-fractional-wired-local, pf-fractional-reservations-local.
+- **Known external blockers:** STRIX repo unreachable; GLACIAL separate repos; OCI deploy gated;
+  no options/fundamental/news feeds; paid/quantum services forbidden (zero-cost policy).
+- **Next executable tasks:** (1) persistent SimulatedBroker + OrderLifecycle + FillEngine with
+  reservation-integrated native risk; (2) SettlementEngine + corporate actions; (3) wire the
+  UnifiedLifecyclePolicy over the persistent kernel; (4) Track B feature scaffolding.
+
+## Guardrails (never violate)
+Long-only; exact fixed-point; native RiskEngine sole authority; account isolation; deterministic
+replay; no end-of-day forced liquidation; no production deploy / live activation; preserve negatives;
+no fabricated performance; theoretical-average is accounting/decision state, not a reward objective.
