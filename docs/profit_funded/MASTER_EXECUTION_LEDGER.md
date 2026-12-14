@@ -63,7 +63,9 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | PBM-M02 corrected long-only | COMPONENT_VERIFIED | PBM002LongOnly (entry=qualifying pin-bar high, real stop, strictly long-only); genuine daily 10–16 signals/symbol/780 bars |
 | PBM-M03 stop-entry + protective-order integration | COMPONENT_VERIFIED | kernel `order_type='stop'` + stop_ticks (3 tests) + `strategies/pbm_execution.py` make_pbm_stop_entry_decider (buy-stop@qualifying-high + risk-sized + cancel + protective sell-stop + recross exit, 4 tests). Genuine native-gated runs end-to-end (no economic claim) |
 | PBM-M04 profit-funded lifecycle (PBM→UnifiedLifecyclePolicy over kernel) | COMPONENT_VERIFIED | `strategies/pbm_lifecycle.py` make_pbm004_decider; 3 tests; genuine $821→6 fills/$960.87, $10k→10 fills/$10,474.32 (native-gated; no economic claim) |
-| PBM-M05..M14 | NOT_STARTED | fan/pierce intelligence, PEAO, Bayesian, multi-TF, Meta-RL, autonomous refinement |
+| PBM-003 PEAO equity-conditioned | COMPONENT_VERIFIED | `make_pbm004_decider(peao_policy=...)` conditions entry threshold/sizing/exposure-cap + enforces concurrency cap; test holds ≤1 position under a 1-position policy |
+| Kernel-decider comparison harness | COMPONENT_VERIFIED | `simulation/kernel_comparison.py` run_kernel_comparison + standard_decider_set (B0-B7/STV-003/PBM-004/PBM-stop over the same kernel); 3 tests; genuine $10k table emitted (comparative only) |
+| PBM-M05..M14 | NOT_STARTED | fan/pierce intelligence, Bayesian, multi-TF, Meta-RL, autonomous refinement |
 
 ## Execution ledger (live)
 
