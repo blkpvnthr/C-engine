@@ -1,0 +1,10 @@
+"""PF10 reporting: financial-metrics engine, equity schema, and tear-sheet generation.
+
+Pure analytics over persisted simulation artifacts; isolated from the simulation hot path and from live
+execution. Metrics are validated against independent deterministic fixtures.
+"""
+from __future__ import annotations
+
+from . import metrics
+
+__all__ = ["metrics"]
