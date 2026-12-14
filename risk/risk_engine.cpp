@@ -1489,6 +1489,16 @@ RiskResult RiskEngine::validate_fractional(
         );
     }
 
+    // Inconsistent dual representation: reject rather than silently pick one (no backward-compat
+    // requirement needs BOTH set; whole-share callers leave quantity_nanos == 0).
+    if (request.quantity != 0 && request.quantity_nanos != 0) {
+        return reject_result(
+            RiskRejectReason::InvalidQuantity,
+            "conflicting whole-share quantity and quantity_nanos (set exactly one)",
+            0
+        );
+    }
+
     const i128 qty_nanos =
         request.quantity_nanos != 0
             ? static_cast<i128>(request.quantity_nanos)
@@ -1507,10 +1517,15 @@ RiskResult RiskEngine::validate_fractional(
             ? static_cast<i128>(request.account.position_nanos)
             : static_cast<i128>(request.account.position) * kQuantityScale;
 
+    // BUY-side notional rounds UP (ceil) so reserved capital never UNDERESTIMATES required funds;
+    // SELL-side floors (never overestimates proceeds). Both are the conservative direction.
+    const u128 raw_notional =
+        static_cast<u128>(qty_nanos) * static_cast<u128>(request.price_ticks);
+    const u128 scale_u = static_cast<u128>(kQuantityScale);
     const u128 notional_u128 =
-        (static_cast<u128>(qty_nanos) *
-         static_cast<u128>(request.price_ticks)) /
-        static_cast<u128>(kQuantityScale);
+        request.side == Side::Buy
+            ? (raw_notional + scale_u - 1) / scale_u
+            : raw_notional / scale_u;
 
     if (notional_u128 >
         static_cast<u128>(std::numeric_limits<std::uint64_t>::max())) {

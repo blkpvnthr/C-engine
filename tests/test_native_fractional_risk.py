@@ -121,11 +121,10 @@ def test_randomized_wholeshare_vs_nanos_parity():
         assert whole.projected_position_nanos == nanos.projected_position_nanos
 
 
-def test_conflicting_fields_nanos_takes_precedence():
-    # both quantity and quantity_nanos set -> nanos is authoritative (documented contract)
-    d = _eval(quantity=10, quantity_nanos=SCALE // 2)   # nanos = 0.5 share
-    assert d.accepted
-    assert d.projected_position_nanos == SCALE // 2     # 0.5, not 10
+def test_conflicting_fields_rejected():
+    # §3 audit: an inconsistent dual representation (both set) is REJECTED, not silently resolved
+    d = _eval(quantity=10, quantity_nanos=SCALE // 2)
+    assert not d.accepted and "conflicting" in d.message.lower()
 
 
 def test_zero_both_fields_rejected():
@@ -144,9 +143,13 @@ def test_overflow_quantity_is_rejected_not_ub():
     assert not d.accepted
 
 
-def test_conservative_notional_rounding():
-    # 0.3333... shares: notional = floor(qty_nanos * price / 1e9), never rounded up
-    third = SCALE // 3            # 333_333_333 nanos
-    d = _eval(quantity_nanos=third, price=P, buying_power=10 ** 12)
-    assert d.accepted
-    assert d.calculated_notional_ticks == (third * P) // SCALE   # floor, conservative
+def test_buy_notional_rounds_up_sell_rounds_down():
+    # §3 audit: buy-side reserved capital must NOT underestimate -> ceil; sell-side floors.
+    third = SCALE // 3            # 333_333_333 nanos -> fractional notional
+    buy = _eval(quantity_nanos=third, price=P, buying_power=10 ** 12, side_buy=True)
+    sell = _eval(quantity_nanos=third, position_nanos=SCALE, price=P, side_buy=False)
+    ceil = (third * P + SCALE - 1) // SCALE
+    floor = (third * P) // SCALE
+    assert buy.calculated_notional_ticks == ceil     # buy never underestimates
+    assert sell.calculated_notional_ticks == floor   # sell never overestimates proceeds
+    assert ceil == floor + 1                          # the 1-tick difference is real here
