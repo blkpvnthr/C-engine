@@ -751,9 +751,6 @@ class MarketEngine:
                     "DuckDB persistence unavailable (%s); JSONL+Parquet journal only", exc)
                 self._trading_db = None
         self.journal = AuditJournal(config.journal_path, sinks=tuple(_journal_sinks))
-        self.market_gate = MarketSafetyGate(
-            MarketGateConfig(config.max_feed_age_ns, config.max_bar_gap_ns)
-        )
         # Overlay the authoritative NYSE holiday / early-close calendar onto the
         # session gate so order routing is skipped on full closures and after the
         # 13:00 ET half-day close. A naive weekday 09:30-16:00 window otherwise
@@ -788,6 +785,13 @@ class MarketEngine:
                     config.session_weekdays,
                 )
             )
+        # Session-aware missing-bar gate: an overnight/weekend/holiday bar gap is an EXPECTED
+        # session boundary, not a missing bar — the root cause of the recurring SIP disconnects.
+        # Built here (after the session gate) so the gap check can consult the exchange calendar.
+        self.market_gate = MarketSafetyGate(
+            MarketGateConfig(config.max_feed_age_ns, config.max_bar_gap_ns),
+            session_gate=self.session_gate,
+        )
         self.strategy_state = StrategyStateBook()
         # M11.3 / M11.3-B: the authoritative execution-acceptance ledger. Account-scoped so
         # identical order/execution identifiers in PAPER vs LIVE never collide; it enforces
@@ -819,6 +823,11 @@ class MarketEngine:
         # exposure until authoritative reconciliation clears it (enforced via execution
         # eligibility, below). Seeded from the durable store on startup recovery.
         self._quarantined_symbols: set[str] = set()
+        # Market-data FEED quarantine — SEPARATE from the §9 accounting quarantine above. A symbol
+        # whose bar stream gaps in-session is feed-quarantined (blocked from NEW entries, existing
+        # positions still managed) and AUTO-RECOVERS when contiguous bars resume. Kept distinct so
+        # a feed recovery can never lift an accounting quarantine, and vice-versa.
+        self._feed_quarantined_symbols: set[str] = set()
 
         # M10 §2: inject the account's credentials + endpoint EXPLICITLY into the
         # execution venue (no silent ALPACA_API_KEY env fallback). None -> legacy env.
@@ -1053,7 +1062,13 @@ class MarketEngine:
             # (a quarantined position can still be reduced/closed); only entries reach here.
             # Narrowest safe scope: one symbol; independent accounts/other symbols unaffected.
             key = symbol.strip().upper() if isinstance(symbol, str) else symbol
-            return "symbol_quarantined" if key in self._quarantined_symbols else ""
+            if key in self._quarantined_symbols:
+                return "symbol_quarantined"
+            # Market-data feed quarantine blocks NEW entries while a symbol's bar continuity is
+            # unresolved (infrastructure-induced, auto-recoverable), distinct from §9 accounting.
+            if key in self._feed_quarantined_symbols:
+                return "symbol_feed_quarantined"
+            return ""
 
         self._session_aware_feed = bool(getattr(config, "session_aware_feed", False))
         self._feed_orchestrator: Any = None
@@ -2660,19 +2675,32 @@ class MarketEngine:
         try:
             self.market_gate.observe(event.symbol, event.timestamp_ns, channel=channel)
         except MissingBarGap as gap:
-            # Graceful degradation: one symbol's bar stream gapping must NOT tear down the whole
+            # Graceful degradation: one symbol's IN-SESSION bar gap must NOT tear down the whole
             # feed (the old behavior raised into the stream's reconnect loop, disconnecting every
-            # symbol). Quarantine just that symbol — the _quarantine_gate blocks its NEW entries
-            # while existing positions can still be managed — and keep consuming for all others.
+            # symbol). Feed-quarantine just that symbol — the eligibility gate blocks its NEW
+            # entries while existing positions are still managed — and keep consuming for all
+            # others. This is the auto-recoverable FEED set, separate from the §9 accounting set.
             qkey = gap.symbol.strip().upper()
-            if qkey not in self._quarantined_symbols:
-                self._quarantined_symbols.add(qkey)
+            if qkey not in self._feed_quarantined_symbols:
+                self._feed_quarantined_symbols.add(qkey)
                 LOGGER.warning(
-                    "market-data gap: quarantined %s (bar stream gapped > max_bar_gap); "
+                    "market-data gap: feed-quarantined %s (in-session bar gap > max_bar_gap); "
                     "feed stays up for other symbols",
                     qkey,
                 )
             return
+        else:
+            # Auto-recovery (explicit + auditable, per M2): a contiguous bar for a feed-quarantined
+            # symbol demonstrates its stream has resumed — lift the feed quarantine so it is
+            # eligible for new entries again on forward data. The §9 accounting set is untouched.
+            if channel == "bar" and self._feed_quarantined_symbols:
+                rkey = event.symbol.strip().upper()
+                if rkey in self._feed_quarantined_symbols:
+                    self._feed_quarantined_symbols.discard(rkey)
+                    LOGGER.info(
+                        "market-data recovery: %s resumed contiguous bars; feed quarantine lifted",
+                        rkey,
+                    )
         # High-frequency quote/trade ticks persist to HDF5 (the archive) and
         # drive the gate/strategies, but are NOT written to the audit journal:
         # journaling every tick performs a synchronous fsync + majority-write
