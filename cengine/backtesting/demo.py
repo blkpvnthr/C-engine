@@ -5,9 +5,9 @@ PositionLifecycle + authoritative ledger, CTE-gated profit protection, conservat
 multi-symbol, multi-session long-only portfolio simulation, then records account equity and emits
 the full institutional tear-sheet artifact directory.
 
-This is an INTEGRATION TEST, not economic certification: live Alpaca history is unavailable in this
-environment, so it runs on deterministic SYNTHETIC bars (clearly labeled). No orders, no live
-broker, no RiskEngine bypass. PF12 does the controlled, cost-realistic, out-of-sample validation.
+This is an INTEGRATION TEST, not economic certification. It runs on either genuine archived daily
+bars (cengine/backtesting/data.py) or labeled SYNTHETIC bars; the ``data_label`` records which. No
+orders, no live broker, no RiskEngine bypass. PF12 does the controlled, out-of-sample validation.
 """
 from __future__ import annotations
 
@@ -53,7 +53,8 @@ def synthetic_bars(n: int, base: float, amp: float, drift: float, phase: float) 
 
 def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: float,
                          symbol_bars: dict, benchmark_bars: list, git_commit: str,
-                         created_ns: int, strategy: str = "profit-funded") -> dict:
+                         created_ns: int, strategy: str = "profit-funded",
+                         data_label: str = "synthetic", notes: str | None = None) -> dict:
     cash = _t(starting_equity_dollars)
     lifecycles = {s: PositionLifecycle(s) for s in symbol_bars}
     sizer = TesterSizer()
@@ -139,9 +140,9 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
         recorder.starting_equity_ticks, n_equity_points=len(recorder.records),
         simulation_contract_version="pf10.v1", reporting_version="pf10.6",
         certification_status="integration-test",
-        notes="Synthetic deterministic bars (live history unavailable); not certification.")
+        notes=notes or "Synthetic deterministic bars (no live history); not certification.")
     return write_backtest_artifacts(
         out_dir, manifest=manifest,
         configuration={"symbols": list(symbol_bars), "sessions": n,
-                       "starting_equity_dollars": starting_equity_dollars, "data": "synthetic"},
+                       "starting_equity_dollars": starting_equity_dollars, "data": data_label},
         records=recorder.records, metrics=report)
