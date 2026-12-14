@@ -116,6 +116,13 @@ def run_lifecycle_episode(out_dir, *, account_id: str, starting_equity_dollars: 
             account = AccountInputs(available_cash_ticks=cash, equity_ticks=equity_now)
             dec = policy.decide(lifecycle=lc, market=market, account=account,
                                 fractionable=allow_fractional)
+            # §3: classify scale/reload availability every holding bar (no gate weakened)
+            if holding:
+                diag = policy.diagnose_actions(lifecycle=lc, market=market, account=account)
+                scale_avail = diag["scale"].availability.value
+                reload_avail = diag["reload"].availability.value
+            else:
+                scale_avail = reload_avail = "not_applicable"
 
             ta_before = led.theoretical_average_ticks()
             unrec_before = led.net_unrecovered_capital_ticks
@@ -157,6 +164,8 @@ def run_lifecycle_episode(out_dir, *, account_id: str, starting_equity_dollars: 
                 "realized_after": prior_realized[sym] + led2.cumulative_net_realized_ticks,
                 "unrealized_after": led2.unrealized_ticks(bar.close_ticks),
                 "cash_after": cash,
+                "scale_availability": scale_avail,
+                "reload_availability": reload_avail,
             })
 
         mkt = _mkt(t)

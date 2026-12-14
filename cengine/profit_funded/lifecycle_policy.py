@@ -21,6 +21,7 @@ by an arbitrary end-of-day rule, and actions are never forced merely to demonstr
 """
 from __future__ import annotations
 
+import enum
 from dataclasses import dataclass, field
 
 from cengine.quantity import Quantity
@@ -111,6 +112,30 @@ class LifecyclePolicyConfig:
     scale_add_fraction: float = 0.5               # add this fraction of current qty on confirmation
     harvest_fraction: float = 0.5                 # harvest this fraction (capped by PF5 core floor)
     reload_fraction: float = 0.5                  # reload this fraction of current qty
+
+
+class ActionAvailability(enum.Enum):
+    """§3 taxonomy for WHY a discretionary action was or was not taken on a holding bar."""
+
+    AVAILABLE = "available"
+    NO_OPPORTUNITY = "no_opportunity_detected"
+    STATISTICALLY_UNSUPPORTED = "opportunity_statistically_unsupported"
+    REJECTED_LIFECYCLE = "rejected_by_lifecycle_constraints"
+    REJECTED_PEAO = "rejected_by_peao"
+    REJECTED_CTE = "rejected_by_cte"
+    REJECTED_NATIVE_RISK = "rejected_by_native_risk"
+    UNAVAILABLE_EXECUTION = "unavailable_execution_constraints"
+    NOT_APPLICABLE = "not_applicable"
+
+
+@dataclass(frozen=True)
+class StageDiagnostic:
+    """One stage's availability classification with the underlying policy reason."""
+
+    stage: str
+    availability: ActionAvailability
+    reason: str
+    requested_units: int = 0
 
 
 @dataclass(frozen=True)
@@ -261,6 +286,71 @@ class UnifiedLifecyclePolicy:
                                      cf, f"rotate into {opp.symbol}: {cf.rationale}",
                                      replacement=opp)
         return None
+
+    # ------------------------------------------------------------------ §3 diagnostics
+    def diagnose_actions(self, *, lifecycle: PositionLifecycle, market: MarketInputs,
+                         account: AccountInputs) -> dict:
+        """Classify, for a holding position, WHY the scale and reload actions are or are not
+        available — using the existing policies' own gating/CTE outputs (no logic reconstructed).
+        Native-risk rejection is observed at the execution gate (episode runner), not here."""
+        led = lifecycle.ledger
+        if led.remaining_quantity.units == 0:
+            na = StageDiagnostic("", ActionAvailability.NOT_APPLICABLE, "flat position")
+            return {"scale": StageDiagnostic("scale", ActionAvailability.NOT_APPLICABLE, "flat"),
+                    "reload": StageDiagnostic("reload", ActionAvailability.NOT_APPLICABLE, "flat"),
+                    "_": na}
+        ctx = self._context(market, account)
+        return {"scale": self._diag_scale(led, ctx, market),
+                "reload": self._diag_reload(led, ctx, market)}
+
+    def _diag_scale(self, led, ctx, market: MarketInputs) -> StageDiagnostic:
+        add_qty = self._fraction_qty(led.remaining_quantity, self.config.scale_add_fraction)
+        if add_qty.units <= 0:
+            return StageDiagnostic("scale", ActionAvailability.REJECTED_LIFECYCLE,
+                                   "no add capacity (position too small to scale)")
+        if market.momentum_persistence <= 0.0:
+            return StageDiagnostic("scale", ActionAvailability.NO_OPPORTUNITY,
+                                   "no momentum signal", add_qty.units)
+        rec = self.scaling.evaluate(
+            led, ctx, add_quantity=add_qty, momentum_persistence=market.momentum_persistence,
+            posterior_improved=market.posterior_improved,
+            forecast_uncertainty=market.forecast_uncertainty)
+        if rec.accept:
+            return StageDiagnostic("scale", ActionAvailability.AVAILABLE,
+                                   " / ".join(rec.reasons), add_qty.units)
+        evidence_gates = {"momentum_persistence_below_threshold", "posterior_not_improved",
+                          "forecast_uncertainty_too_high"}
+        if evidence_gates & set(rec.reasons):
+            return StageDiagnostic("scale", ActionAvailability.STATISTICALLY_UNSUPPORTED,
+                                   " / ".join(rec.reasons), add_qty.units)
+        if rec.counterfactual is not None and not rec.counterfactual.projected.feasible:
+            return StageDiagnostic("scale", ActionAvailability.UNAVAILABLE_EXECUTION,
+                                   "add not fundable from available cash", add_qty.units)
+        return StageDiagnostic("scale", ActionAvailability.REJECTED_CTE,
+                               " / ".join(rec.reasons), add_qty.units)
+
+    def _diag_reload(self, led, ctx, market: MarketInputs) -> StageDiagnostic:
+        if not market.reload_ready:
+            return StageDiagnostic("reload", ActionAvailability.NO_OPPORTUNITY,
+                                   "no reload-ready retracement detected")
+        reload_qty = self._fraction_qty(led.remaining_quantity, self.config.reload_fraction)
+        if reload_qty.units <= 0:
+            return StageDiagnostic("reload", ActionAvailability.REJECTED_LIFECYCLE,
+                                   "no reload capacity")
+        rec = self.reloading.evaluate(
+            led, ctx, reload_quantity=reload_qty, retracement_depth=market.retracement_depth,
+            structural_deterioration=market.structural_deterioration)
+        if rec.accept:
+            return StageDiagnostic("reload", ActionAvailability.AVAILABLE,
+                                   " / ".join(rec.reasons), reload_qty.units)
+        if "structural_deterioration_not_a_reload" in rec.reasons:
+            return StageDiagnostic("reload", ActionAvailability.REJECTED_LIFECYCLE,
+                                   " / ".join(rec.reasons), reload_qty.units)
+        if rec.counterfactual is not None and not rec.counterfactual.projected.feasible:
+            return StageDiagnostic("reload", ActionAvailability.UNAVAILABLE_EXECUTION,
+                                   "reload not fundable from available cash", reload_qty.units)
+        return StageDiagnostic("reload", ActionAvailability.REJECTED_CTE,
+                               " / ".join(rec.reasons), reload_qty.units)
 
     @staticmethod
     def _fraction_qty(remaining: Quantity, fraction: float) -> Quantity:
