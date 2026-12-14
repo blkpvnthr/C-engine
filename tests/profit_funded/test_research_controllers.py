@@ -55,3 +55,13 @@ def test_controller_respects_dedup():
             seed=0, verdict="below_margin", rejection_reason="below_margin"))
     second = CoordinateSearchController().propose(champ, reg, **_KW)
     assert second == []           # all already evaluated -> nothing new proposed
+
+
+def test_dedup_uses_effective_executable_config_hash():
+    # §3: distinct PROPOSED configs that compile to the SAME executable strategy must dedup.
+    a = StrategyGenome.baseline({"atr_mult": 99.0})   # clamps to the bound
+    b = StrategyGenome.baseline({"atr_mult": 50.0})   # clamps to the same bound
+    assert a.to_config().atr_mult == b.to_config().atr_mult
+    assert a.config_hash == b.config_hash             # same effective config -> same identity
+    c = StrategyGenome.baseline({"atr_mult": 1.0})
+    assert a.config_hash != c.config_hash             # genuinely different config -> different id
