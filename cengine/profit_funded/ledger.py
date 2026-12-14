@@ -6,6 +6,7 @@ actions). Submits no orders and never touches the native RiskEngine or any live 
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, fields
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
@@ -344,6 +345,11 @@ class PositionLedger:
     def profit_giveback_ticks(self) -> int:
         """Peak total P&L reached minus the most recent marked total P&L (>= 0)."""
         return self._peak_total_ticks - self._last_total_ticks
+
+    def clone(self) -> "PositionLedger":
+        """A fully independent deep copy — for non-mutating counterfactual simulation (PF4-PF7 CTE).
+        Mutating the clone never affects the original."""
+        return copy.deepcopy(self)
 
     # ------------------------------------------------------- restart/replay
     def state_snapshot(self) -> dict:

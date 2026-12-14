@@ -9,6 +9,14 @@ See ``docs/profit_funded/PF1_ACCOUNTING_DESIGN.md``.
 """
 from __future__ import annotations
 
+from .counterfactual import (
+    ActionType,
+    CounterfactualEvaluator,
+    CounterfactualResult,
+    DecisionContext,
+    ProposedAction,
+    ScenarioMetrics,
+)
 from .events import (
     LIFECYCLE_SIGNALS,
     MONEY_SCALE,
@@ -38,7 +46,7 @@ from .lifecycle_state import (
     Transition,
 )
 
-PF_VERSION = "pf2"
+PF_VERSION = "pf4"
 
 __all__ = [
     "MONEY_SCALE",
@@ -55,6 +63,12 @@ __all__ = [
     "LifecycleState",
     "Transition",
     "IllegalTransition",
+    "CounterfactualEvaluator",
+    "CounterfactualResult",
+    "DecisionContext",
+    "ProposedAction",
+    "ActionType",
+    "ScenarioMetrics",
     "LedgerError",
     "OversellError",
     "LifecycleClosed",
