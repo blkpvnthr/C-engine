@@ -25,8 +25,8 @@ class ExitQuantity:
         return 3
 
 
-def candidate(side):
-    return TradeCandidate(StrategyName.TURTLE, "AAPL", side, 1, 100, "test")
+def candidate(side, symbol="AAPL"):
+    return TradeCandidate(StrategyName.TURTLE, symbol, side, 1, 100, "test")
 
 
 @pytest.mark.asyncio
@@ -45,4 +45,58 @@ async def test_exit_wins_over_opposed_entry_signal():
     assert submitted == 1
     assert not conflicted
     assert manager.intents[0].quantity == 3
+    assert manager.intents[0].side.value == "sell"
+
+
+@pytest.mark.asyncio
+async def test_long_only_blocks_short_entries():
+    manager = Manager()
+    router = CandidateRouter(
+        order_manager=manager, entry_quantity_policy=EntryQuantity(),
+        exit_quantity_provider=ExitQuantity(),
+        execution_policy=ConfiguredExecutionPolicy(OrderType.MARKET, TimeInForce.DAY),
+        strategy_state=StrategyStateBook(), long_only=True)
+    submitted, conflicted = await router.route((candidate(SignalSide.SHORT, "XLE"),))
+    assert submitted == 0 and not conflicted
+    assert manager.intents == []  # no short opened
+
+
+@pytest.mark.asyncio
+async def test_long_only_still_allows_long_entries():
+    manager = Manager()
+    router = CandidateRouter(
+        order_manager=manager, entry_quantity_policy=EntryQuantity(),
+        exit_quantity_provider=ExitQuantity(),
+        execution_policy=ConfiguredExecutionPolicy(OrderType.MARKET, TimeInForce.DAY),
+        strategy_state=StrategyStateBook(), long_only=True)
+    submitted, _ = await router.route((candidate(SignalSide.LONG, "XLK"),))
+    assert submitted == 1
+    assert manager.intents[0].side.value == "buy"
+
+
+@pytest.mark.asyncio
+async def test_long_only_still_allows_covering_an_existing_short():
+    # EXIT_SHORT = buy to cover. Long-only must NEVER block flattening an existing short.
+    manager = Manager()
+    router = CandidateRouter(
+        order_manager=manager, entry_quantity_policy=EntryQuantity(),
+        exit_quantity_provider=ExitQuantity(),
+        execution_policy=ConfiguredExecutionPolicy(OrderType.MARKET, TimeInForce.DAY),
+        strategy_state=StrategyStateBook(), long_only=True)
+    submitted, _ = await router.route((candidate(SignalSide.EXIT_SHORT, "XLF"),))
+    assert submitted == 1
+    assert manager.intents[0].side.value == "buy"  # cover
+
+
+@pytest.mark.asyncio
+async def test_default_still_allows_short_entries():
+    # Back-compat: without long_only, SHORT entries route as before.
+    manager = Manager()
+    router = CandidateRouter(
+        order_manager=manager, entry_quantity_policy=EntryQuantity(),
+        exit_quantity_provider=ExitQuantity(),
+        execution_policy=ConfiguredExecutionPolicy(OrderType.MARKET, TimeInForce.DAY),
+        strategy_state=StrategyStateBook())
+    submitted, _ = await router.route((candidate(SignalSide.SHORT, "XLE"),))
+    assert submitted == 1
     assert manager.intents[0].side.value == "sell"

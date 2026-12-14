@@ -505,12 +505,19 @@ class CandidateRouter:
         exposure_authorizer: Optional[Callable[[str], tuple[bool, str]]] = None,
         eligibility: Optional[ExecutionEligibility] = None,
         on_ineligible: Optional[Callable[[str], None]] = None,
+        long_only: bool = False,
     ) -> None:
         self._orders = order_manager
         self._entry_quantity = entry_quantity_policy
         self._exit_quantity = exit_quantity_provider
         self._execution_policy = execution_policy
         self._strategy_state = strategy_state
+        # Long-only policy (§8): when set, elective SHORT ENTRIES (opening/adding to a
+        # short) are dropped before any gate — the engine takes no new short exposure.
+        # EXIT_SHORT (BUYING to COVER an existing short) and all other exits are NEVER
+        # affected, so existing shorts can still be flattened. Risk-reducing action is
+        # never blocked. Default False preserves prior long/short behavior.
+        self._long_only = bool(long_only)
         # Exposure gate (§8/§10): blocks elective ENTRIES into geared/inverse or
         # unclassified products that are not execution-authorized. Exits are never
         # gated. None -> no gating (conventional-equity-only deployments).
@@ -550,6 +557,21 @@ class CandidateRouter:
         # contains an exit are withheld; exits are never blocked by entries.
         if exits:
             candidates = exits
+
+        # Long-only policy: drop SHORT entries (opening/adding short exposure). Applied
+        # only to non-exit batches — EXIT_SHORT (buying to cover) and EXIT_LONG remain
+        # untouched above, so existing shorts can always be flattened. Never blocks risk
+        # reduction. No-op when long_only is False (prior long/short behavior).
+        if self._long_only and not exits:
+            kept = tuple(c for c in candidates if c.side is not SignalSide.SHORT)
+            for c in candidates:
+                if c.side is SignalSide.SHORT:
+                    LOGGER.info(
+                        "long-only policy blocked SHORT entry symbol=%s strategy=%s",
+                        c.symbol, c.strategy.value)
+            candidates = kept
+            if not candidates:
+                return 0, False
 
         # Exposure authorization gate (§8/§10): block elective ENTRIES into
         # geared/inverse or unclassified instruments that are not execution-
@@ -1173,6 +1195,13 @@ class MarketEngine:
             equity_session_open_fn=self.session_gate.is_open,
             extra_checks=_extra_eligibility_checks,
         )
+        # Long-only policy (§8): CENGINE_LONG_ONLY=1 blocks all new SHORT entries across
+        # every elective path (primary, portfolio, bridge) at the one routing chokepoint.
+        # Covering existing shorts (EXIT_SHORT) and every exit stay enabled. Default off.
+        self._long_only_policy = os.environ.get("CENGINE_LONG_ONLY", "0") != "0"
+        if self._long_only_policy:
+            LOGGER.info("long-only policy ACTIVE: new SHORT entries blocked "
+                        "(covers + exits unaffected)")
         self.router = CandidateRouter(
             order_manager=self.order_manager,
             entry_quantity_policy=quantity_policy,
@@ -1182,6 +1211,7 @@ class MarketEngine:
             exposure_authorizer=exposure_authorizer,
             eligibility=self.execution_eligibility,
             on_ineligible=self._note_ineligible_entry,
+            long_only=self._long_only_policy,
         )
 
         # Independent, authoritative protective-exit coordinator (mandatory
@@ -1656,7 +1686,8 @@ class MarketEngine:
                         # Same canonical eligibility contract as the primary/regime
                         # router — portfolio routing is gated identically (§2).
                         eligibility=self.execution_eligibility,
-                        on_ineligible=self._note_ineligible_entry)
+                        on_ineligible=self._note_ineligible_entry,
+                        long_only=self._long_only_policy)
                     ledger = CapitalReservationLedger(risk_reservations=rstate.reservations)
                     self._portfolio_pipeline = PortfolioPipeline(
                         router=pf_router, quantity_policy=pf_qpol,
