@@ -82,6 +82,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Protocol
 
+# Release import isolation (M8.3 #9): when launched from an immutable staged release
+# whose path differs from the editable-install root, make this source tree authoritative
+# for cengine/market_data imports BEFORE any such package is imported below — otherwise
+# the scikit-build-core editable finder would silently import the install-root copies.
+# A top-level module (never shadowed by that finder); a no-op for a plain checkout.
+import operational_paths  # noqa: E402
+operational_paths.ensure_source_root()
+
 if TYPE_CHECKING:  # annotations only; avoids importing the DuckDB layer at runtime
     from cengine.persistence.account_db import DatabaseIdentity
 
