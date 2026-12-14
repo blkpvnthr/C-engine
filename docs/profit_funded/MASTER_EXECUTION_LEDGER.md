@@ -76,6 +76,8 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | Kernel corporate actions | COMPONENT_VERIFIED | `kernel.run(corporate_actions=…)` splits/dividends; 3 tests |
 | M5 session-aware data path | COMPONENT_VERIFIED | `data.load_intraday_bars`/`load_aligned_intraday`; M5 primary (H1 = reference/compare); PBM-004 runs on genuine M5 (10,116 bars/sym); 4 tests |
 | M5 strategy qualification | NOT_STARTED | needs exposure-matched eval + signal retune at M5 resolution |
+| Autonomous refinement loop (AMRL-M31/M32/M35-M38) | COMPONENT_VERIFIED | `research/strategy_genome.py` + `research/refinement.py` (deterministic champion-challenger, walk-forward train/eval, genealogy, modification reports, negatives preserved); 6 tests |
+| First genuine M5 refinement run | RESEARCH_VALIDATED (negative) | AAPL/MSFT Q1-2024 M5 (10,255 bars/sym), 3 iters → NO_CANDIDATE each (no bounded mod beat champion by 0.002 margin); champion retained, genealogy=1. Honest negative, no fabricated improvement |
 
 ## Execution ledger (live)
 
