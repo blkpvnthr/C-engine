@@ -318,6 +318,10 @@ class StreamHealth:
 
     entitlement_errors: int
     feed_errors: int
+    # Count of downstream-handler exceptions isolated from the connection
+    # supervisor (the feed stayed up). A rising value points at a consumer-side
+    # fault, not a feed fault.
+    handler_errors: int
 
     # ``last_message_monotonic_ns`` tracks raw socket liveness (any frame,
     # including ping/pong-adjacent traffic); ``last_event_timestamp_ns`` is the
@@ -640,6 +644,13 @@ class AlpacaMarketDataStream:
         self._malformed_messages = 0
         self._entitlement_errors = 0
         self._feed_errors = 0
+        # Downstream market-data handlers (``on_quote``/``on_trade``/``on_bar``) run
+        # per event. A handler error — a per-symbol gate trip, or any unexpected
+        # programming error in the consumer — must NOT propagate to the connection
+        # supervisor and tear down the whole socket (and every other symbol with it).
+        # It is isolated at the dispatch boundary, logged with a full traceback, and
+        # counted here so it stays observable rather than silently swallowed.
+        self._handler_errors = 0
         self._ingestion_sequence = 0
 
         self._subscription_acknowledged = False
@@ -724,6 +735,7 @@ class AlpacaMarketDataStream:
             malformed_messages=self._malformed_messages,
             entitlement_errors=self._entitlement_errors,
             feed_errors=self._feed_errors,
+            handler_errors=self._handler_errors,
             last_message_monotonic_ns=(self._last_message_monotonic_ns),
             last_event_timestamp_ns=(self._last_event_timestamp_ns),
             last_event_wall_ns=self._last_event_wall_ns,
@@ -1221,6 +1233,34 @@ class AlpacaMarketDataStream:
             for message in messages:
                 await self._dispatch_message(message)
 
+    async def _invoke_handler(self, callback, event, *, kind: str) -> None:
+        """Invoke a downstream market-data handler, isolating its failures from the
+        connection supervisor.
+
+        A handler error — a per-symbol missing-bar gate trip, or any unexpected
+        programming error in the engine's consumer — must NOT propagate up through
+        ``_consume``/``_connect_and_consume`` to the reconnect loop, because that
+        would tear down the whole socket and every other symbol over one symbol's
+        fault. But it must stay OBSERVABLE: it is logged with a full traceback and
+        counted (``handler_errors``), never silently swallowed. Cooperative
+        cancellation still propagates so shutdown is not blocked.
+        """
+        if callback is None:
+            return
+        try:
+            await _maybe_await(callback(event))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self._handler_errors += 1
+            LOGGER.warning(
+                "market-data %s handler raised for %s; isolated from the feed "
+                "(connection preserved, symbol handling continues downstream)",
+                kind,
+                getattr(event, "symbol", "?"),
+                exc_info=True,
+            )
+
     async def _dispatch_message(
         self,
         message: dict[str, object],
@@ -1238,8 +1278,7 @@ class AlpacaMarketDataStream:
                 )
                 self._last_event_wall_ns = event.received_ns
 
-                if self._on_quote is not None:
-                    await _maybe_await(self._on_quote(event))
+                await self._invoke_handler(self._on_quote, event, kind="quote")
 
                 return
 
@@ -1253,8 +1292,7 @@ class AlpacaMarketDataStream:
                 )
                 self._last_event_wall_ns = event.received_ns
 
-                if self._on_trade is not None:
-                    await _maybe_await(self._on_trade(event))
+                await self._invoke_handler(self._on_trade, event, kind="trade")
 
                 return
 
@@ -1268,8 +1306,7 @@ class AlpacaMarketDataStream:
                 )
                 self._last_event_wall_ns = event.received_ns
 
-                if self._on_bar is not None:
-                    await _maybe_await(self._on_bar(event))
+                await self._invoke_handler(self._on_bar, event, kind="bar")
 
                 return
 
