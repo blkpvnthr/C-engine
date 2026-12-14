@@ -1,3 +1,5 @@
 
-## 00:08 | worktree-marketdata
-M7 market-data screening engine: GLACIAL UI (lightweight-charts grid/universe-panel/modal/Lab-landing, 186✓), backend proxy (8 endpoints, 193✓), opsgateway (bars/movers/catalog/screen, 59✓), Supabase migrations (universes+RLS, 9/9✓), 10 recovery tags, feature/market-data-m7 merged main#3.
+## 08:09 | feature/gateway-multi-issuer
+Fixed WS 404 + logo 403 via nginx routing + perms; hardened deploy configs (nginx-observatory.conf, cutover_oci_pathA.sh); redesigned GlacialLayout.tsx branding (iceberg mark + "GLACIAL" text + subtitle), iterating sizing/spacing.
+## 11:26 | worktree-investor-page
+Built independent investors landing page (apps/investors, React/Vite/Tailwind, 12 secs hero→contact), tested responsive mobile, generated OG preview, committed to feature/investor-landing-page; OCI deployment next.
