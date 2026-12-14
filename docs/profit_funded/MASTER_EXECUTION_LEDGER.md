@@ -85,6 +85,9 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | §9 trading RL environment | COMPONENT_VERIFIED (scaffold) | `rl/trading_env.py` gym-style over the kernel (shared `_process_bar`); long-only actions, masks, log-equity reward, deterministic; 6 smoke tests (engineering, NOT economic) |
 | §2 training-admission matrix | COMPONENT_VERIFIED | `AMRL_TRAINING_ADMISSION_MATRIX.md` — 21 reqs; economic admission CLOSED; remaining: calendar/session-settlement/corp-action-pending/dependent-replace/checkpoint/parity-harness/PF9.1/latency |
 
+| §13 demonstration pipeline + deterministic teacher | COMPONENT_VERIFIED | `rl/demonstrations.py` (pbm_like_teacher → TradingEnv demos: obs/mask/action/reward; incl losing/abstention) |
+| §14 behavioral cloning (first learned policy) | COMPONENT_VERIFIED (engineering) | `rl/behavioral_cloning.py` pure-numpy masked multinomial-logistic; ≥90% teacher-imitation, 100% mask compliance, deterministic; 4 tests. NOT economic (admission closed; synthetic demos) |
+
 ## Execution ledger (live)
 
 - **Current milestone:** Track A persistent kernel DELIVERED (SimulationClock loop / resting-order
