@@ -83,3 +83,32 @@ available and is the correct model where a venue/account is genuinely whole-shar
 > Improved returns are **not** claimed and are **not** the acceptance criterion. The acceptance
 > criterion is a correct simulation that can exercise the complete methodology. This diagnostic
 > establishes *why* the current simulation could not, on a small account.
+
+## §4 + §8 — Remediation result (fractional execution, genuine data)
+
+Re-ran both accounts with `allow_fractional=True` (new dirs `diag_E02_821_frac/`,
+`diag_E06_10k_frac/`; whole-share baselines untouched). Fractional orders are gated by their exact
+notional through the native RiskEngine (the sole authority — no risk logic reconstructed).
+
+| account | mode | mean capital deployed | buys | last active session | ending equity |
+|---------|------|-----------------------|------|---------------------|---------------|
+| $821    | whole-share (baseline) | **0.5%** (median 0.0%) | 62 (NVDA only) | 309 / 780 | $821.91 |
+| $821    | fractional             | **16.9%** (median 15.9%) | 5 (all symbols) | 6 / 780 | $938.28 |
+| $10k    | whole-share (baseline) | **2.0%** (median 1.8%) | 259 | 780 / 780 | $10,112.37 |
+| $10k    | fractional             | **8.6%** (median 9.1%) | 263 | 780 / 780 | $10,342.51 |
+
+- Whole-share starvation is eliminated: the $821 account now **constructs a viable position in
+  every symbol** (not just NVDA) and deploys ~17% of equity instead of ~0%.
+- Ending equities are **not** a performance claim — this is an uncertified integration run on a toy
+  policy in a rising market; PF12 does the cost-realistic, out-of-sample validation.
+
+### Honest limitation this exposed (motivates §6)
+
+With fractional entry, the $821 account enters once per symbol then **holds 99.7% of the remaining
+symbol-bars** — it goes "active 6/780" not because it is starved but because the *demonstration
+policy* only implements **tester-entry + protective-exit**. It has no Scale / Harvest / Reload /
+Rotate stages, so once each symbol holds a tester it is never flat again and never re-engaged. The
+simulation can now *fund and hold* positions correctly, but it still cannot exercise the **complete**
+profit-funded lifecycle. Per the directive, the full lifecycle policy in the backtester (§6) is the
+prerequisite before any expensive RL training — fractional execution (§4) was the necessary first
+unblock, not the finish line.
