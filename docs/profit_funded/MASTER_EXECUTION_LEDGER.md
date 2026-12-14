@@ -61,7 +61,7 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | PBM-M00 immutable Pine | COMPONENT_VERIFIED | `docs/strategies/PBM_PIN_BAR_MAGIC_PINE_REFERENCE.pine` |
 | PBM-M01 faithful reference | COMPONENT_VERIFIED | `strategies/pin_bar_magic.py` PBM001Reference (EMA/WilderATR/pin-bar/fan/pierce), 9 tests |
 | PBM-M02 corrected long-only | COMPONENT_VERIFIED | PBM002LongOnly (entry=qualifying pin-bar high, real stop, strictly long-only); genuine daily 10–16 signals/symbol/780 bars |
-| PBM-M03 stop-entry + protective-order integration | NOT_STARTED | kernel supports stop orders? (currently market/limit) — extend |
+| PBM-M03 stop-entry + protective-order integration | COMPONENT_VERIFIED | kernel `order_type='stop'` + stop_ticks; buy-stop/sell-stop through-trigger fills (gap→open conservative); 3 tests. Faithful PBM stop-entry decider is a follow-on built on this |
 | PBM-M04 profit-funded lifecycle (PBM→UnifiedLifecyclePolicy over kernel) | COMPONENT_VERIFIED | `strategies/pbm_lifecycle.py` make_pbm004_decider; 3 tests; genuine $821→6 fills/$960.87, $10k→10 fills/$10,474.32 (native-gated; no economic claim) |
 | PBM-M05..M14 | NOT_STARTED | fan/pierce intelligence, PEAO, Bayesian, multi-TF, Meta-RL, autonomous refinement |
 
