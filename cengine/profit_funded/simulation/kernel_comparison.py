@@ -25,8 +25,8 @@ MONEY_SCALE = 10_000
 
 def standard_decider_set(symbol_bars: dict, *, fractionable: bool = True) -> dict:
     """The standard kernel-decider comparison set: B0-B7 (baseline policies over the lifecycle),
-    STV-003 and PBM-004 (SuperTrend / Pin-Bar-Magic gated lifecycle), plus the faithful PBM stop-entry
-    path. Each value is a zero-arg factory building a fresh decider (fresh per-symbol state)."""
+    STV-003 and PBM-004 (SuperTrend / Pin-Bar-Magic gated lifecycle), plus the faithful PBM
+    stop-entry path. Each value is a factory(symbol_bars) building a fresh decider."""
     from ..strategies.pbm_execution import make_pbm_stop_entry_decider
     from ..strategies.pbm_lifecycle import make_pbm004_decider
     from ..strategies.stv_lifecycle import make_stv003_decider
