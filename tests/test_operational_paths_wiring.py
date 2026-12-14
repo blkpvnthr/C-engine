@@ -93,6 +93,33 @@ def test_no_mutable_path_is_written_inside_the_source_release_dir(tmp_path):
         assert not r[key].startswith(src), f"{key}={r[key]} would write inside the release"
 
 
+def test_per_account_state_and_ownership_remain_isolated():
+    # M8.3 #5: the operational-root change must NOT collapse per-account state into a
+    # shared path. account01 vs account02 resolve to distinct journal/state/market-data/
+    # lock locations, and those locations are governed by the per-account *2 env scheme —
+    # independent of CENGINE_OPERATIONAL_ROOT (which this refactor deliberately leaves out
+    # of the per-account runtime paths).
+    from cengine.instance_config import resolve_instance_config
+
+    env = {
+        "ALPACA_API_KEY": "k1", "ALPACA_SECRET_KEY": "s1",
+        "ALPACA_API_KEY2": "k2", "ALPACA_SECRET_KEY2": "s2",
+        "CENGINE_OPERATIONAL_ROOT": "/some/immutable/release",  # must not leak into these
+    }
+    a1 = resolve_instance_config("account01", env)
+    a2 = resolve_instance_config("account02", env)
+
+    assert a1.journal_path != a2.journal_path
+    assert a1.state_dir != a2.state_dir
+    assert a1.market_data_root != a2.market_data_root
+    assert a1.ownership_lock_dir != a2.ownership_lock_dir
+    assert "account02" in a2.journal_path and "account02" in a2.state_dir
+    # The per-account runtime paths do not inherit the operational-root override.
+    for p in (a1.journal_path, a2.journal_path, a1.state_dir, a2.state_dir,
+              a1.ownership_lock_dir, a2.ownership_lock_dir):
+        assert "/some/immutable/release" not in p
+
+
 def test_canonical_universe_round_trip_under_operational_root(tmp_path):
     # M8.3 #3: a published universe update is visible to the reader through the
     # operational root (write via write_canonical_universe, read via load_canonical_universe).
