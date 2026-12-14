@@ -119,6 +119,7 @@ from cengine.safety import (
     MarketGateConfig,
     MarketSafetyGate,
     MarketSessionGate,
+    MissingBarGap,
     SessionConfig,
 )
 from cengine.strategy_state import StrategyStateBook
@@ -2663,7 +2664,22 @@ class MarketEngine:
         # construction test harnesses are unaffected.
         if getattr(self, "_session_aware_feed", False):
             self._last_provenance = self.current_provenance(event, channel=channel)
-        self.market_gate.observe(event.symbol, event.timestamp_ns, channel=channel)
+        try:
+            self.market_gate.observe(event.symbol, event.timestamp_ns, channel=channel)
+        except MissingBarGap as gap:
+            # Graceful degradation: one symbol's bar stream gapping must NOT tear down the whole
+            # feed (the old behavior raised into the stream's reconnect loop, disconnecting every
+            # symbol). Quarantine just that symbol — the _quarantine_gate blocks its NEW entries
+            # while existing positions can still be managed — and keep consuming for all others.
+            qkey = gap.symbol.strip().upper()
+            if qkey not in self._quarantined_symbols:
+                self._quarantined_symbols.add(qkey)
+                LOGGER.warning(
+                    "market-data gap: quarantined %s (bar stream gapped > max_bar_gap); "
+                    "feed stays up for other symbols",
+                    qkey,
+                )
+            return
         # High-frequency quote/trade ticks persist to HDF5 (the archive) and
         # drive the gate/strategies, but are NOT written to the audit journal:
         # journaling every tick performs a synchronous fsync + majority-write
