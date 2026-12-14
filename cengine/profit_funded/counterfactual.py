@@ -99,20 +99,28 @@ class CounterfactualResult:
 
 
 class CounterfactualEvaluator:
-    """Evaluates a proposed action against HOLD on a clone of the ledger (no mutation)."""
+    """Evaluates a proposed action against HOLD without mutating the authoritative ledger.
+
+    ``use_snapshot`` (default True, OPT1) projects onto a compact immutable
+    :class:`~cengine.profit_funded.snapshot.LedgerSnapshot` — the fast path. ``use_snapshot=False``
+    uses the deepcopy clone+apply reference ORACLE (retained for parity testing)."""
+
+    def __init__(self, *, use_snapshot: bool = True) -> None:
+        self.use_snapshot = use_snapshot
 
     def evaluate(self, ledger: PositionLedger, context: DecisionContext,
                  action: ProposedAction) -> CounterfactualResult:
-        hold = self._metrics(ledger, context, transaction_cost=0,
+        hold_state = ledger.economic_snapshot() if self.use_snapshot else ledger
+        hold = self._metrics(hold_state, context, transaction_cost=0,
                              cash_after=context.available_cash_ticks, extra_expected_pnl=0,
                              feasible=True)
 
         if action.action is ActionType.HOLD:
             return CounterfactualResult(action.action, hold, hold, False, "hold baseline")
 
-        clone = ledger.clone()
-        txn_cost, cash_after, extra, feasible = self._simulate(clone, context, action)
-        projected = self._metrics(clone, context, transaction_cost=txn_cost,
+        projected_state, txn_cost, cash_after, extra, feasible = self._simulate(
+            ledger, context, action)
+        projected = self._metrics(projected_state, context, transaction_cost=txn_cost,
                                   cash_after=cash_after, extra_expected_pnl=extra,
                                   feasible=feasible)
 
@@ -123,51 +131,70 @@ class CounterfactualEvaluator:
                      f"improves={improves} (not driven by theoretical-average level)")
         return CounterfactualResult(action.action, hold, projected, improves, rationale)
 
-    # ------------------------------------------------- simulate on the clone
-    def _simulate(self, clone: PositionLedger, ctx: DecisionContext, action: ProposedAction):
-        """Apply the synthetic fill(s) to the clone.
+    # ----------------------------------- simulate on a snapshot (fast) or clone (oracle)
+    def _simulate(self, ledger: PositionLedger, ctx: DecisionContext, action: ProposedAction):
+        """Project the synthetic fill(s) onto a non-authoritative state.
 
-        Returns ``(transaction_cost, cash_after, extra_expected_pnl, feasible)``. ``feasible`` is
-        False when the action cannot be funded (a buy beyond cash, or a REPLACE whose freed capital
-        cannot cover the challenger)."""
+        Returns ``(projected_state, transaction_cost, cash_after, extra_expected_pnl, feasible)``.
+        ``feasible`` is False when the action cannot be funded (a buy beyond cash, or a REPLACE
+        whose freed capital cannot cover the challenger)."""
         mark = ctx.mark_price_ticks
-        seq = (clone._last_sequence or 0) + 1
+        if self.use_snapshot:
+            base = ledger.economic_snapshot()
+            remaining = base.remaining_quantity
+
+            def do_buy(qty, fee):
+                return base.with_fill("buy", qty, mark, fee)
+
+            def do_sell(qty, fee):
+                return base.with_fill("sell", qty, mark, fee)
+        else:
+            clone = ledger.clone()
+            remaining = clone.remaining_quantity
+            seq = (clone._last_sequence or 0) + 1
+
+            def do_buy(qty, fee):
+                clone.apply(Fill(f"{COUNTERFACTUAL_ID_PREFIX}{seq}", seq, "buy", qty, mark, fee))
+                return clone
+
+            def do_sell(qty, fee):
+                clone.apply(Fill(f"{COUNTERFACTUAL_ID_PREFIX}{seq}", seq, "sell", qty, mark, fee))
+                return clone
+
         at = action.action
         if at in (ActionType.ADD, ActionType.RELOAD):
             qty = self._require_qty(action)
             notional = qty.notional_ticks(mark, rounding=ROUND_HALF_UP)
             fee = _bps(notional, ctx.entry_cost_bps)
             feasible = ctx.available_cash_ticks >= notional + fee
-            clone.apply(Fill(f"{COUNTERFACTUAL_ID_PREFIX}{seq}", seq, "buy", qty, mark, fee))
-            return fee, ctx.available_cash_ticks - notional - fee, 0, feasible
+            return do_buy(qty, fee), fee, ctx.available_cash_ticks - notional - fee, 0, feasible
         if at is ActionType.TRIM:
             qty = self._require_qty(action)
             notional = qty.notional_ticks(mark, rounding=ROUND_HALF_UP)
             fee = _bps(notional, ctx.exit_cost_bps)
-            clone.apply(Fill(f"{COUNTERFACTUAL_ID_PREFIX}{seq}", seq, "sell", qty, mark, fee))
-            return fee, ctx.available_cash_ticks + notional - fee, 0, True
+            return do_sell(qty, fee), fee, ctx.available_cash_ticks + notional - fee, 0, True
         if at in (ActionType.LIQUIDATE, ActionType.REPLACE):
-            qty = clone.remaining_quantity
+            qty = remaining
             if qty.units == 0:
-                return 0, ctx.available_cash_ticks, 0, True
+                return base if self.use_snapshot else clone, 0, ctx.available_cash_ticks, 0, True
             notional = qty.notional_ticks(mark, rounding=ROUND_HALF_UP)
             exit_fee = _bps(notional, ctx.exit_cost_bps)
-            clone.apply(Fill(f"{COUNTERFACTUAL_ID_PREFIX}{seq}", seq, "sell", qty, mark, exit_fee))
+            projected = do_sell(qty, exit_fee)
             freed = ctx.available_cash_ticks + notional - exit_fee
             if at is ActionType.LIQUIDATE:
-                return exit_fee, freed, 0, True
+                return projected, exit_fee, freed, 0, True
             # REPLACE: evaluate the challenger acquisition and capital feasibility too.
             chal_qty = ctx.challenger_quantity
             if chal_qty is None or chal_qty.units <= 0 or ctx.challenger_price_ticks <= 0:
                 # no challenger specified -> behaves as a liquidation that frees capital
-                return exit_fee, freed, ctx.challenger_expected_return_ticks, True
+                return projected, exit_fee, freed, ctx.challenger_expected_return_ticks, True
             chal_notional = chal_qty.notional_ticks(
                 ctx.challenger_price_ticks, rounding=ROUND_HALF_UP)
             chal_fee = _bps(chal_notional, ctx.entry_cost_bps)
             feasible = freed >= chal_notional + chal_fee
             if not feasible:
-                return exit_fee, freed, 0, False
-            return (exit_fee + chal_fee, freed - chal_notional - chal_fee,
+                return projected, exit_fee, freed, 0, False
+            return (projected, exit_fee + chal_fee, freed - chal_notional - chal_fee,
                     ctx.challenger_expected_return_ticks, True)
         raise ValueError(f"unsupported action {at}")
 

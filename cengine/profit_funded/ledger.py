@@ -360,12 +360,19 @@ class PositionLedger:
         return self._peak_total_ticks - self._last_total_ticks
 
     def clone(self) -> "PositionLedger":
-        """A fully independent deep copy — for non-mutating counterfactual simulation (PF4-PF7 CTE).
+        """A fully independent deep copy — the reference ORACLE for counterfactual simulation.
         Mutating the clone never affects the original. The clone is NON-authoritative, so it accepts
-        hypothetical (counterfactual) fills that the authoritative original refuses."""
+        hypothetical (counterfactual) fills that the authoritative original refuses. OPT1's
+        :meth:`economic_snapshot` is the fast path; this deepcopy is retained for parity testing."""
         c = copy.deepcopy(self)
         c._authoritative = False
         return c
+
+    def economic_snapshot(self):
+        """OPT1 fast counterfactual substrate: a compact immutable snapshot of the economic scalars
+        only (no history, no dicts). See :class:`cengine.profit_funded.snapshot.LedgerSnapshot`."""
+        from .snapshot import LedgerSnapshot
+        return LedgerSnapshot.from_ledger(self)
 
     # ------------------------------------------------------- restart/replay
     def state_snapshot(self) -> dict:
