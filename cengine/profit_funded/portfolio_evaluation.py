@@ -88,6 +88,7 @@ class AcceptedCandidate:
     result: object                 # CounterfactualResult
     benefit_ticks: int
     capital_delta_ticks: int       # negative = consumes cash, positive = frees cash
+    funding: str = "confirmed"     # "confirmed" | "dependent_on_release" | "release"
 
 
 @dataclass(frozen=True)
@@ -114,17 +115,25 @@ class PortfolioEvaluator:
 
     def evaluate(self, snapshot: PortfolioSnapshot, candidates, *,
                  max_position_weight: float | None = None,
-                 backend: str = "classical") -> PortfolioPlan:
+                 backend: str = "classical",
+                 fund_buys_from_planned_liquidations: bool = False) -> PortfolioPlan:
+        """PF9.1 capital-state discipline: by default a proposed liquidation's proceeds are NOT
+        treated as confirmed available cash — buys fund only from confirmed (settled) cash. Set
+        ``fund_buys_from_planned_liquidations=True`` to let a buy depend on a same-plan
+        liquidation's planned release; such buys are flagged ``funding='dependent_on_release'``
+        (void if the liquidation is rejected / delayed / partially filled on execution)."""
         t0 = time.perf_counter()
         scored, rejected = self._score(snapshot, candidates, max_position_weight)
         used = backend
+        cash = snapshot.available_cash_ticks
         if backend == "atlas":
-            selection = self._select_atlas(scored, snapshot.available_cash_ticks)
+            selection = self._select_atlas(scored, cash)
             if selection is None:
                 used = "classical"
-                selection = self._select_classical(scored, snapshot.available_cash_ticks)
+                selection = self._select_classical(scored, cash,
+                                                   fund_buys_from_planned_liquidations)
         else:
-            selection = self._select_classical(scored, snapshot.available_cash_ticks)
+            selection = self._select_classical(scored, cash, fund_buys_from_planned_liquidations)
 
         accepted_keys = {id(s) for s in selection}
         for s in scored:
@@ -168,28 +177,40 @@ class PortfolioEvaluator:
         return scored, rejected
 
     # ---------------------------------------------- classical greedy selection
-    def _select_classical(self, scored, available_cash_ticks: int):
-        # Capital-freeing actions (sells/liquidations) first — they fund buys in the same plan.
+    def _select_classical(self, scored, available_cash_ticks: int,
+                          fund_buys_from_planned_liquidations: bool):
+        """Shared-capital greedy selection with PF9.1 capital-state discipline. ``confirmed`` is the
+        settled starting cash; a same-plan sell's proceeds are a ``planned_release`` that is NOT
+        confirmed cash. Buys fund from confirmed first; only if explicitly allowed may a buy draw on
+        planned release, in which case it is flagged dependent on that liquidation."""
         freeing = sorted([s for s in scored if s.capital_delta_ticks >= 0],
                          key=lambda s: (-s.benefit_ticks, s.candidate.symbol))
         consuming = sorted([s for s in scored if s.capital_delta_ticks < 0],
                            key=lambda s: (-s.benefit_ticks, s.candidate.symbol))
         selected: list[AcceptedCandidate] = []
-        cash = available_cash_ticks
         used_symbols: set[str] = set()
+        confirmed = available_cash_ticks
+        planned = 0
         for s in freeing:
             if s.candidate.symbol in used_symbols:
                 continue
-            selected.append(s)
+            selected.append(replace(s, funding="release"))
             used_symbols.add(s.candidate.symbol)
-            cash += s.capital_delta_ticks
+            planned += s.capital_delta_ticks       # proceeds = PLANNED release, not confirmed cash
         for s in consuming:
             need = -s.capital_delta_ticks
-            if s.candidate.symbol in used_symbols or need > cash:
+            if s.candidate.symbol in used_symbols:
                 continue
-            selected.append(s)
-            used_symbols.add(s.candidate.symbol)
-            cash -= need
+            if need <= confirmed:
+                confirmed -= need
+                selected.append(replace(s, funding="confirmed"))
+                used_symbols.add(s.candidate.symbol)
+            elif fund_buys_from_planned_liquidations and need <= confirmed + planned:
+                planned -= (need - confirmed)      # draw confirmed first, then planned release
+                confirmed = 0
+                selected.append(replace(s, funding="dependent_on_release"))
+                used_symbols.add(s.candidate.symbol)
+            # else: not fundable from confirmed cash (and planned release not permitted) -> skip
         return selected
 
     # ------------------------------------------------------- ATLAS selection

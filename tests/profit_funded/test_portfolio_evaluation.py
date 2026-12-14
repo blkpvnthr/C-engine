@@ -123,10 +123,30 @@ def test_sells_free_capital_for_buys_in_same_plan():
         CandidateTransaction("MSFT", ProposedAction(ActionType.ADD, Quantity.from_shares(8)),
                              _ctx(10, cash, expected_return_per_share_ticks=_t(2))),   # needs $80
     ]
-    plan = ev.evaluate(ps.snapshot(), cands)
-    actions = {a.candidate.symbol: a.candidate.action.action for a in plan.accepted}
-    assert actions.get("AAPL") is ActionType.LIQUIDATE   # exit frees capital
-    assert actions.get("MSFT") is ActionType.ADD          # funded by the freed capital
+    # PF9.1: funding a buy from a same-plan liquidation is opt-in (release != confirmed cash).
+    plan = ev.evaluate(ps.snapshot(), cands, fund_buys_from_planned_liquidations=True)
+    accepted = {a.candidate.symbol: a for a in plan.accepted}
+    assert accepted["AAPL"].candidate.action.action is ActionType.LIQUIDATE   # frees capital
+    assert accepted["MSFT"].candidate.action.action is ActionType.ADD   # funded by the release
+    assert accepted["MSFT"].funding == "dependent_on_release"                  # flagged contingent
+
+
+def test_default_does_not_fund_buy_from_unconfirmed_liquidation():
+    # PF9.1 §2: a proposed liquidation must NOT be treated as confirmed cash; default conservative.
+    ps = _portfolio(_t(130), {"AAPL": (10, 10), "MSFT": (1, 10)})   # ~$20 confirmed cash
+    ev = PortfolioEvaluator()
+    cash = ps.available_cash_ticks
+    cands = [
+        CandidateTransaction("AAPL", ProposedAction(ActionType.LIQUIDATE),
+                             _ctx(12, cash, expected_return_per_share_ticks=-_t(1))),
+        CandidateTransaction("MSFT", ProposedAction(ActionType.ADD, Quantity.from_shares(8)),
+                             _ctx(10, cash, expected_return_per_share_ticks=_t(2))),  # needs $80
+    ]
+    plan = ev.evaluate(ps.snapshot(), cands)   # default: no planned-release funding
+    accepted = {a.candidate.symbol for a in plan.accepted}
+    assert "AAPL" in accepted              # the liquidation is still accepted
+    assert "MSFT" not in accepted          # the $80 buy is NOT funded from ~$20 confirmed cash
+    assert any(r.candidate.symbol == "MSFT" for r in plan.rejected)
 
 
 def test_plan_is_deterministic_and_records_source_version():
