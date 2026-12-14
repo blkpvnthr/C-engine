@@ -1,0 +1,5 @@
+# C-Engine operational gateway — additive deps (installed into /opt/cengine/.venv).
+# pydantic, duckdb, websockets, alpaca are already present in the engine venv.
+# The gateway otherwise uses only the Python standard library.
+fastapi>=0.110,<0.116
+uvicorn>=0.27,<0.35
