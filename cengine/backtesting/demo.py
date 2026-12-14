@@ -1,0 +1,147 @@
+"""PF10 §4 — first integrated backtest demonstration (engineering integration test).
+
+Wires the real profit-funded components end-to-end — equity-aware tester sizing, per-symbol
+PositionLifecycle + authoritative ledger, CTE-gated profit protection, conservative fills — into a
+multi-symbol, multi-session long-only portfolio simulation, then records account equity and emits
+the full institutional tear-sheet artifact directory.
+
+This is an INTEGRATION TEST, not economic certification: live Alpaca history is unavailable in this
+environment, so it runs on deterministic SYNTHETIC bars (clearly labeled). No orders, no live
+broker, no RiskEngine bypass. PF12 does the controlled, cost-realistic, out-of-sample validation.
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+from cengine.profit_funded import (
+    MONEY_SCALE,
+    ActionType,
+    CounterfactualEvaluator,
+    DecisionContext,
+    Fill,
+    PositionLifecycle,
+    ProfitProtectionPolicy,
+)
+from cengine.profit_funded.simulation.contracts import BarEvent
+from cengine.profit_funded.simulation.fill_model import ConservativeFillModel
+from cengine.profit_funded.sizing import TesterSizer
+
+from .reporting import metrics
+from .reporting.equity import EquityRecorder
+from .reporting.schemas import BacktestManifest
+from .reporting.tearsheet import write_backtest_artifacts
+
+
+def _t(d: float) -> int:
+    return int(round(d * MONEY_SCALE))
+
+
+def synthetic_bars(n: int, base: float, amp: float, drift: float, phase: float) -> list[BarEvent]:
+    """Deterministic OHLC walk (no randomness, no wall clock) — a labeled synthetic series."""
+    bars = []
+    for i in range(n):
+        mid = base * (1 + drift * i / n) + amp * math.sin(phase + i * 0.3)
+        o = mid * 0.999
+        c = mid * 1.001 if math.sin(phase + i * 0.3) >= 0 else mid * 0.999
+        hi = max(o, c) * 1.004
+        lo = min(o, c) * 0.996
+        bars.append(BarEvent(ts_ns=i + 1, open_ticks=_t(o), high_ticks=_t(hi),
+                             low_ticks=_t(lo), close_ticks=_t(c), volume=1000))
+    return bars
+
+
+def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: float,
+                         symbol_bars: dict, benchmark_bars: list, git_commit: str,
+                         created_ns: int, strategy: str = "profit-funded") -> dict:
+    cash = _t(starting_equity_dollars)
+    lifecycles = {s: PositionLifecycle(s) for s in symbol_bars}
+    sizer = TesterSizer()
+    protect = ProfitProtectionPolicy(CounterfactualEvaluator())
+    fm = ConservativeFillModel()
+    recorder = EquityRecorder(account_id, cash)
+    n = len(benchmark_bars)
+    peak_price = {s: 0 for s in symbol_bars}
+    seqs = {s: 0 for s in symbol_bars}
+    prior_realized = {s: 0 for s in symbol_bars}  # net realized from completed (closed) campaigns
+    bench0 = benchmark_bars[0].close_ticks
+
+    def _mkt(t):
+        return sum(lifecycles[s].ledger.market_exposure_ticks(symbol_bars[s][t].close_ticks)
+                   for s in symbol_bars)
+
+    def _realized():
+        return sum(prior_realized[s] + lifecycles[s].ledger.cumulative_net_realized_ticks
+                   for s in symbol_bars)
+
+    for t in range(n):
+        equity_now = cash + _mkt(t)
+        for sym, bars in symbol_bars.items():
+            bar = bars[t]
+            lc = lifecycles[sym]
+            led = lc.ledger
+            # Roll a fresh campaign if the prior one closed (PF1: no realized carryover into a new
+            # lifecycle); the completed campaign's realized is retained in prior_realized.
+            if led.is_closed:
+                prior_realized[sym] += led.closed_net_realized_ticks or 0
+                lc = PositionLifecycle(sym)
+                lifecycles[sym] = lc
+                led = lc.ledger
+                peak_price[sym] = 0
+            led.mark(bar.close_ticks)
+            peak_price[sym] = max(peak_price[sym], bar.close_ticks)
+            last_bar = t == n - 1
+
+            if last_bar and led.remaining_quantity.units > 0:
+                qty = led.remaining_quantity
+                seqs[sym] += 1
+                lc.apply(Fill(f"{sym}{seqs[sym]}", seqs[sym], "sell", qty,
+                              fm.market_fill("sell", bar, 0)))
+                cash += qty.notional_ticks(fm.market_fill("sell", bar, 0))
+            elif led.remaining_quantity.units == 0 and bar.close_ticks > bar.open_ticks:
+                plan = sizer.plan(sym, equity_ticks=equity_now, available_cash_ticks=cash,
+                                  price_ticks=bar.close_ticks, confidence=0.6, fractionable=True)
+                if plan.viable and plan.quantity.units > 0:
+                    price = fm.market_fill("buy", bar, 0)
+                    notional = plan.quantity.notional_ticks(price)
+                    if cash >= notional:
+                        seqs[sym] += 1
+                        lc.apply(Fill(f"{sym}{seqs[sym]}", seqs[sym], "buy", plan.quantity, price))
+                        cash -= notional
+            elif led.remaining_quantity.units > 0:
+                ctx = DecisionContext(mark_price_ticks=bar.close_ticks, tail_loss_fraction=0.2,
+                                      expected_return_per_share_ticks=0)
+                rec = protect.evaluate(led, ctx, peak_price_ticks=peak_price[sym],
+                                       atr_ticks=max(1, bar.high_ticks - bar.low_ticks),
+                                       asset_class="large_cap")
+                if rec.accept and rec.action in (ActionType.LIQUIDATE, ActionType.TRIM):
+                    qty = led.remaining_quantity
+                    price = fm.market_fill("sell", bar, 0)
+                    seqs[sym] += 1
+                    lc.apply(Fill(f"{sym}{seqs[sym]}", seqs[sym], "sell", qty, price))
+                    cash += qty.notional_ticks(price)
+
+        mkt = _mkt(t)
+        realized = _realized()
+        unrl = sum(lifecycles[s].ledger.unrealized_ticks(symbol_bars[s][t].close_ticks)
+                   for s in symbol_bars)
+        bench_equity = _t(starting_equity_dollars) * benchmark_bars[t].close_ticks // bench0
+        recorder.record(timestamp_ns=t + 1, cash_ticks=cash, position_market_value_ticks=mkt,
+                        realized_pnl_ticks=realized, unrealized_pnl_ticks=unrl,
+                        gross_exposure_ticks=mkt, benchmark_equity_ticks=bench_equity)
+
+    report = metrics.compute_report(recorder.equity_series(), periods_per_year=252,
+                                    years=max(n / 252.0, 1e-9),
+                                    benchmark_equity=recorder.benchmark_series())
+    manifest = BacktestManifest(
+        run_id=Path(out_dir).name, created_ns=created_ns, git_commit=git_commit, strategy=strategy,
+        account_id=account_id, starting_equity_ticks=cash if not recorder.records else
+        recorder.starting_equity_ticks, n_equity_points=len(recorder.records),
+        simulation_contract_version="pf10.v1", reporting_version="pf10.6",
+        certification_status="integration-test",
+        notes="Synthetic deterministic bars (live history unavailable); not certification.")
+    return write_backtest_artifacts(
+        out_dir, manifest=manifest,
+        configuration={"symbols": list(symbol_bars), "sessions": n,
+                       "starting_equity_dollars": starting_equity_dollars, "data": "synthetic"},
+        records=recorder.records, metrics=report)

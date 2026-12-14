@@ -10,7 +10,7 @@ completed-trade P&Ls. Conventions (documented, not silently assumed):
   zero dispersion, no losses, ...) returns ``None`` — never a silent ``0`` (§16 discipline).
 
 Validated against independent hand-computed fixtures in ``tests/backtesting/test_metrics.py`` before
-being wired to historical simulations. Richer §16 metrics (Omega, Ulcer, PSR/DSR, capture ratios, ...)
+being wired to historical simulations. Richer §16 metrics (Omega, Ulcer, PSR/DSR, capture ratios)
 build on these primitives and are added as needed.
 """
 from __future__ import annotations
@@ -239,7 +239,7 @@ class MetricsReport:
 
 def compute_report(equity, *, periods_per_year: int = 252, risk_free_annual: float = 0.0,
                    years: float | None = None, benchmark_equity=None, trade_pnls=None):
-    """Assemble a :class:`MetricsReport` from an equity curve (+ optional benchmark and trade P&Ls)."""
+    """Assemble a :class:`MetricsReport` from an equity curve (+ optional benchmark and trades)."""
     eq = [float(x) for x in equity]
     rets = simple_returns(eq) if len(eq) >= 2 else []
     bench_rets = (simple_returns([float(x) for x in benchmark_equity])
