@@ -4,8 +4,8 @@ Reproduces the Pine execution mechanics on real kernel orders: on a PBM-002 long
 BUY-STOP at the qualifying pin-bar high; size by risk (risk_fraction × equity / entry-to-stop
 distance), bounded by available cash and fractional eligibility; cancel the pending entry after
 ``entry_cancel_bars`` if it has not triggered; once filled, place a protective SELL-STOP at the
-planned stop (mandatory, independent protection — directive §13); liquidate on an adverse fast/medium
-EMA recross. Strictly long-only. Distinct from PBM-004 (lifecycle-managed market entries): this is
+planned stop (mandatory, independent protection — directive §13); liquidate on an adverse fast/
+medium EMA recross. Strictly long-only. Distinct from PBM-004 (lifecycle market entries): this is
 the faithful executable PBM path. No economic claim.
 """
 from __future__ import annotations
