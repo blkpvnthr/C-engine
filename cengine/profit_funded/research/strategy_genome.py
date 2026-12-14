@@ -72,6 +72,30 @@ class StrategyGenome:
             params=new_params, origin=f"modify:{param}:{delta:+g}")
         return replace(child, strategy_id=f"g{child.generation}-{child._hash()}")
 
+    def mutate(self, deltas: dict, *, generation: int | None = None) -> "StrategyGenome":
+        """Multi-parameter bounded modification (§5/§7). ``deltas`` maps param -> additive delta (or
+        absolute value). Records the proposed params; :meth:`to_config` clamps to BOUNDS. Invalid
+        cross-parameter configurations are surfaced by :meth:`is_valid`, never silently fixed."""
+        new_params = dict(self.params)
+        for param, delta in deltas.items():
+            if param not in BOUNDS:
+                raise ValueError(f"{param!r} is not a tunable strategy parameter")
+            cur = new_params.get(param, getattr(PBMConfig(), param))
+            new_params[param] = _clamp(
+                param, cur + delta if isinstance(delta, (int, float)) else delta)
+        mod = "mutate:" + ",".join(sorted(deltas))
+        g = StrategyGenome(strategy_id="pending", parent_id=self.strategy_id,
+                           generation=(generation if generation is not None
+                                       else self.generation + 1),
+                           params=new_params, origin=mod)
+        return replace(g, strategy_id=f"g{g.generation}-{g._hash()}")
+
+    def is_valid(self) -> bool:
+        """Cross-parameter validity: the moving-average fan must be ordered fast < medium < slow for
+        the Pin-Bar-Magic structure to be meaningful. Invalid configs are rejected explicitly."""
+        c = self.to_config()
+        return c.ema_fast < c.ema_medm < c.sma_slow
+
     @classmethod
     def baseline(cls, params: dict | None = None) -> "StrategyGenome":
         g = cls(strategy_id="pending", parent_id=None, generation=0,

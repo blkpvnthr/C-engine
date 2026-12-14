@@ -73,9 +73,12 @@ class ModificationReport:
     rollback_to: str
     next_action: str
     all_challengers: list = field(default_factory=list)
+    challenger_genome: object = None       # the promoted genome (for direct promotion); not JSON
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        d.pop("challenger_genome", None)    # genome object is in-memory only
+        return d
 
 
 def _split3(symbol_bars: dict, train_frac: float, val_frac: float):
@@ -93,11 +96,13 @@ def refinement_iteration(champion: StrategyGenome, symbol_bars: dict, *,
                          starting_equity_dollars: float, iteration: int, risk_gate=None,
                          peao_policy=None, train_frac: float = 0.6, val_frac: float = 0.25,
                          min_improvement: float = 0.002, registry: ExperimentRegistry | None = None,
-                         seed: int = 0) -> ModificationReport:
-    """One deterministic champion–challenger iteration: chronological TRAIN/VALIDATION walk-forward
-    with a held-out PROTECTED segment (never consulted here), and condition-aware DEDUPLICATION — a
-    challenger already evaluated under the current (config, dataset, partitions, seed) is skipped,
-    so an unchanged champion cannot cause endless re-evaluation of the same rejected configs."""
+                         seed: int = 0, controller=None) -> ModificationReport:
+    """One champion–challenger iteration via a research ``controller`` (default coordinate search):
+    chronological TRAIN/VALIDATION walk-forward with a held-out PROTECTED segment (never consulted
+    here). The controller proposes only VALID + UNSEEN candidates, so an unchanged champion whose
+    neighborhood is exhausted yields no candidates and the loop stops repeating."""
+    from .controllers import CoordinateSearchController
+    controller = controller or CoordinateSearchController()
     registry = registry if registry is not None else ExperimentRegistry()
     train, val, _protected = _split3(symbol_bars, train_frac, val_frac)
     dh = dataset_hash(symbol_bars)
@@ -110,32 +115,27 @@ def refinement_iteration(champion: StrategyGenome, symbol_bars: dict, *,
 
     champ_train = ev_(champion, train)
     champ_eval = ev_(champion, val)
-    challengers = []          # freshly-evaluated this iteration (config not previously seen)
-    skipped = 0
-    for prop in default_proposers():
-        c = prop(champion)
-        if registry.seen(c.config_hash, dh, tp, vp, seed):
-            skipped += 1
-            continue          # dedup: already evaluated under identical conditions
-        m = ev_(c, train)
-        challengers.append((c, m))
+    proposed = controller.propose(champion, registry, dataset_hash=dh, train_partition=tp,
+                                  eval_partition=vp, seed=seed)
+    challengers = [(c, ev_(c, train)) for c in proposed]
 
     ranked = sorted(challengers, key=lambda cm: cm[1]["total_return"], reverse=True)
     best = next((cm for cm in ranked
                  if cm[1]["total_return"] - champ_train["total_return"] >= min_improvement), None)
 
     challenger_id = modification = None
+    challenger_genome = None
     train_ch = eval_ch = None
     accepted = False
-    if not challengers and skipped:
+    if not challengers:
         verdict = "EXHAUSTED"
-        hypothesis = "all bounded modifications already evaluated under these conditions (dedup)"
+        hypothesis = "no valid unseen candidate remains under these conditions (controller/dedup)"
     elif best is None:
         verdict = "NO_CANDIDATE"
         hypothesis = "no bounded modification beat the champion on the train segment"
     else:
         cand, train_ch = best
-        challenger_id, modification = cand.strategy_id, cand.origin
+        challenger_id, modification, challenger_genome = cand.strategy_id, cand.origin, cand
         eval_ch = ev_(cand, val)
         hypothesis = f"{cand.origin} improves net return without train-segment overfit"
         # walk-forward guard: accept only if it does NOT regress on the held-out VALIDATION segment
@@ -165,17 +165,18 @@ def refinement_iteration(champion: StrategyGenome, symbol_bars: dict, *,
         rollback_to=champion.strategy_id,
         next_action="promote challenger" if accepted else "retain champion; try other mods",
         all_challengers=[{"id": c.strategy_id, "mod": c.origin,
-                          "train_return": m["total_return"]} for c, m in challengers])
+                          "train_return": m["total_return"]} for c, m in challengers],
+        challenger_genome=challenger_genome)
 
 
 def run_refinement(baseline: StrategyGenome, symbol_bars: dict, *, starting_equity_dollars: float,
                    iterations: int, risk_gate=None, peao_policy=None, train_frac: float = 0.6,
                    val_frac: float = 0.25, min_improvement: float = 0.002,
-                   registry: ExperimentRegistry | None = None):
-    """Run successive deterministic refinement iterations over a SHARED experiment registry (so an
-    unchanged champion's rejected challengers are not re-evaluated). Returns (final_champion,
-    reports, genealogy, registry). The champion advances only on walk-forward-validated improvement;
-    all negatives and skips are preserved. The loop stops early once EXHAUSTED (no new config)."""
+                   registry: ExperimentRegistry | None = None, controller=None):
+    """Run successive refinement iterations (via ``controller``, default coordinate search) over a
+    SHARED experiment registry so an unchanged champion's rejected challengers are not re-evaluated.
+    Returns (final_champion, reports, genealogy, registry). The champion advances only on
+    walk-forward-validated improvement; negatives/skips preserved; stops early once EXHAUSTED."""
     champion = baseline
     registry = registry if registry is not None else ExperimentRegistry()
     reports: list[ModificationReport] = []
@@ -185,16 +186,12 @@ def run_refinement(baseline: StrategyGenome, symbol_bars: dict, *, starting_equi
         rpt = refinement_iteration(
             champion, symbol_bars, starting_equity_dollars=starting_equity_dollars, iteration=i,
             risk_gate=risk_gate, peao_policy=peao_policy, train_frac=train_frac, val_frac=val_frac,
-            min_improvement=min_improvement, registry=registry)
+            min_improvement=min_improvement, registry=registry, controller=controller)
         reports.append(rpt)
-        if rpt.accepted and rpt.challenger_id is not None:
-            for prop in default_proposers():
-                c = prop(champion)
-                if c.strategy_id == rpt.challenger_id:
-                    champion = c
-                    genealogy.append({"id": c.strategy_id, "parent": c.parent_id,
-                                      "generation": c.generation, "origin": c.origin})
-                    break
+        if rpt.accepted and rpt.challenger_genome is not None:
+            champion = rpt.challenger_genome        # promote the validated challenger directly
+            genealogy.append({"id": champion.strategy_id, "parent": champion.parent_id,
+                              "generation": champion.generation, "origin": champion.origin})
         elif rpt.verdict == "EXHAUSTED":
-            break      # unchanged champion + all modifications already evaluated -> stop repeating
+            break      # champion's neighborhood exhausted under these conditions -> stop repeating
     return champion, reports, genealogy, registry
