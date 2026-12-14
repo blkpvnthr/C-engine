@@ -45,8 +45,15 @@ from .lifecycle_state import (
     PositionLifecycle,
     Transition,
 )
+from .management import (
+    HarvestingPolicy,
+    ManagementRecommendation,
+    ProfitProtectionPolicy,
+    ReloadingPolicy,
+    ScalingPolicy,
+)
 
-PF_VERSION = "pf4"
+PF_VERSION = "pf7"
 
 __all__ = [
     "MONEY_SCALE",
@@ -69,6 +76,11 @@ __all__ = [
     "ProposedAction",
     "ActionType",
     "ScenarioMetrics",
+    "ScalingPolicy",
+    "HarvestingPolicy",
+    "ReloadingPolicy",
+    "ProfitProtectionPolicy",
+    "ManagementRecommendation",
     "LedgerError",
     "OversellError",
     "LifecycleClosed",
