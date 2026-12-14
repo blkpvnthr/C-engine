@@ -98,3 +98,87 @@ def test_export_returns_empty_when_no_known_symbols():
     engine = _FakeEngine({}, _FakeBarWindow([], [], 0))
     provider = _provider_with(engine)
     assert provider.export_returns(["ZZZ"], ref_ns=1000, interval_ns=10) == {}
+
+
+# ---------------------------------------------------------------------------
+# M5: the one-time seed latch must not fire until the seed actually produces
+# data, so an early tick (native bars not yet warm) does not permanently disable
+# seeding for the whole run.
+# ---------------------------------------------------------------------------
+
+
+class _FakeProvider:
+    def __init__(self, results):
+        # results: list of dicts returned on successive export_returns calls
+        self._results = list(results)
+        self.calls = 0
+
+    def export_returns(self, symbols, *, ref_ns, window=None, interval_ns=None):
+        self.calls += 1
+        return self._results.pop(0) if self._results else {}
+
+
+class _FakeDiscovery:
+    def __init__(self, provider):
+        self.provider = provider
+
+
+def _engine_for_seed(provider):
+    from trade import MarketEngine
+
+    engine = MarketEngine.__new__(MarketEngine)
+    engine._portfolio_seeded = False
+    engine._gpu_discovery = _FakeDiscovery(provider) if provider is not None else None
+    engine._portfolio_returns = {}
+    return engine
+
+
+def test_seed_latch_waits_for_data_then_applies_once():
+    # Tick 1: native bars not warm -> export yields {} -> NOT latched, NOT seeded.
+    # Tick 2: bars warm -> export yields data -> seeded AND latched.
+    # Tick 3: latched -> export is not called again.
+    provider = _FakeProvider([{}, {"AAA": {1000: 0.01}}])
+    engine = _engine_for_seed(provider)
+
+    engine._maybe_seed_portfolio_returns(["AAA"], now_ns=1000, window=4)
+    assert engine._portfolio_seeded is False
+    assert engine._portfolio_returns == {}
+    assert provider.calls == 1
+
+    engine._maybe_seed_portfolio_returns(["AAA"], now_ns=1060, window=4)
+    assert engine._portfolio_seeded is True
+    assert engine._portfolio_returns == {"AAA": {1000: 0.01}}
+    assert provider.calls == 2
+
+    engine._maybe_seed_portfolio_returns(["AAA"], now_ns=1120, window=4)
+    assert provider.calls == 2  # latched → no further export calls
+
+
+def test_seed_provider_error_does_not_latch_and_retries():
+    class _Boom:
+        def __init__(self):
+            self.calls = 0
+
+        def export_returns(self, *a, **k):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("native window transiently unavailable")
+            return {"BBB": {2000: 0.02}}
+
+    boom = _Boom()
+    engine = _engine_for_seed(boom)
+
+    engine._maybe_seed_portfolio_returns(["BBB"], now_ns=2000, window=4)
+    assert engine._portfolio_seeded is False  # error must not latch
+    assert engine._portfolio_returns == {}
+
+    engine._maybe_seed_portfolio_returns(["BBB"], now_ns=2060, window=4)
+    assert engine._portfolio_seeded is True  # retried and succeeded
+    assert engine._portfolio_returns == {"BBB": {2000: 0.02}}
+
+
+def test_seed_noop_without_discovery():
+    engine = _engine_for_seed(None)
+    engine._maybe_seed_portfolio_returns(["AAA"], now_ns=1000, window=4)
+    assert engine._portfolio_seeded is False
+    assert engine._portfolio_returns == {}

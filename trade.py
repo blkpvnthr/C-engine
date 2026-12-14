@@ -1754,6 +1754,40 @@ class MarketEngine:
                 LOGGER.warning("portfolio tick failed: %s", exc)
         return out
 
+    def _maybe_seed_portfolio_returns(
+        self, candidates: list[str], now_ns: int, window: int
+    ) -> None:
+        """One-time seed of observed returns from the already-warmed native 1m bars so
+        the optimizer reaches covariance readiness immediately after warm-up instead of
+        after ~min_obs live ticks (the return map starts empty every restart). Real
+        closes only (no fabrication); best-effort; never blocks the tick. P0.5 / M5.
+
+        The latch is set only once the seed actually produces data. If the native bar
+        window is not yet warm on an early tick, ``export_returns`` yields nothing; we
+        must NOT latch an empty seed for the whole run (the original defect — the
+        optimizer then stayed ``warming_up`` until ~min_obs live ticks accrued). We
+        leave the latch unset and retry on a later tick once bars have warmed. A
+        provider error is likewise non-latching and best-effort: the optimizer still
+        reaches readiness from live ticks regardless, so a retry is pure upside.
+        """
+        if self._portfolio_seeded or self._gpu_discovery is None:
+            return
+        try:
+            seeded = self._gpu_discovery.provider.export_returns(
+                candidates, ref_ns=now_ns, window=window)
+        except Exception:  # noqa: BLE001 — seeding is best-effort; never block the tick
+            return
+        if not seeded:
+            # Native bars not warm yet → retry on a later tick, do not latch empty.
+            return
+        for sym, series in seeded.items():
+            self._portfolio_returns.setdefault(sym, {}).update(series)
+        self._portfolio_seeded = True
+        LOGGER.info(
+            "portfolio returns seeded from warmed native bars: symbols=%d "
+            "(optimizer readiness no longer waits on live-tick warmup)",
+            len(seeded))
+
     async def _portfolio_tick(self, rows: dict, now_ns: int) -> None:
         """Update observed returns, build + emit portfolio state, and (when
         authorized with sufficient history) run the portfolio optimizer -> reservation
@@ -1788,23 +1822,8 @@ class MarketEngine:
         self._last_portfolio_state = state
 
         # One-time seed of observed returns from the already-warmed native 1m bars so
-        # the optimizer reaches covariance readiness immediately after warm-up instead
-        # of after ~min_obs live ticks (the return map starts empty every restart).
-        # Real closes only (no fabrication); best-effort; never blocks the tick. P0.5.
-        if not self._portfolio_seeded and self._gpu_discovery is not None:
-            self._portfolio_seeded = True
-            try:
-                seeded = self._gpu_discovery.provider.export_returns(
-                    candidates, ref_ns=now_ns, window=window)
-                for sym, series in seeded.items():
-                    self._portfolio_returns.setdefault(sym, {}).update(series)
-                if seeded:
-                    LOGGER.info(
-                        "portfolio returns seeded from warmed native bars: symbols=%d "
-                        "(optimizer readiness no longer waits on live-tick warmup)",
-                        len(seeded))
-            except Exception:  # noqa: BLE001 — seeding is best-effort; never block
-                pass
+        # the optimizer reaches covariance readiness immediately after warm-up.
+        self._maybe_seed_portfolio_returns(candidates, now_ns, window)
 
         symbols = tuple(s for s in candidates
                         if len(self._portfolio_returns.get(s, {})) >= min_obs)
