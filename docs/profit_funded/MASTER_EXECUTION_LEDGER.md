@@ -79,6 +79,7 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | Autonomous refinement loop (AMRL-M31/M32/M35-M38) | COMPONENT_VERIFIED | `research/strategy_genome.py` + `research/refinement.py` (deterministic champion-challenger, walk-forward train/eval, genealogy, modification reports, negatives preserved); 6 tests |
 | First genuine M5 refinement run | RESEARCH_VALIDATED (negative) | AAPL/MSFT Q1-2024 M5 (10,255 bars/sym), 3 iters → NO_CANDIDATE each; champion retained. Honest negative |
 | §2 experiment dedup + §4 protected partitions | COMPONENT_VERIFIED | `research/experiment_registry.py` (condition-aware dedup, dataset_hash, full metadata) + refinement EXHAUSTED/early-stop + 3-way train/validation/PROTECTED split (protected never consulted); 8 tests. Fixes the redundant-iteration audit finding |
+| §4 adaptive exploration controllers + §5 multi-param genome | COMPONENT_VERIFIED | `research/controllers.py` CoordinateSearch + seeded RandomSearch over a common `propose` interface (valid+unseen only); genome.mutate (multi-param) + is_valid (fan-order); 12 tests. Genuine M5 comparison: coordinate 8 exp / random 21 exp, both retain baseline (honest negative). Baselines for the learned research controller |
 
 ## Execution ledger (live)
 
