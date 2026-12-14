@@ -164,7 +164,11 @@ class UnifiedLifecyclePolicy:
                  reloading: ReloadingPolicy | None = None,
                  protection: ProfitProtectionPolicy | None = None,
                  config: LifecyclePolicyConfig | None = None,
-                 peao_policy=None) -> None:
+                 peao_policy=None, enabled_stages=None) -> None:
+        # §17: which discretionary stages are active. None = all (full profit-funded, B7). A subset
+        # yields the B4-B6 ladder from the SAME engine so entry logic is identical across baselines.
+        # mandatory risk exit and tester entry are ALWAYS active regardless of the mask.
+        self.enabled_stages = (frozenset(enabled_stages) if enabled_stages is not None else None)
         self.cte = cte or CounterfactualEvaluator()
         # §2: PEAO conditions the whole lifecycle via the EXISTING EquityConditionedPolicy — the
         # SAME policy threads into the tester sizer, so sizing/thresholds share one equity mapping.
@@ -175,6 +179,9 @@ class UnifiedLifecyclePolicy:
         self.reloading = reloading or ReloadingPolicy(self.cte)
         self.protection = protection or ProfitProtectionPolicy(self.cte)
         self.config = config or LifecyclePolicyConfig()
+
+    def _stage_on(self, stage: str) -> bool:
+        return self.enabled_stages is None or stage in self.enabled_stages
 
     def _resolved(self, account: AccountInputs):
         """Resolve the PEAO policy at this account's equity, or None when PEAO is not wired."""
@@ -232,32 +239,35 @@ class UnifiedLifecyclePolicy:
                 rec.counterfactual, f"mandatory: {market.mandatory_exit_reason}", mandatory=True)
 
         # ---- discretionary, priority order; each delegates to the real CTE-gated policy ------
-        prot = self.protection.evaluate(
-            led, ctx, peak_price_ticks=market.peak_price_ticks or market.mark_price_ticks,
-            atr_ticks=max(1, market.atr_ticks), asset_class=market.asset_class)
-        if prot.accept:
-            return self._from_rec("protect", prot)
+        if self._stage_on("protect"):
+            prot = self.protection.evaluate(
+                led, ctx, peak_price_ticks=market.peak_price_ticks or market.mark_price_ticks,
+                atr_ticks=max(1, market.atr_ticks), asset_class=market.asset_class)
+            if prot.accept:
+                return self._from_rec("protect", prot)
 
-        harv = self.harvesting.evaluate(
-            led, ctx, price_extension=market.price_extension,
-            momentum_exhaustion=market.momentum_exhaustion,
-            pullback_probability=market.pullback_probability,
-            harvest_fraction=self.config.harvest_fraction)
-        if harv.accept:
-            return self._from_rec("harvest", harv)
+        if self._stage_on("harvest"):
+            harv = self.harvesting.evaluate(
+                led, ctx, price_extension=market.price_extension,
+                momentum_exhaustion=market.momentum_exhaustion,
+                pullback_probability=market.pullback_probability,
+                harvest_fraction=self.config.harvest_fraction)
+            if harv.accept:
+                return self._from_rec("harvest", harv)
 
-        add_qty = self._fraction_qty(led.remaining_quantity, self.config.scale_add_fraction)
-        cap_ticks = self._peao_exposure_cap_ticks(resolved, account)
-        if add_qty.units > 0 and self._peao_allows_add(led, ctx, add_qty, cap_ticks):
-            scale = self.scaling.evaluate(
-                led, ctx, add_quantity=add_qty,
-                momentum_persistence=market.momentum_persistence,
-                posterior_improved=market.posterior_improved,
-                forecast_uncertainty=market.forecast_uncertainty)
-            if scale.accept:
-                return self._from_rec("scale", scale)
+        if self._stage_on("scale"):
+            add_qty = self._fraction_qty(led.remaining_quantity, self.config.scale_add_fraction)
+            cap_ticks = self._peao_exposure_cap_ticks(resolved, account)
+            if add_qty.units > 0 and self._peao_allows_add(led, ctx, add_qty, cap_ticks):
+                scale = self.scaling.evaluate(
+                    led, ctx, add_quantity=add_qty,
+                    momentum_persistence=market.momentum_persistence,
+                    posterior_improved=market.posterior_improved,
+                    forecast_uncertainty=market.forecast_uncertainty)
+                if scale.accept:
+                    return self._from_rec("scale", scale)
 
-        if market.reload_ready:
+        if self._stage_on("reload") and market.reload_ready:
             reload_qty = self._fraction_qty(led.remaining_quantity, self.config.reload_fraction)
             if reload_qty.units > 0:
                 rl = self.reloading.evaluate(
@@ -267,7 +277,7 @@ class UnifiedLifecyclePolicy:
                 if rl.accept:
                     return self._from_rec("reload", rl, signals=("reload_arm",))
 
-        if opportunity is not None and opportunity.is_superior:
+        if self._stage_on("replace") and opportunity is not None and opportunity.is_superior:
             rep = self._replace(led, ctx, opportunity)
             if rep is not None:
                 return rep

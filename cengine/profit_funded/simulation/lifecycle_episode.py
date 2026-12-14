@@ -138,8 +138,9 @@ def run_lifecycle_episode(out_dir, *, account_id: str, starting_equity_dollars: 
                         ActionType.HOLD, "retain_cash", None, None, None,
                         f"PEAO concurrency cap {resolved_pf.max_concurrent_positions} reached "
                         f"({open_count} open)")
-            # §3: classify scale/reload availability every holding bar (no gate weakened)
-            if holding:
+            # §3: classify scale/reload availability every holding bar (no gate weakened).
+            # Only the profit-funded engine exposes diagnostics; conventional baselines do not.
+            if holding and hasattr(policy, "diagnose_actions"):
                 diag = policy.diagnose_actions(lifecycle=lc, market=market, account=account)
                 scale_avail = diag["scale"].availability.value
                 reload_avail = diag["reload"].availability.value
