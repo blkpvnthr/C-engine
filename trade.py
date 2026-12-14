@@ -2529,6 +2529,13 @@ class MarketEngine:
                     order, acceptance.incremental_quantity, acceptance.fill_price_ticks,
                     acceptance.event_ns)
                 self._mark_projection_applied("position_book", acceptance)
+                # PF profit-funded PositionLedger shadow projection (§3): default-off, shadow-only,
+                # inert — never affects decisions or authoritative state, never raises into the engine.
+                try:
+                    from cengine.profit_funded.shadow_sink import record_shadow_fill
+                    record_shadow_fill(account_key, order, acceptance)
+                except Exception:
+                    pass
             self.strategy_state.reconcile_accepted(order, acceptance.incremental_quantity)
             self._mark_projection_applied("strategy_state", acceptance)
             # Notify the owning legacy strategy of its new position. A routing identity that is not
