@@ -10,6 +10,7 @@ from cengine.safety import (
     MarketGateConfig,
     MarketSafetyGate,
     MarketSessionGate,
+    MissingBarGap,
     SessionConfig,
 )
 from order_manager import Side
@@ -52,6 +53,29 @@ def test_reordered_and_missing_bars_trip_gates():
         gate.observe("AAPL", 9, channel="bar")
     with pytest.raises(RuntimeError, match="missing-bar"):
         gate.observe("AAPL", 20, channel="bar")
+
+
+def test_missing_bar_gap_is_typed_and_carries_symbol():
+    # The gap raises the typed MissingBarGap (a RuntimeError subclass, so fail-closed callers
+    # still catch it) carrying the offending symbol, so ingestion can quarantine JUST that symbol
+    # instead of tearing down the whole feed.
+    gate = MarketSafetyGate(MarketGateConfig(max_feed_age_ns=10, max_bar_gap_ns=5))
+    gate.observe("XLI", 10, channel="bar")
+    with pytest.raises(MissingBarGap) as ei:
+        gate.observe("XLI", 20, channel="bar")  # gap 10 > 5
+    assert ei.value.symbol == "XLI"
+    assert isinstance(ei.value, RuntimeError)  # backward-compatible fail-closed
+
+
+def test_missing_bar_gap_trips_once_not_every_subsequent_bar():
+    # After a gap trips, the last-bar mark advances to the gapped bar, so a NEXT bar at normal
+    # spacing does NOT re-trip — the symbol is quarantined once, not on every bar.
+    gate = MarketSafetyGate(MarketGateConfig(max_feed_age_ns=1_000, max_bar_gap_ns=5))
+    gate.observe("XLI", 10, channel="bar")
+    with pytest.raises(MissingBarGap):
+        gate.observe("XLI", 20, channel="bar")  # gap 10 > 5 → trips
+    gate.observe("XLI", 23, channel="bar")       # gap 3 <= 5 from 20 → must NOT raise
+    gate.observe("XLI", 25, channel="bar")       # gap 2 <= 5 → must NOT raise
 
 
 def test_interleaved_channels_do_not_trip_ordering_gate():

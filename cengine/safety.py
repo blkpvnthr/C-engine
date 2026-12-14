@@ -15,6 +15,17 @@ class MarketClosedError(RuntimeError):
     market-data path can treat an ordinary closed session as nonfatal."""
 
 
+class MissingBarGap(RuntimeError):
+    """Raised by MarketSafetyGate.observe when a symbol's bar stream gaps beyond the configured
+    tolerance. A subclass of RuntimeError so existing fail-closed callers still catch it, but
+    typed and carrying ``symbol`` so the ingestion layer can quarantine JUST that symbol
+    (excluding it from new entries) instead of tearing down the whole market-data connection."""
+
+    def __init__(self, symbol: str) -> None:
+        super().__init__(f"missing-bar gate tripped for {symbol}")
+        self.symbol = symbol
+
+
 @dataclass(frozen=True, slots=True)
 class MarketGateConfig:
     max_feed_age_ns: int
@@ -56,9 +67,11 @@ class MarketSafetyGate:
             self._freshest_ns[symbol] = timestamp_ns
         if channel == BAR_CHANNEL:
             prior_bar = self._last_bar_ns.get(symbol)
-            if prior_bar is not None and timestamp_ns - prior_bar > self.config.max_bar_gap_ns:
-                raise RuntimeError(f"missing-bar gate tripped for {symbol}")
+            # Advance the last-bar mark BEFORE raising so a quarantined symbol is measured from
+            # THIS bar — it trips once per gap, not on every subsequent bar.
             self._last_bar_ns[symbol] = timestamp_ns
+            if prior_bar is not None and timestamp_ns - prior_bar > self.config.max_bar_gap_ns:
+                raise MissingBarGap(symbol)
 
     def require_fresh(self, symbol: str, now_ns: int) -> None:
         observed = self._freshest_ns.get(symbol)
