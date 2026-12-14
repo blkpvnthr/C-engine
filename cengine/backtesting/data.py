@@ -63,6 +63,38 @@ def load_daily_bars(symbol: str, *, start: str | None = None, end: str | None = 
     return bars
 
 
+_TF_PANDAS = {"1min": "1min", "5min": "5min", "15min": "15min", "30min": "30min",
+              "1h": "1h", "4h": "4h", "1d": "1D", "1w": "1W"}
+
+
+def load_intraday_bars(symbol: str, *, timeframe: str = "5min", start: str | None = None,
+                       end: str | None = None,
+                       archive: Path | str = DEFAULT_ARCHIVE) -> list[BarEvent]:
+    """Resample the genuine 1-minute archive to an INTRADAY timeframe (default M5 — the primary
+    operational interval per the timeframe amendment). Session-aware: intraday bins divide the
+    trading session evenly and empty overnight/weekend bins are dropped (never aggregated across a
+    gap). ``timeframe`` in {1min,5min,15min,30min,1h,4h,1d,1w}. No synthetic data."""
+    rule = _TF_PANDAS.get(timeframe)
+    if rule is None:
+        raise ValueError(f"unsupported timeframe {timeframe!r}")
+    df = pd.read_csv(_csv_path(symbol, archive), parse_dates=["timestamp"])
+    df = df.set_index("timestamp").sort_index()
+    if start is not None:
+        df = df[df.index >= pd.Timestamp(start, tz="UTC")]
+    if end is not None:
+        df = df[df.index <= pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1)]
+    agg = df.resample(rule, label="left", closed="left").agg(
+        {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}).dropna()
+    bars: list[BarEvent] = []
+    for ts, row in agg.iterrows():
+        bars.append(BarEvent(
+            ts_ns=int(ts.value), open_ticks=int(round(row["open"] * MONEY_SCALE)),
+            high_ticks=int(round(row["high"] * MONEY_SCALE)),
+            low_ticks=int(round(row["low"] * MONEY_SCALE)),
+            close_ticks=int(round(row["close"] * MONEY_SCALE)), volume=int(row["volume"])))
+    return bars
+
+
 def align_bars(symbol_bars: dict, *, extra: dict | None = None):
     """Align multi-symbol daily bars onto the COMMON session calendar (the intersection of
     timestamps every symbol has a bar for), so the backtester steps aligned, equal-length series and
@@ -89,6 +121,19 @@ def load_aligned_daily(symbols, *, start=None, end=None, benchmark=None,
     raw = {s: load_daily_bars(s, start=start, end=end, archive=archive) for s in symbols}
     extra = {benchmark: load_daily_bars(benchmark, start=start, end=end, archive=archive)} \
         if benchmark else None
+    aligned, aligned_extra, _ = align_bars(raw, extra=extra)
+    bench = aligned_extra.get(benchmark) if benchmark else None
+    return aligned, bench
+
+
+def load_aligned_intraday(symbols, *, timeframe="5min", start=None, end=None, benchmark=None,
+                          archive: Path | str = DEFAULT_ARCHIVE):
+    """Load + intraday-resample ``symbols`` (and optional ``benchmark``) to ``timeframe`` (default
+    M5), aligned on the common intraday-bar calendar. Returns ``(symbol_bars, benchmark_bars)``."""
+    raw = {s: load_intraday_bars(s, timeframe=timeframe, start=start, end=end, archive=archive)
+           for s in symbols}
+    extra = ({benchmark: load_intraday_bars(benchmark, timeframe=timeframe, start=start, end=end,
+                                            archive=archive)} if benchmark else None)
     aligned, aligned_extra, _ = align_bars(raw, extra=extra)
     bench = aligned_extra.get(benchmark) if benchmark else None
     return aligned, bench
