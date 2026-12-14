@@ -236,6 +236,23 @@ class MetricsReport:
     def to_dict(self) -> dict:
         return asdict(self)
 
+    def to_certification_metrics(self) -> dict:
+        """Map onto the metrics dict ``cengine.certification.gates.evaluate_gates`` consumes, so ONE
+        analytics engine serves tear-sheet reporting AND the economic promotion gates (no second
+        metrics math). ``max_drawdown`` is signed negative to match the gates' ``abs(...)``;
+        ``net_expectancy`` is this engine's ``expectancy``. ``None`` passes through (the gate treats
+        missing/None as 0.0 and fails that check rather than silently succeeding)."""
+        return {
+            "sharpe": self.sharpe,
+            "sortino": self.sortino,
+            "profit_factor": self.profit_factor,
+            "win_rate": self.win_rate,
+            "max_drawdown": -self.max_drawdown,
+            "net_expectancy": self.expectancy,
+            "total_return": self.total_return,
+            "cagr": self.cagr,
+        }
+
 
 def compute_report(equity, *, periods_per_year: int = 252, risk_free_annual: float = 0.0,
                    years: float | None = None, benchmark_equity=None, trade_pnls=None):

@@ -32,6 +32,21 @@ class EquityRecord:
     def to_dict(self) -> dict:
         return asdict(self)
 
+    def to_account_snapshot_row(self, account_key: str | None = None) -> dict:
+        """Map onto the EXISTING ``account_snapshots`` columns (cengine/persistence/schema.py) so PF
+        equity records persist to the same table as production — no parallel equity schema.
+        ``intraday_pnl_ticks`` maps to unrealized P&L (the intraday mark-to-market component)."""
+        return {
+            "account_key": account_key or self.account_id,
+            "as_of_ns": self.timestamp_ns,
+            "cash_ticks": self.cash_ticks,
+            "buying_power_ticks": (self.buying_power_ticks
+                                   if self.buying_power_ticks is not None else self.cash_ticks),
+            "equity_ticks": self.equity_ticks,
+            "realized_pnl_ticks": self.realized_pnl_ticks,
+            "intraday_pnl_ticks": self.unrealized_pnl_ticks,
+        }
+
 
 @dataclass(frozen=True)
 class BacktestManifest:
