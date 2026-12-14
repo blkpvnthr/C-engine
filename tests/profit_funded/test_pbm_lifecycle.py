@@ -66,3 +66,22 @@ def test_pbm004_long_only_never_shorts():
     k = SimulationKernel(starting_equity_dollars=10_000.0)
     result = k.run(sb, make_pbm004_decider(sb))
     assert result.final_position_shares("AAPL") >= 0   # never negative (no shorts)
+
+
+def test_pbm003_peao_concurrency_cap_limits_open_positions():
+    """PBM-003: a 1-position PEAO policy must prevent PBM-004 from holding multiple simultaneous
+    positions across symbols (equity-conditioned portfolio concurrency)."""
+    from cengine.peao.policy import (
+        EquityConditionedPolicy,
+        MandatoryConstraints,
+        PolicyCoefficients,
+    )
+    one_pos = EquityConditionedPolicy(
+        account_id="t", version=1, created_ns=0,
+        coefficients=PolicyCoefficients(positions_small=1.0, positions_large=1.0),
+        constraints=MandatoryConstraints())
+    sb = {"A": _trend_with_pins(140), "B": _trend_with_pins(140), "C": _trend_with_pins(140)}
+    k = SimulationKernel(starting_equity_dollars=50_000.0)
+    result = k.run(sb, make_pbm004_decider(sb, peao_policy=one_pos, fractionable=True))
+    open_positions = sum(1 for s in sb if result.final_position_shares(s) > 0)
+    assert open_positions <= 1          # concurrency cap honored

@@ -65,6 +65,14 @@ def make_pbm004_decider(symbol_bars: dict, *, policy: UnifiedLifecyclePolicy | N
                                 fractionable=fractionable)
             if dec.action is ActionType.HOLD or dec.quantity is None or dec.quantity.units <= 0:
                 continue
+            # PBM-003: PEAO portfolio concurrency cap — defer a NEW tester entry once the equity-
+            # conditioned max concurrent positions is reached (entry-confidence threshold, exposure
+            # cap and tester sizing are already PEAO-conditioned inside policy.decide).
+            if peao_policy is not None and dec.stage == "tester":
+                cap = peao_policy.resolve(view.equity_ticks / 10_000).max_concurrent_positions
+                open_count = sum(1 for s in symbol_bars if view.has_position(s))
+                if open_count >= cap:
+                    continue
             side = "buy" if dec.action in _BUY else "sell"
             reqs.append(SubmitRequest(sym, side, dec.quantity, order_type="market"))
         return reqs
