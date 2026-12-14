@@ -54,7 +54,8 @@ def synthetic_bars(n: int, base: float, amp: float, drift: float, phase: float) 
 def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: float,
                          symbol_bars: dict, benchmark_bars: list, git_commit: str,
                          created_ns: int, strategy: str = "profit-funded",
-                         data_label: str = "synthetic", notes: str | None = None) -> dict:
+                         data_label: str = "synthetic", notes: str | None = None,
+                         risk_gate=None) -> dict:
     cash = _t(starting_equity_dollars)
     lifecycles = {s: PositionLifecycle(s) for s in symbol_bars}
     sizer = TesterSizer()
@@ -66,6 +67,8 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
     seqs = {s: 0 for s in symbol_bars}
     prior_realized = {s: 0 for s in symbol_bars}  # net realized from completed (closed) campaigns
     bench0 = benchmark_bars[0].close_ticks
+    gating = risk_gate is not None
+    risk_events: list[dict] = []
 
     def _mkt(t):
         return sum(lifecycles[s].ledger.market_exposure_ticks(symbol_bars[s][t].close_ticks)
@@ -74,6 +77,39 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
     def _realized():
         return sum(prior_realized[s] + lifecycles[s].ledger.cumulative_net_realized_ticks
                    for s in symbol_bars)
+
+    def _holdings():
+        out = {}
+        for s in symbol_bars:
+            led_s = lifecycles[s].ledger
+            w = led_s.remaining_quantity.whole_shares_toward_zero()
+            if w:
+                avg = led_s.ordinary_average_cost_ticks
+                out[s] = (w, int(avg) if avg is not None else 0)
+        return out
+
+    def _submit(lc, sym, side, qty, price, bar, t) -> int:
+        """Apply an order, gating EVERY submission through the native RiskEngine when a gate is set.
+        Returns the signed cash delta (0 if skipped/rejected). No order bypasses the gate."""
+        if gating:
+            whole = qty.whole_shares_toward_zero()
+            if whole <= 0:
+                risk_events.append({"ts_ns": bar.ts_ns, "symbol": sym, "side": side,
+                                    "quantity": 0, "accepted": False, "source": "skipped",
+                                    "reason": "sub-share order not gateable (whole-share mode)"})
+                return 0
+            d = risk_gate.evaluate(symbol=sym, side=side, quantity_shares=whole,
+                                   mark_price_ticks=price, now_ns=bar.ts_ns, cash_ticks=cash,
+                                   buying_power_ticks=cash, equity_ticks=cash + _mkt(t),
+                                   holdings=_holdings())
+            risk_events.append({"ts_ns": bar.ts_ns, "symbol": sym, "side": side, "quantity": whole,
+                                "accepted": d.accepted, "source": d.source, "reason": d.reason})
+            if not d.accepted:
+                return 0
+        seqs[sym] += 1
+        lc.apply(Fill(f"{sym}{seqs[sym]}", seqs[sym], side, qty, price))
+        notional = qty.notional_ticks(price)
+        return -notional if side == "buy" else notional
 
     for t in range(n):
         equity_now = cash + _mkt(t)
@@ -94,21 +130,16 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
             last_bar = t == n - 1
 
             if last_bar and led.remaining_quantity.units > 0:
-                qty = led.remaining_quantity
-                seqs[sym] += 1
-                lc.apply(Fill(f"{sym}{seqs[sym]}", seqs[sym], "sell", qty,
-                              fm.market_fill("sell", bar, 0)))
-                cash += qty.notional_ticks(fm.market_fill("sell", bar, 0))
+                cash += _submit(lc, sym, "sell", led.remaining_quantity,
+                                fm.market_fill("sell", bar, 0), bar, t)
             elif led.remaining_quantity.units == 0 and bar.close_ticks > bar.open_ticks:
                 plan = sizer.plan(sym, equity_ticks=equity_now, available_cash_ticks=cash,
-                                  price_ticks=bar.close_ticks, confidence=0.6, fractionable=True)
+                                  price_ticks=bar.close_ticks, confidence=0.6,
+                                  fractionable=not gating)  # whole-share when natively risk-gated
                 if plan.viable and plan.quantity.units > 0:
                     price = fm.market_fill("buy", bar, 0)
-                    notional = plan.quantity.notional_ticks(price)
-                    if cash >= notional:
-                        seqs[sym] += 1
-                        lc.apply(Fill(f"{sym}{seqs[sym]}", seqs[sym], "buy", plan.quantity, price))
-                        cash -= notional
+                    if gating or cash >= plan.quantity.notional_ticks(price):
+                        cash += _submit(lc, sym, "buy", plan.quantity, price, bar, t)
             elif led.remaining_quantity.units > 0:
                 ctx = DecisionContext(mark_price_ticks=bar.close_ticks, tail_loss_fraction=0.2,
                                       expected_return_per_share_ticks=0)
@@ -116,11 +147,8 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
                                        atr_ticks=max(1, bar.high_ticks - bar.low_ticks),
                                        asset_class="large_cap")
                 if rec.accept and rec.action in (ActionType.LIQUIDATE, ActionType.TRIM):
-                    qty = led.remaining_quantity
-                    price = fm.market_fill("sell", bar, 0)
-                    seqs[sym] += 1
-                    lc.apply(Fill(f"{sym}{seqs[sym]}", seqs[sym], "sell", qty, price))
-                    cash += qty.notional_ticks(price)
+                    cash += _submit(lc, sym, "sell", led.remaining_quantity,
+                                    fm.market_fill("sell", bar, 0), bar, t)
 
         mkt = _mkt(t)
         realized = _realized()
@@ -144,5 +172,6 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
     return write_backtest_artifacts(
         out_dir, manifest=manifest,
         configuration={"symbols": list(symbol_bars), "sessions": n,
-                       "starting_equity_dollars": starting_equity_dollars, "data": data_label},
-        records=recorder.records, metrics=report)
+                       "starting_equity_dollars": starting_equity_dollars, "data": data_label,
+                       "native_risk_gated": gating},
+        records=recorder.records, metrics=report, risk_events=risk_events or None)
