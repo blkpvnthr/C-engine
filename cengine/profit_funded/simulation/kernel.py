@@ -107,6 +107,14 @@ class _RuntimeView:
         lc = self._k._ledgers.get(symbol)
         return lc.ledger.remaining_quantity if lc is not None else Quantity.zero()
 
+    def lifecycle(self, symbol: str):
+        """The kernel's PERSISTENT PositionLifecycle for a symbol (created on first access)."""
+        return self._k._ledger(symbol)
+
+    @property
+    def equity_ticks(self) -> int:
+        return self._k._last_equity
+
     @property
     def settled_cash_ticks(self) -> int:
         return self._k._settled
@@ -132,6 +140,7 @@ class SimulationKernel:
         self._order_seq = 0
         self._risk_gate = risk_gate
         self._long_only = long_only
+        self._last_equity = self._settled
 
     # ------------------------------------------------------------------ cash / settlement
     def _available_cash(self) -> int:
@@ -191,7 +200,9 @@ class SimulationKernel:
                     self._reservations.release(order.client_order_id)
                     self._open_orders.pop(order.client_order_id, None)
 
-            # 3. decision step — new orders REST (fill next bar); cancels release immediately
+            # 3. decision step — equity reflects post-fill state at bar t; new orders REST (fill
+            #    next bar, no look-ahead); cancels release immediately.
+            self._last_equity = self._equity_ticks(symbol_bars, t)
             for req in (decide_fn(view, t, None) or []):
                 if req.is_cancel:
                     self._cancel(req.cancel_id)
