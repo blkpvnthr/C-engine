@@ -20,7 +20,7 @@ from fractions import Fraction
 
 from cengine.quantity import QUANTITY_SCALE, Quantity
 
-from .events import Fill
+from .events import COUNTERFACTUAL_ID_PREFIX, Fill
 from .ledger import PositionLedger, _fraction_to_int
 
 
@@ -55,12 +55,16 @@ class DecisionContext:
     equity_ticks: int = 0
     entry_cost_bps: int = 0
     exit_cost_bps: int = 0
+    fixed_cost_ticks: int = 0          # per-transaction fixed cost (e.g. commission)
+    spread_ticks: int = 0              # half-spread / slippage per share on exit
     tail_loss_fraction: float = 0.0
     expected_return_per_share_ticks: int = 0
     opportunity_cost_rate: float = 0.0
     risk_aversion: float = 1.0
     improvement_threshold_ticks: int = 0
     challenger_expected_return_ticks: int = 0
+    challenger_price_ticks: int = 0
+    challenger_quantity: Quantity | None = None
     max_position_weight: float | None = None
 
 
@@ -81,6 +85,7 @@ class ScenarioMetrics:
     opportunity_cost_ticks: int
     profit_giveback_ticks: int
     within_peao_constraints: bool
+    feasible: bool
     decision_score_ticks: int
 
 
@@ -99,25 +104,32 @@ class CounterfactualEvaluator:
     def evaluate(self, ledger: PositionLedger, context: DecisionContext,
                  action: ProposedAction) -> CounterfactualResult:
         hold = self._metrics(ledger, context, transaction_cost=0,
-                             cash_after=context.available_cash_ticks, extra_expected_pnl=0)
+                             cash_after=context.available_cash_ticks, extra_expected_pnl=0,
+                             feasible=True)
 
         if action.action is ActionType.HOLD:
             return CounterfactualResult(action.action, hold, hold, False, "hold baseline")
 
         clone = ledger.clone()
-        txn_cost, cash_after, extra = self._simulate(clone, context, action)
+        txn_cost, cash_after, extra, feasible = self._simulate(clone, context, action)
         projected = self._metrics(clone, context, transaction_cost=txn_cost,
-                                  cash_after=cash_after, extra_expected_pnl=extra)
+                                  cash_after=cash_after, extra_expected_pnl=extra,
+                                  feasible=feasible)
 
         delta = projected.decision_score_ticks - hold.decision_score_ticks
-        improves = (delta - txn_cost - context.improvement_threshold_ticks) > 0
+        improves = (feasible
+                    and (delta - txn_cost - context.improvement_threshold_ticks) > 0)
         rationale = (f"{action.action.value}: Δscore={delta} cost={txn_cost} "
                      f"improves={improves} (not driven by theoretical-average level)")
         return CounterfactualResult(action.action, hold, projected, improves, rationale)
 
     # ------------------------------------------------- simulate on the clone
     def _simulate(self, clone: PositionLedger, ctx: DecisionContext, action: ProposedAction):
-        """Apply the synthetic fill to the clone. Returns (transaction_cost, cash_after, extra)."""
+        """Apply the synthetic fill(s) to the clone.
+
+        Returns ``(transaction_cost, cash_after, extra_expected_pnl, feasible)``. ``feasible`` is
+        False when the action cannot be funded (a buy beyond cash, or a REPLACE whose freed capital
+        cannot cover the challenger)."""
         mark = ctx.mark_price_ticks
         seq = (clone._last_sequence or 0) + 1
         at = action.action
@@ -125,23 +137,38 @@ class CounterfactualEvaluator:
             qty = self._require_qty(action)
             notional = qty.notional_ticks(mark, rounding=ROUND_HALF_UP)
             fee = _bps(notional, ctx.entry_cost_bps)
-            clone.apply(Fill(f"__cf__{seq}", seq, "buy", qty, mark, fee))
-            return fee, ctx.available_cash_ticks - notional - fee, 0
+            feasible = ctx.available_cash_ticks >= notional + fee
+            clone.apply(Fill(f"{COUNTERFACTUAL_ID_PREFIX}{seq}", seq, "buy", qty, mark, fee))
+            return fee, ctx.available_cash_ticks - notional - fee, 0, feasible
         if at is ActionType.TRIM:
             qty = self._require_qty(action)
             notional = qty.notional_ticks(mark, rounding=ROUND_HALF_UP)
             fee = _bps(notional, ctx.exit_cost_bps)
-            clone.apply(Fill(f"__cf__{seq}", seq, "sell", qty, mark, fee))
-            return fee, ctx.available_cash_ticks + notional - fee, 0
+            clone.apply(Fill(f"{COUNTERFACTUAL_ID_PREFIX}{seq}", seq, "sell", qty, mark, fee))
+            return fee, ctx.available_cash_ticks + notional - fee, 0, True
         if at in (ActionType.LIQUIDATE, ActionType.REPLACE):
             qty = clone.remaining_quantity
             if qty.units == 0:
-                return 0, ctx.available_cash_ticks, 0
+                return 0, ctx.available_cash_ticks, 0, True
             notional = qty.notional_ticks(mark, rounding=ROUND_HALF_UP)
-            fee = _bps(notional, ctx.exit_cost_bps)
-            clone.apply(Fill(f"__cf__{seq}", seq, "sell", qty, mark, fee))
-            extra = ctx.challenger_expected_return_ticks if at is ActionType.REPLACE else 0
-            return fee, ctx.available_cash_ticks + notional - fee, extra
+            exit_fee = _bps(notional, ctx.exit_cost_bps)
+            clone.apply(Fill(f"{COUNTERFACTUAL_ID_PREFIX}{seq}", seq, "sell", qty, mark, exit_fee))
+            freed = ctx.available_cash_ticks + notional - exit_fee
+            if at is ActionType.LIQUIDATE:
+                return exit_fee, freed, 0, True
+            # REPLACE: evaluate the challenger acquisition and capital feasibility too.
+            chal_qty = ctx.challenger_quantity
+            if chal_qty is None or chal_qty.units <= 0 or ctx.challenger_price_ticks <= 0:
+                # no challenger specified -> behaves as a liquidation that frees capital
+                return exit_fee, freed, ctx.challenger_expected_return_ticks, True
+            chal_notional = chal_qty.notional_ticks(
+                ctx.challenger_price_ticks, rounding=ROUND_HALF_UP)
+            chal_fee = _bps(chal_notional, ctx.entry_cost_bps)
+            feasible = freed >= chal_notional + chal_fee
+            if not feasible:
+                return exit_fee, freed, 0, False
+            return (exit_fee + chal_fee, freed - chal_notional - chal_fee,
+                    ctx.challenger_expected_return_ticks, True)
         raise ValueError(f"unsupported action {at}")
 
     @staticmethod
@@ -152,16 +179,21 @@ class CounterfactualEvaluator:
 
     # ------------------------------------------------------------- metrics
     def _metrics(self, led: PositionLedger, ctx: DecisionContext, *, transaction_cost: int,
-                 cash_after: int, extra_expected_pnl: int) -> ScenarioMetrics:
+                 cash_after: int, extra_expected_pnl: int, feasible: bool) -> ScenarioMetrics:
         mark = ctx.mark_price_ticks
         qty = led.remaining_quantity
         exposure = led.market_exposure_ticks(mark)
         b = led.theoretical_average
         exec_be = None
-        if b is not None:
+        if b is not None and qty.units > 0:
+            # Price at which liquidating the remainder nets zero total P&L after proportional cost,
+            # per-share spread/slippage and the amortised fixed cost:
+            #   P = (B + spread + fixed/Q) / (1 - prop_rate)
             exit_rate = Fraction(ctx.exit_cost_bps, 10_000)
             if exit_rate != 1:
-                exec_be = _fraction_to_int(b / (1 - exit_rate), ROUND_HALF_UP)
+                qty_shares = Fraction(qty.units, QUANTITY_SCALE)
+                numer = b + ctx.spread_ticks + Fraction(ctx.fixed_cost_ticks) / qty_shares
+                exec_be = _fraction_to_int(numer / (1 - exit_rate), ROUND_HALF_UP)
 
         tail = round(exposure * ctx.tail_loss_fraction)
         qty_shares = Fraction(qty.units, QUANTITY_SCALE)
@@ -188,6 +220,7 @@ class CounterfactualEvaluator:
             opportunity_cost_ticks=opportunity,
             profit_giveback_ticks=led.profit_giveback_ticks,
             within_peao_constraints=within,
+            feasible=feasible,
             decision_score_ticks=score,
         )
 

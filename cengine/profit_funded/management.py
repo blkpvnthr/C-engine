@@ -199,3 +199,12 @@ class ProfitProtectionPolicy:
             return ManagementRecommendation(action.action, qty, cf, True, tuple(reasons))
         return ManagementRecommendation(ActionType.HOLD, None, cf, False,
                                         (*reasons, "hold_beats_protection"))
+
+    def mandatory_protective_exit(self, ledger: PositionLedger, context: DecisionContext,
+                                  *, reason: str) -> ManagementRecommendation:
+        """A MANDATORY risk-driven liquidation. The CTE is run for reporting only — its
+        expected-return estimate can NEVER veto a mandatory reduction (§2 invariant 1). It mirrors,
+        at the recommendation layer, the native C++ RiskEngine's final authority."""
+        cf = self.cte.evaluate(ledger, context, ProposedAction(ActionType.LIQUIDATE))
+        return ManagementRecommendation(ActionType.LIQUIDATE, ledger.remaining_quantity, cf, True,
+                                        ("mandatory_risk_exit", reason))

@@ -16,6 +16,11 @@ from cengine.quantity import Quantity
 # drift-guard test asserts equality so the two can never silently diverge.
 MONEY_SCALE = 10_000
 
+# Reserved event-id prefix for HYPOTHETICAL (counterfactual) fills. An authoritative ledger refuses
+# any event whose id carries this prefix, so a simulated fill can never be mistaken for, or
+# mutate, a confirmed execution. The CTE only ever applies these to non-authoritative clones.
+COUNTERFACTUAL_ID_PREFIX = "__cf__"
+
 
 def _check_int(name: str, value, *, positive: bool = False, non_negative: bool = False) -> None:
     if not isinstance(value, int) or isinstance(value, bool):

@@ -13,7 +13,14 @@ from fractions import Fraction
 
 from cengine.quantity import QUANTITY_SCALE, Quantity
 
-from .events import Dividend, Fill, ResolveQuarantine, Split, UnsupportedCorporateAction
+from .events import (
+    COUNTERFACTUAL_ID_PREFIX,
+    Dividend,
+    Fill,
+    ResolveQuarantine,
+    Split,
+    UnsupportedCorporateAction,
+)
 
 
 class PositionLedger:
@@ -27,6 +34,9 @@ class PositionLedger:
 
     def __init__(self, symbol: str, *, adjusted_data: bool = False) -> None:
         self.symbol = symbol
+        # An authoritative ledger represents real portfolio state and refuses hypothetical
+        # (counterfactual) fills. clone() produces non-authoritative copies for simulation.
+        self._authoritative = True
         # Historical-simulation guard: True means the caller feeds split/dividend-ADJUSTED bars and
         # must not also apply raw corporate-action events (double counting). Enforced in PF10.
         self.adjusted_data = bool(adjusted_data)
@@ -70,6 +80,9 @@ class PositionLedger:
 
     def apply(self, event) -> None:
         """Apply one executed event. Idempotent on ``event_id``; enforces sequence order."""
+        if self._authoritative and str(event.event_id).startswith(COUNTERFACTUAL_ID_PREFIX):
+            raise CounterfactualOnAuthoritativeLedger(
+                f"hypothetical event {event.event_id!r} cannot be applied to a live ledger")
         fingerprint = self._fingerprint(event)
         prior = self._applied.get(event.event_id)
         if prior is not None:
@@ -348,8 +361,11 @@ class PositionLedger:
 
     def clone(self) -> "PositionLedger":
         """A fully independent deep copy — for non-mutating counterfactual simulation (PF4-PF7 CTE).
-        Mutating the clone never affects the original."""
-        return copy.deepcopy(self)
+        Mutating the clone never affects the original. The clone is NON-authoritative, so it accepts
+        hypothetical (counterfactual) fills that the authoritative original refuses."""
+        c = copy.deepcopy(self)
+        c._authoritative = False
+        return c
 
     # ------------------------------------------------------- restart/replay
     def state_snapshot(self) -> dict:
@@ -459,3 +475,7 @@ class CorporateActionError(LedgerError):
 
 class QuarantinedLedger(LedgerError):
     """An exposure-increasing event was applied to a quarantined lifecycle."""
+
+
+class CounterfactualOnAuthoritativeLedger(LedgerError):
+    """A hypothetical (counterfactual) fill was applied to an authoritative ledger."""
