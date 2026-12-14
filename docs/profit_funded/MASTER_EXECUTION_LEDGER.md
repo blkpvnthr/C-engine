@@ -50,7 +50,7 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | AMRL-M01 contracts / STV hierarchy | COMPONENT_VERIFIED | `docs/strategies/STV_HIERARCHY.md`, immutable Pine `STV_SUPERTREND_PINE_REFERENCE.pine` |
 | AMRL-M02 STV-001 deterministic reference | COMPONENT_VERIFIED | `cengine/profit_funded/strategies/stv_supertrend.py` (SuperTrend+Wilder RSI+policy), 8 tests; genuine daily: 4–8 flip+whale entries/symbol/780 bars |
 | STV-002 equity-conditioned | NOT_STARTED | — |
-| STV-003 profit-funded adaptive (SuperTrend→UnifiedLifecyclePolicy confidence) | NOT_STARTED | next: bridge over persistent kernel |
+| STV-003 profit-funded adaptive (SuperTrend→UnifiedLifecyclePolicy confidence) | COMPONENT_VERIFIED | `strategies/stv_lifecycle.py` make_stv003_decider; 2 tests; genuine $821→6 fills/$931.83, $10k→9 fills/$10,523.67 (native-gated; no economic claim) |
 | STV-004 Bayesian / STV-005 Meta-RL | NOT_STARTED | gated on PF8.1 admission / PF11 |
 | AMRL-M06 certified RL env (Gymnasium) | NOT_STARTED | gated on §33 admission (kernel validated) |
 
