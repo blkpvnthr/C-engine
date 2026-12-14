@@ -9,6 +9,14 @@ See ``docs/profit_funded/PF1_ACCOUNTING_DESIGN.md``.
 """
 from __future__ import annotations
 
+from .bayesian import (
+    BayesianLifecycleForecaster,
+    DirichletRegime,
+    ForecastNotAdmitted,
+    LifecycleForecast,
+    StudentTReturn,
+    forecast_to_context,
+)
 from .counterfactual import (
     ActionType,
     CounterfactualEvaluator,
@@ -27,6 +35,7 @@ from .events import (
     Split,
     UnsupportedCorporateAction,
 )
+from .forecast_validation import ValidationReport, validate_forecaster
 from .ledger import (
     AccountingInvariantViolation,
     ConflictingDuplicateEvent,
@@ -53,7 +62,7 @@ from .management import (
     ScalingPolicy,
 )
 
-PF_VERSION = "pf7"
+PF_VERSION = "pf8"
 
 __all__ = [
     "MONEY_SCALE",
@@ -81,6 +90,14 @@ __all__ = [
     "ReloadingPolicy",
     "ProfitProtectionPolicy",
     "ManagementRecommendation",
+    "BayesianLifecycleForecaster",
+    "DirichletRegime",
+    "StudentTReturn",
+    "LifecycleForecast",
+    "forecast_to_context",
+    "ForecastNotAdmitted",
+    "validate_forecaster",
+    "ValidationReport",
     "LedgerError",
     "OversellError",
     "LifecycleClosed",
