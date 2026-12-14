@@ -58,10 +58,14 @@ STATE = RuntimeState()
 class NativeRiskAdapter:
     policy_version = "cengine-native-v1"
 
-    def __init__(self, state: RuntimeState = STATE) -> None:
+    def __init__(self, state: RuntimeState = STATE, clock=time.time_ns) -> None:
         self.state = state
         self.engine = native.RiskEngine()
         self._lock = RLock()
+        # Decision-time source. Default = wall clock (production behavior, unchanged). A backtester
+        # injects a SIMULATION clock so the native staleness check runs against the bar's timestamp,
+        # not wall time, so historical replay reuses the SAME native RiskEngine.
+        self._clock = clock
 
     def evaluate(self, intent: OrderIntent) -> RiskDecision:
         with self._lock:
@@ -69,7 +73,7 @@ class NativeRiskAdapter:
 
     def _evaluate_locked(self, intent: OrderIntent) -> RiskDecision:
         quote = self.state.quotes.get(intent.symbol)
-        decided_ns = time.time_ns()
+        decided_ns = self._clock()
         if quote is None:
             return RiskDecision(
                 False,
