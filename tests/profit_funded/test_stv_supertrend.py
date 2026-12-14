@@ -31,7 +31,7 @@ def test_supertrend_flips_up_on_sustained_rally():
     ups = [92, 96, 101, 107, 114]
     dirs = []
     px = 100.0
-    for i, c in enumerate(downs + ups):
+    for c in downs + ups:
         h, lo = c + 0.5, c - 0.5
         dirs.append(st.update(int(h * MS), int(lo * MS), int(c * MS)))
         px = c
@@ -81,7 +81,7 @@ def _rally(n, start, step):
 def test_entry_requires_flip_and_whale_volume():
     cfg = STVConfig(atr_len=3, factor=2.0, vol_len=5, vol_mult=1.0)
     pol = STV001Reference(cfg)
-    # feed a decline then a rally; entry signal only on the up-flip bar with volume > avg on an up-bar
+    # feed a decline then a rally; entry only on the up-flip bar with whale volume on an up-bar
     entries = []
     bars = _rally(4, 100, -2) + _rally(6, 92, 3)
     for i, b in enumerate(bars):

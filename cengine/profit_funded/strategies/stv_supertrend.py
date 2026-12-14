@@ -8,7 +8,7 @@ the initialization point for STV-002+ (equity-conditioned / profit-funded / Baye
 TradingView vs C-Engine execution semantics (documented differences, directive §5):
 - SuperTrend uses the canonical TradingView ``ta.supertrend`` recursion with Wilder ATR (``ta.atr``
   = RMA of true range). Direction is -1 in an uptrend (support/``up`` band active) and +1 in a
-  downtrend — matching the Pine ``dir < 0`` long convention. ``flipLong`` = ``dir < 0 and dir[1] >= 0``.
+  downtrend — matching the Pine ``dir < 0`` long convention. ``flipLong`` = flip into an uptrend.
 - Pine ``strategy.exit`` fills TP limits / the shared stop INTRABAR. The reference models this
   conservatively bar-by-bar: within a bar the STOP is evaluated against the low BEFORE the TP ladder
   against the high (worst-case ordering), so a bar that spans both the stop and a TP is treated as a
