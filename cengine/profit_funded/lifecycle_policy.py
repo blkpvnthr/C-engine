@@ -1,0 +1,274 @@
+"""§1/§2/§4 — the unified adaptive profit-funded lifecycle policy.
+
+A single, recommendation-only decision function that ORCHESTRATES the existing profit-funded
+components into the complete lifecycle the directive enumerates:
+
+    discover → tester entry → confirm/scale → harvest → retain core → monitor pullback →
+    reload → recover capital → reduce → protect profit → liquidate → replace → retain cash
+
+It reuses — and never reconstructs — :class:`TesterSizer` (PF3), :class:`CounterfactualEvaluator`
+(CTE), :class:`ScalingPolicy` (PF4), :class:`HarvestingPolicy` (PF5), :class:`ReloadingPolicy`
+(PF6) and :class:`ProfitProtectionPolicy` (PF7). Every discretionary action is CTE-gated on expected
+NET outcome (never on the theoretical-average level); a mandatory risk exit is evaluated FIRST and
+can never be vetoed by the CTE (§4 invariant). The policy submits no orders and never touches the
+native C++ RiskEngine — it returns a :class:`LifecycleDecision` that the simulation / paper / live
+layers put through the authoritative risk gate and ledger. The same intelligence is intended for
+eventual paper and live operation; this is not a backtesting-only substitute.
+
+Holding/exit timing is driven by the supplied statistical signals (momentum persistence, forecast
+persistence, extension/exhaustion, retracement, structural deterioration, opportunity cost) — never
+by an arbitrary end-of-day rule, and actions are never forced merely to demonstrate they occur.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from cengine.quantity import Quantity
+
+from .counterfactual import (
+    ActionType,
+    CounterfactualEvaluator,
+    CounterfactualResult,
+    DecisionContext,
+    ProposedAction,
+)
+from .lifecycle_state import PositionLifecycle
+from .management import (
+    HarvestingPolicy,
+    ManagementRecommendation,
+    ProfitProtectionPolicy,
+    ReloadingPolicy,
+    ScalingPolicy,
+)
+from .sizing import TesterSizer
+
+
+@dataclass(frozen=True)
+class MarketInputs:
+    """Per-(symbol, bar) statistical intelligence (§7). All money is integer money-ticks. Defaults
+    are deliberately inert so a quiet bar triggers nothing."""
+
+    mark_price_ticks: int
+    peak_price_ticks: int = 0
+    atr_ticks: int = 0
+    confidence: float = 0.0                       # entry/opportunity score in [0, 1]
+    # scaling evidence (PF4)
+    momentum_persistence: float = 0.0
+    posterior_improved: bool = False
+    forecast_uncertainty: float = 0.0
+    # harvesting evidence (PF5)
+    price_extension: float = 0.0
+    momentum_exhaustion: float = 0.0
+    pullback_probability: float = 0.0
+    # reloading evidence (PF6)
+    retracement_depth: float = 0.0
+    structural_deterioration: bool = False
+    reload_ready: bool = False                    # a temporary retracement worth reloading
+    # economics / risk
+    expected_return_per_share_ticks: int = 0
+    tail_loss_fraction: float = 0.0
+    opportunity_cost_rate: float = 0.0
+    # mandatory risk directive from the risk layer (never CTE-vetoable)
+    mandatory_exit_reason: str | None = None
+    asset_class: str = "large_cap"
+
+
+@dataclass(frozen=True)
+class ReplacementOpportunity:
+    """A superior candidate to rotate into (§2 'replace'). ``expected_return_ticks`` is the expected
+    forward P&L from redeploying the freed capital into this challenger."""
+
+    symbol: str
+    price_ticks: int
+    quantity: Quantity
+    expected_return_ticks: int
+    is_superior: bool = False
+
+
+@dataclass(frozen=True)
+class AccountInputs:
+    """Account-level cash/equity/cost inputs. PEAO (§5) conditions the policy config on equity; this
+    carries the per-decision economic state."""
+
+    available_cash_ticks: int
+    equity_ticks: int
+    entry_cost_bps: int = 0
+    exit_cost_bps: int = 0
+    spread_ticks: int = 0
+    fixed_cost_ticks: int = 0
+    risk_aversion: float = 1.0
+    improvement_threshold_ticks: int = 0
+    max_position_weight: float | None = None
+
+
+@dataclass(frozen=True)
+class LifecyclePolicyConfig:
+    """Tunable lifecycle shape. Equity-agnostic defaults (no performance claim); PEAO conditions
+    these on portfolio equity (§5) and PF8.1/PF11 refine the signal inputs."""
+
+    min_entry_confidence: float = 0.5
+    tester_confidence_scale: float = 1.0
+    scale_add_fraction: float = 0.5               # add this fraction of current qty on confirmation
+    harvest_fraction: float = 0.5                 # harvest this fraction (capped by PF5 core floor)
+    reload_fraction: float = 0.5                  # reload this fraction of current qty
+
+
+@dataclass(frozen=True)
+class LifecycleDecision:
+    """One recommendation. ``stage`` names the lifecycle step that fired. ``signals`` are optional
+    lifecycle-state annotations (``reload_arm`` etc.) the caller may apply alongside the fill."""
+
+    action: ActionType
+    stage: str
+    quantity: Quantity | None = None
+    recommendation: ManagementRecommendation | None = None
+    counterfactual: CounterfactualResult | None = None
+    rationale: str = ""
+    mandatory: bool = False
+    replacement: ReplacementOpportunity | None = None
+    signals: tuple[str, ...] = field(default_factory=tuple)
+
+
+class UnifiedLifecyclePolicy:
+    """Composes the existing profit-funded policies into the complete lifecycle decision."""
+
+    def __init__(self, *, sizer: TesterSizer | None = None,
+                 cte: CounterfactualEvaluator | None = None,
+                 scaling: ScalingPolicy | None = None,
+                 harvesting: HarvestingPolicy | None = None,
+                 reloading: ReloadingPolicy | None = None,
+                 protection: ProfitProtectionPolicy | None = None,
+                 config: LifecyclePolicyConfig | None = None) -> None:
+        self.cte = cte or CounterfactualEvaluator()
+        self.sizer = sizer or TesterSizer()
+        self.scaling = scaling or ScalingPolicy(self.cte)
+        self.harvesting = harvesting or HarvestingPolicy(self.cte)
+        self.reloading = reloading or ReloadingPolicy(self.cte)
+        self.protection = protection or ProfitProtectionPolicy(self.cte)
+        self.config = config or LifecyclePolicyConfig()
+
+    def _context(self, market: MarketInputs, account: AccountInputs) -> DecisionContext:
+        return DecisionContext(
+            mark_price_ticks=market.mark_price_ticks,
+            available_cash_ticks=account.available_cash_ticks,
+            equity_ticks=account.equity_ticks,
+            entry_cost_bps=account.entry_cost_bps,
+            exit_cost_bps=account.exit_cost_bps,
+            fixed_cost_ticks=account.fixed_cost_ticks,
+            spread_ticks=account.spread_ticks,
+            tail_loss_fraction=market.tail_loss_fraction,
+            expected_return_per_share_ticks=market.expected_return_per_share_ticks,
+            opportunity_cost_rate=market.opportunity_cost_rate,
+            risk_aversion=account.risk_aversion,
+            improvement_threshold_ticks=account.improvement_threshold_ticks,
+            max_position_weight=account.max_position_weight,
+        )
+
+    def decide(self, *, lifecycle: PositionLifecycle, market: MarketInputs,
+               account: AccountInputs, fractionable: bool | None = None,
+               opportunity: ReplacementOpportunity | None = None) -> LifecycleDecision:
+        led = lifecycle.ledger
+        ctx = self._context(market, account)
+
+        # ---- flat: discover + construct a viable tester, else retain cash --------------------
+        if led.remaining_quantity.units == 0:
+            return self._entry(lifecycle, market, account, fractionable)
+
+        # ---- holding: MANDATORY risk exit first — never CTE-vetoable (§4) --------------------
+        if market.mandatory_exit_reason:
+            rec = self.protection.mandatory_protective_exit(
+                led, ctx, reason=market.mandatory_exit_reason)
+            return LifecycleDecision(
+                ActionType.LIQUIDATE, "mandatory_exit", led.remaining_quantity, rec,
+                rec.counterfactual, f"mandatory: {market.mandatory_exit_reason}", mandatory=True)
+
+        # ---- discretionary, priority order; each delegates to the real CTE-gated policy ------
+        prot = self.protection.evaluate(
+            led, ctx, peak_price_ticks=market.peak_price_ticks or market.mark_price_ticks,
+            atr_ticks=max(1, market.atr_ticks), asset_class=market.asset_class)
+        if prot.accept:
+            return self._from_rec("protect", prot)
+
+        harv = self.harvesting.evaluate(
+            led, ctx, price_extension=market.price_extension,
+            momentum_exhaustion=market.momentum_exhaustion,
+            pullback_probability=market.pullback_probability,
+            harvest_fraction=self.config.harvest_fraction)
+        if harv.accept:
+            return self._from_rec("harvest", harv)
+
+        add_qty = self._fraction_qty(led.remaining_quantity, self.config.scale_add_fraction)
+        if add_qty.units > 0:
+            scale = self.scaling.evaluate(
+                led, ctx, add_quantity=add_qty,
+                momentum_persistence=market.momentum_persistence,
+                posterior_improved=market.posterior_improved,
+                forecast_uncertainty=market.forecast_uncertainty)
+            if scale.accept:
+                return self._from_rec("scale", scale)
+
+        if market.reload_ready:
+            reload_qty = self._fraction_qty(led.remaining_quantity, self.config.reload_fraction)
+            if reload_qty.units > 0:
+                rl = self.reloading.evaluate(
+                    led, ctx, reload_quantity=reload_qty,
+                    retracement_depth=market.retracement_depth,
+                    structural_deterioration=market.structural_deterioration)
+                if rl.accept:
+                    return self._from_rec("reload", rl, signals=("reload_arm",))
+
+        if opportunity is not None and opportunity.is_superior:
+            rep = self._replace(led, ctx, opportunity)
+            if rep is not None:
+                return rep
+
+        return LifecycleDecision(ActionType.HOLD, "hold", None, None, None,
+                                 "no triggered action — retain core exposure")
+
+    # ------------------------------------------------------------------ helpers
+    def _entry(self, lifecycle, market, account, fractionable) -> LifecycleDecision:
+        if market.confidence < self.config.min_entry_confidence:
+            return LifecycleDecision(ActionType.HOLD, "retain_cash", None, None, None,
+                                     f"confidence {market.confidence:.2f} below entry threshold")
+        plan = self.sizer.plan(
+            lifecycle.symbol, equity_ticks=account.equity_ticks,
+            available_cash_ticks=account.available_cash_ticks,
+            price_ticks=market.mark_price_ticks,
+            confidence=market.confidence * self.config.tester_confidence_scale,
+            forecast_uncertainty=market.forecast_uncertainty,
+            fractionable=fractionable)
+        if not (plan.viable and plan.quantity.units > 0):
+            return LifecycleDecision(ActionType.HOLD, "not_viable", None, None, None,
+                                     plan.reason or "tester plan non-viable")
+        return LifecycleDecision(ActionType.ADD, "tester", plan.quantity, None, None,
+                                 f"tester entry {plan.quantity} @ {market.mark_price_ticks}")
+
+    def _replace(self, led, ctx, opp: ReplacementOpportunity) -> LifecycleDecision | None:
+        rctx = DecisionContext(
+            mark_price_ticks=ctx.mark_price_ticks, available_cash_ticks=ctx.available_cash_ticks,
+            equity_ticks=ctx.equity_ticks, entry_cost_bps=ctx.entry_cost_bps,
+            exit_cost_bps=ctx.exit_cost_bps, fixed_cost_ticks=ctx.fixed_cost_ticks,
+            spread_ticks=ctx.spread_ticks, tail_loss_fraction=ctx.tail_loss_fraction,
+            expected_return_per_share_ticks=ctx.expected_return_per_share_ticks,
+            opportunity_cost_rate=ctx.opportunity_cost_rate, risk_aversion=ctx.risk_aversion,
+            improvement_threshold_ticks=ctx.improvement_threshold_ticks,
+            challenger_expected_return_ticks=opp.expected_return_ticks,
+            challenger_price_ticks=opp.price_ticks, challenger_quantity=opp.quantity,
+            max_position_weight=ctx.max_position_weight)
+        cf = self.cte.evaluate(led, rctx, ProposedAction(ActionType.REPLACE))
+        if cf.improves:
+            return LifecycleDecision(ActionType.REPLACE, "replace", led.remaining_quantity, None,
+                                     cf, f"rotate into {opp.symbol}: {cf.rationale}",
+                                     replacement=opp)
+        return None
+
+    @staticmethod
+    def _fraction_qty(remaining: Quantity, fraction: float) -> Quantity:
+        units = int(remaining.units * fraction)
+        return Quantity.from_units(units) if units > 0 else Quantity.zero()
+
+    @staticmethod
+    def _from_rec(stage: str, rec: ManagementRecommendation,
+                  signals: tuple[str, ...] = ()) -> LifecycleDecision:
+        return LifecycleDecision(rec.action, stage, rec.quantity, rec, rec.counterfactual,
+                                 " / ".join(rec.reasons), signals=signals)
