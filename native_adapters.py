@@ -73,11 +73,22 @@ class NativeRiskAdapter:
         # not wall time, so historical replay reuses the SAME native RiskEngine.
         self._clock = clock
 
-    def evaluate(self, intent: OrderIntent) -> RiskDecision:
-        with self._lock:
-            return self._evaluate_locked(intent)
+    def evaluate(self, intent: OrderIntent, *, fractional_quantity=None,
+                 position_nanos: int | None = None) -> RiskDecision:
+        """Evaluate an order through the native RiskEngine.
 
-    def _evaluate_locked(self, intent: OrderIntent) -> RiskDecision:
+        ``fractional_quantity`` (a :class:`~cengine.quantity.Quantity`), when given, submits the
+        order through the native FIXED-POINT fractional contract (RiskRequest.quantity_nanos +
+        position_nanos + long_only) — the certified fractional path, not the provisional notional-
+        equivalent device. Whole-share callers (``fractional_quantity is None``) are byte-identical.
+        FAIL-CLOSED: if the installed native extension lacks the fractional contract, a fractional
+        order is REJECTED rather than silently downgraded."""
+        with self._lock:
+            return self._evaluate_locked(intent, fractional_quantity=fractional_quantity,
+                                         position_nanos=position_nanos)
+
+    def _evaluate_locked(self, intent: OrderIntent, *, fractional_quantity=None,
+                         position_nanos: int | None = None) -> RiskDecision:
         quote = self.state.quotes.get(intent.symbol)
         decided_ns = self._clock()
         if quote is None:
@@ -100,6 +111,13 @@ class NativeRiskAdapter:
         request.symbol = intent.symbol
         request.side = native.Side.BUY if intent.side is Side.BUY else native.Side.SELL
         request.quantity = intent.quantity
+        fractional = fractional_quantity is not None
+        if fractional and not hasattr(request, "quantity_nanos"):
+            # FAIL CLOSED: native extension predates the fractional contract — never downgrade.
+            return RiskDecision(
+                False, self._decision_id(intent), self.policy_version, decided_ns,
+                "native fractional contract unavailable (quantity_nanos) — fractional order "
+                "rejected (fail-closed)")
         request.price_ticks = intent.limit_price_ticks or (
             quote.ask_price_ticks if intent.side is Side.BUY else quote.bid_price_ticks
         )
@@ -113,9 +131,19 @@ class NativeRiskAdapter:
             market.last_ticks = trade.price_ticks
         request.market = market
         native_account = native.RiskAccountState()
-        native_account.position = self.state.reservations.projected_position(
+        projected_whole = self.state.reservations.projected_position(
             intent.symbol, self.state.positions.quantity(intent.symbol)
         )
+        native_account.position = projected_whole
+        if fractional:
+            # exact fixed-point position (nano-units); caller may supply it, else derive from the
+            # whole-share projection. The native engine then projects position in nano-units.
+            native_account.position_nanos = (
+                position_nanos if position_nanos is not None
+                else projected_whole * 1_000_000_000)
+            request.quantity = 0
+            request.quantity_nanos = int(fractional_quantity.units)
+            request.long_only = self.long_only
         native_account.cash_ticks = account.cash_ticks
         native_account.buying_power_ticks = account.buying_power_ticks
         native_account.gross_exposure_ticks = self.state.reservations.gross_notional_ticks()
@@ -164,7 +192,9 @@ class NativeRiskAdapter:
         )
         request.open_orders = open_state
         request.now_ns = max(intent.created_ns, quote.received_ns, decided_ns)
-        if self.long_only:
+        if self.long_only and not fractional:
+            # whole-share long-only (shared Python invariant). Fractional orders enforce long-only
+            # natively (request.long_only set above) at exact nano-unit granularity.
             from cengine.long_only import long_only_violation
             violation = long_only_violation(
                 side_is_buy=intent.side is Side.BUY, quantity=intent.quantity,
@@ -181,7 +211,9 @@ class NativeRiskAdapter:
             result.message,
             intent.quantity if result.accepted else None,
         )
-        if decision.approved:
+        # Reserve the whole-share component (exact fractional-reservation accounting is Workstream A
+        # §3). A pure sub-share order has no whole part to reserve here.
+        if decision.approved and intent.quantity > 0:
             self.state.reservations.reserve(
                 RiskReservation(
                     intent.client_order_id,

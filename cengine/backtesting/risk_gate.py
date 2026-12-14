@@ -42,30 +42,15 @@ class SimulatedRiskGate:
 
         ``quote_age_ns`` is how far the quote lags the clock (native rejects stale data).
 
-        ``fractional_quantity`` (a :class:`~cengine.quantity.Quantity`), when supplied, gates a
-        FRACTIONAL order whose share count is not a whole number. The native RiskEngine accepts only
-        integer-share intents, so the order is gated by its EXACT notional: a single-share intent
-        priced at the fractional notional (``quantity * mark_price``). This is sound and
-        conservative — buying-power, exposure, staleness and price-collar checks operate on the true
-        fractional notional and the true quote-relative price — and it NEVER reconstructs the risk
-        logic; the native engine remains the sole authority. It is a SIMULATION modeling device
-        (production fractional order integration is separate, M11.4); the returned decision records
-        the real symbol/side while the native evaluation uses the notional-equivalent intent."""
+        ``fractional_quantity`` (a :class:`~cengine.quantity.Quantity`), when supplied, submits the
+        order through the native FIXED-POINT fractional contract (RiskRequest.quantity_nanos) — the
+        certified fractional path. The native C++ RiskEngine remains the sole authority; this no
+        longer uses the provisional one-share notional-equivalent device. FAIL-CLOSED: the adapter
+        rejects the order if the installed native extension lacks the fractional contract."""
         holdings = holdings or {}
         if not self.available:
             return RiskGateDecision(
                 False, "native risk authority unavailable", "native_unavailable")
-
-        # Fractional orders: gate by exact notional via a 1-share notional-equivalent intent.
-        if fractional_quantity is not None:
-            notional_ticks = fractional_quantity.notional_ticks(mark_price_ticks)
-            if notional_ticks <= 0:
-                return RiskGateDecision(False, "fractional notional rounds to zero", "native")
-            return self.evaluate(
-                symbol=symbol, side=side, quantity_shares=1, mark_price_ticks=notional_ticks,
-                now_ns=now_ns, cash_ticks=cash_ticks, buying_power_ticks=buying_power_ticks,
-                equity_ticks=equity_ticks, holdings=holdings, spread_ticks=spread_ticks,
-                quote_age_ns=quote_age_ns)
 
         from cengine.portfolio import AccountSnapshot, BrokerPosition
         from market_data.alpaca_stream import QuoteEvent
@@ -95,10 +80,20 @@ class SimulatedRiskGate:
         # long_only=True engages the SHARED structural invariant inside the real adapter (not a
         # simulation-only check), so historical/paper/live enforce it identically.
         adapter = self._NativeRiskAdapter(state, clock=lambda: now_ns, long_only=True)
-        decision = adapter.evaluate(OrderIntent(
-            symbol=symbol, side=Side.BUY if side == "buy" else Side.SELL, quantity=quantity_shares,
+        # Whole-share order quantity for the intent (reservation / order-id); a fractional order
+        # additionally carries its exact nano-unit size through the native contract below.
+        intent_qty = (fractional_quantity.whole_shares_toward_zero()
+                      if fractional_quantity is not None else quantity_shares)
+        intent = OrderIntent(
+            symbol=symbol, side=Side.BUY if side == "buy" else Side.SELL, quantity=intent_qty,
             order_type=OrderType.MARKET, time_in_force=TimeInForce.DAY, created_ns=now_ns,
-            client_order_id=f"sim-{symbol}-{side}-{quantity_shares}-{now_ns}", strategy_id=""))
+            client_order_id=f"sim-{symbol}-{side}-{quantity_shares}-{now_ns}", strategy_id="")
+        if fractional_quantity is not None:
+            held_whole = holdings.get(symbol, (0, 0))[0]
+            decision = adapter.evaluate(intent, fractional_quantity=fractional_quantity,
+                                        position_nanos=int(held_whole) * 1_000_000_000)
+        else:
+            decision = adapter.evaluate(intent)
         source = "structural_long_only" if decision.reason.startswith("long-only") else "native"
         return RiskGateDecision(bool(decision.approved), decision.reason, source,
                                 decision.approved_quantity)

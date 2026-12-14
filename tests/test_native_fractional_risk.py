@@ -100,3 +100,53 @@ def test_fractional_notional_fits_buying_power_accepts():
     # 0.5 share @ $100 = $50, buying power $100 -> accepted
     d = _eval(quantity_nanos=SCALE // 2, buying_power=100 * (P // 100))
     assert d.accepted
+
+
+# ----------------------------------------------- §2 randomized differential + edge-case audit
+def test_randomized_wholeshare_vs_nanos_parity():
+    import random
+    rng = random.Random(20261214)
+    for _ in range(400):
+        qty = rng.randint(1, 5000)
+        price = rng.randint(1, 5_000_000)
+        pos = rng.randint(-2000, 2000)
+        bp = rng.randint(0, 10 ** 12)
+        whole = _eval(quantity=qty, position=pos, buying_power=bp, price=price,
+                      order_id=rng.randint(1, 10 ** 9))
+        nanos = _eval(quantity_nanos=qty * SCALE, position_nanos=pos * SCALE, buying_power=bp,
+                      price=price, order_id=rng.randint(1, 10 ** 9))
+        # identical economic decision + exact nanos mirror of projected position
+        assert whole.accepted == nanos.accepted, (qty, price, pos, bp)
+        assert whole.calculated_notional_ticks == nanos.calculated_notional_ticks
+        assert whole.projected_position_nanos == nanos.projected_position_nanos
+
+
+def test_conflicting_fields_nanos_takes_precedence():
+    # both quantity and quantity_nanos set -> nanos is authoritative (documented contract)
+    d = _eval(quantity=10, quantity_nanos=SCALE // 2)   # nanos = 0.5 share
+    assert d.accepted
+    assert d.projected_position_nanos == SCALE // 2     # 0.5, not 10
+
+
+def test_zero_both_fields_rejected():
+    d = _eval(quantity=0, quantity_nanos=0)
+    assert not d.accepted and "quantity must be positive" in d.message.lower()
+
+
+def test_negative_nanos_rejected():
+    d = _eval(quantity_nanos=-SCALE)
+    assert not d.accepted
+
+
+def test_overflow_quantity_is_rejected_not_ub():
+    # astronomically large nano quantity * price must reject on overflow, never wrap
+    d = _eval(quantity_nanos=(1 << 62), price=P)
+    assert not d.accepted
+
+
+def test_conservative_notional_rounding():
+    # 0.3333... shares: notional = floor(qty_nanos * price / 1e9), never rounded up
+    third = SCALE // 3            # 333_333_333 nanos
+    d = _eval(quantity_nanos=third, price=P, buying_power=10 ** 12)
+    assert d.accepted
+    assert d.calculated_notional_ticks == (third * P) // SCALE   # floor, conservative
