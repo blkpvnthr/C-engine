@@ -36,6 +36,8 @@ class GatewaySettings:
     # Auth — Supabase JWT verification (mirrors finance_model/security/supabase_jwt.py).
     supabase_url: str = ""
     supabase_anon_key: str = ""
+    supabase_url_2: str = ""        # optional 2nd identity project (GLACIAL)
+    supabase_anon_key_2: str = ""
     dev_allow_anon: bool = False  # local-tunnel dev only; fatal to combine with public bind
     token_cache_ttl_s: float = 300.0
     # Verified users whose email is in this set get all configured accounts + READ/ADMIN.
@@ -55,6 +57,16 @@ class GatewaySettings:
     @property
     def public_bind(self) -> bool:
         return self.host not in {"127.0.0.1", "localhost", "::1"}
+
+    @property
+    def identity_projects(self) -> tuple[tuple[str, str], ...]:
+        """Ordered Supabase identity projects to verify tokens against (first match wins)."""
+        out: list[tuple[str, str]] = []
+        if self.supabase_url and self.supabase_anon_key:
+            out.append((self.supabase_url, self.supabase_anon_key))
+        if self.supabase_url_2 and self.supabase_anon_key_2:
+            out.append((self.supabase_url_2, self.supabase_anon_key_2))
+        return tuple(out)
 
     def validate(self) -> None:
         if self.dev_allow_anon and self.public_bind:
@@ -83,6 +95,8 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> GatewaySettings:
         accounts=accounts,
         supabase_url=env.get("CENGINE_GATEWAY_SUPABASE_URL", "").strip(),
         supabase_anon_key=env.get("CENGINE_GATEWAY_SUPABASE_ANON_KEY", "").strip(),
+        supabase_url_2=env.get("CENGINE_GATEWAY_SUPABASE_URL_2", "").strip(),
+        supabase_anon_key_2=env.get("CENGINE_GATEWAY_SUPABASE_ANON_KEY_2", "").strip(),
         dev_allow_anon=_truthy(env.get("CENGINE_GATEWAY_DEV_ALLOW_ANON")),
         token_cache_ttl_s=float(env.get("CENGINE_GATEWAY_TOKEN_TTL_S", "300")),
         allowed_origins=_csv(env.get("CENGINE_GATEWAY_ALLOWED_ORIGINS")),

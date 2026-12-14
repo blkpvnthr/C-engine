@@ -24,7 +24,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from opsgateway.app import create_app
 from opsgateway.auth import Principal, _TokenVerifier, _token_exp
-from opsgateway.config import GatewaySettings
+from opsgateway.config import GatewaySettings, load_settings
 from opsgateway.permissions import Permission
 
 
@@ -310,3 +310,25 @@ def test_redaction_strips_keys_tokens_jwts():
     assert "sk_secret_value" not in redact("secret_key: sk_secret_value")
     jwt = mint("owner")
     assert jwt not in redact(f"authorization: Bearer {jwt}")
+
+
+# --------------------------------------------------------- multi-project config
+
+def test_identity_projects_lists_both_when_second_configured():
+    s = load_settings({
+        "CENGINE_GATEWAY_SUPABASE_URL": "https://aibxl.supabase.co",
+        "CENGINE_GATEWAY_SUPABASE_ANON_KEY": "anon-aibxl",
+        "CENGINE_GATEWAY_SUPABASE_URL_2": "https://glacial.supabase.co",
+        "CENGINE_GATEWAY_SUPABASE_ANON_KEY_2": "anon-glacial",
+    })
+    assert s.identity_projects == (
+        ("https://aibxl.supabase.co", "anon-aibxl"),
+        ("https://glacial.supabase.co", "anon-glacial"),
+    )
+
+def test_identity_projects_single_when_second_absent():
+    s = load_settings({
+        "CENGINE_GATEWAY_SUPABASE_URL": "https://aibxl.supabase.co",
+        "CENGINE_GATEWAY_SUPABASE_ANON_KEY": "anon-aibxl",
+    })
+    assert s.identity_projects == (("https://aibxl.supabase.co", "anon-aibxl"),)
