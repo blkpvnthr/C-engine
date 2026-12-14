@@ -1969,12 +1969,17 @@ class MarketEngine:
                 "reconciliation": "ok"}
 
     def _warmup_priority_inputs(self) -> dict:
-        """Priority groups for the warm-up scheduler: positions and pending orders
-        FIRST (so protected instruments always have history), then references,
-        actionable (canonical), and preliminary (scanner) candidates. The scheduler
-        appends the remaining master universe after these."""
+        """Priority groups for the warm-up scheduler: feed-quarantined (gapped) symbols
+        and positions/pending orders FIRST (so protected instruments always have
+        history and a mid-session gap is refilled promptly), then references, actionable
+        (canonical), and preliminary (scanner) candidates. The scheduler appends the
+        remaining master universe after these (all deduplicated by ``prioritize``)."""
         positions = list(getattr(self.portfolio, "symbols", lambda: [])() or []) \
             if self.portfolio is not None else []
+        # M3: a symbol feed-quarantined by a live SIP gap has a hole in its recent
+        # history; put it at the very front so the next bounded warm-up batch refills it.
+        gapped = sorted(self._feed_quarantined_symbols)
+        positions = gapped + positions
         try:
             pending = list(self.order_manager.open_orders() or [])
         except Exception:  # noqa: BLE001
@@ -2714,6 +2719,16 @@ class MarketEngine:
                     "feed stays up for other symbols",
                     qkey,
                 )
+                # M3: schedule a bounded, off-hot-path SIP REST backfill of the gap by
+                # invalidating the symbol in the already-running continuous warm-up
+                # scheduler (reuses the proven REST ingest + native-window path; no new
+                # fetch mechanism, no extra endpoint load beyond one bounded batch slot).
+                # In-memory, never blocks the WebSocket loop, never raises into ingestion.
+                if self._warmup_scheduler is not None:
+                    try:
+                        self._warmup_scheduler.invalidate(qkey)
+                    except Exception:  # noqa: BLE001 — backfill scheduling is best-effort
+                        pass
             return
         else:
             # Auto-recovery (explicit + auditable, per M2): a contiguous bar for a feed-quarantined
