@@ -55,6 +55,25 @@ protect`. Fractional execution confirmed (e.g. 0.4477-share tester entries).
   provider. PF12 / the §10 B0–B9 controlled experiments do the cost-realistic, out-of-sample
   comparison.
 
+## §3 — why scale/reload do not fire (genuine data, 3,626 holding bars)
+
+Availability taxonomy recorded every holding bar (`ActionAvailability`), classified from the
+existing policies' own gating + CTE feasibility — no gate weakened:
+
+| scale availability | bars | reload availability | bars |
+|--------------------|------|---------------------|------|
+| statistically_unsupported | 2,263 (62%) | no_opportunity_detected | 2,745 (76%) |
+| rejected_by_cte           | 1,363 (38%) | rejected_by_cte          |   881 (24%) |
+| available | 0 | available | 0 |
+| rejected_by_peao / native / execution | 0 | (same) | 0 |
+
+**Conclusion:** scale never clears because the baseline daily momentum/confirmation evidence fails
+the PF4 gate 62% of the time, and in the other 38% the CTE finds no expected net edge over HOLD
+after costs. Reload never clears because 76% of holding bars show no reload-ready retracement and
+the rest lack CTE edge. **Zero** rejections come from PEAO, native risk or execution. The gates are
+functioning correctly; the limiting factor is signal quality — the precise, evidence-based argument
+for §4 (validated multi-timeframe / PF8.1 forecasts), not for weakening the gates.
+
 ## Explicit remaining limitations / next work
 
 - **§5 PEAO conditioning** of `LifecyclePolicyConfig` on portfolio equity is not yet wired (the
