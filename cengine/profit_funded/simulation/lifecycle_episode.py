@@ -59,6 +59,7 @@ def run_lifecycle_episode(out_dir, *, account_id: str, starting_equity_dollars: 
     peak = {s: 0 for s in symbol_bars}
     entry_px = {s: 0 for s in symbol_bars}
     seqs = {s: 0 for s in symbol_bars}
+    campaign_id = {s: 0 for s in symbol_bars}  # increments each fresh campaign (open/closed split)
     prior_realized = {s: 0 for s in symbol_bars}
     campaign_pnls: list[int] = []
     decisions: list[dict] = []
@@ -109,6 +110,7 @@ def run_lifecycle_episode(out_dir, *, account_id: str, starting_equity_dollars: 
                 lc = lifecycles[sym] = PositionLifecycle(sym)
                 led = lc.ledger
                 peak[sym] = entry_px[sym] = 0
+                campaign_id[sym] += 1
             led.mark(bar.close_ticks)
             holding = led.remaining_quantity.units > 0
             if holding:
@@ -147,7 +149,7 @@ def run_lifecycle_episode(out_dir, *, account_id: str, starting_equity_dollars: 
             ta_before = led.theoretical_average_ticks()
             unrec_before = led.net_unrecovered_capital_ticks
             exposure_before = led.market_exposure_ticks(bar.close_ticks)
-            applied, gate_reason, confirmed_units = False, None, 0
+            applied, gate_reason, confirmed_units, fill_price = False, None, 0, 0
 
             if dec.action is not ActionType.HOLD and dec.quantity is not None \
                     and dec.quantity.units > 0:
@@ -162,13 +164,17 @@ def run_lifecycle_episode(out_dir, *, account_id: str, starting_equity_dollars: 
                     cash += -notional if side == "buy" else notional
                     applied = True
                     confirmed_units = dec.quantity.units
+                    fill_price = price
                     if side == "buy" and entry_px[sym] == 0:
                         entry_px[sym] = price
                         peak[sym] = max(peak[sym], price)
 
             led2 = lc.ledger
             decisions.append({
-                "ts_ns": bar.ts_ns, "symbol": sym, "stage": dec.stage,
+                "ts_ns": bar.ts_ns, "symbol": sym, "campaign_id": campaign_id[sym],
+                "fill_price_ticks": fill_price, "high_ticks": bar.high_ticks,
+                "low_ticks": bar.low_ticks, "open_ticks": bar.open_ticks,
+                "close_ticks": bar.close_ticks, "stage": dec.stage,
                 "action": dec.action.value, "applied": applied, "mandatory": dec.mandatory,
                 "gate_reason": gate_reason, "reason": dec.rationale,
                 "confidence": market.confidence,
