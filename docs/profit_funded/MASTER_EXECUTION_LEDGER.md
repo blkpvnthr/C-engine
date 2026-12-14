@@ -81,6 +81,10 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | §2 experiment dedup + §4 protected partitions | COMPONENT_VERIFIED | `research/experiment_registry.py` (condition-aware dedup, dataset_hash, full metadata) + refinement EXHAUSTED/early-stop + 3-way train/validation/PROTECTED split (protected never consulted); 8 tests. Fixes the redundant-iteration audit finding |
 | §4 adaptive exploration controllers + §5 multi-param genome | COMPONENT_VERIFIED | `research/controllers.py` CoordinateSearch + seeded RandomSearch over a common `propose` interface (valid+unseen only); genome.mutate (multi-param) + is_valid (fan-order); 12 tests. Genuine M5 comparison: coordinate 8 exp / random 21 exp, both retain baseline (honest negative). Baselines for the learned research controller |
 
+| §3 effective-config dedup audit | COMPONENT_VERIFIED | genome config_hash from COMPILED config; distinct proposals→same executable dedup; test |
+| §9 trading RL environment | COMPONENT_VERIFIED (scaffold) | `rl/trading_env.py` gym-style over the kernel (shared `_process_bar`); long-only actions, masks, log-equity reward, deterministic; 6 smoke tests (engineering, NOT economic) |
+| §2 training-admission matrix | COMPONENT_VERIFIED | `AMRL_TRAINING_ADMISSION_MATRIX.md` — 21 reqs; economic admission CLOSED; remaining: calendar/session-settlement/corp-action-pending/dependent-replace/checkpoint/parity-harness/PF9.1/latency |
+
 ## Execution ledger (live)
 
 - **Current milestone:** Track A persistent kernel DELIVERED (SimulationClock loop / resting-order
