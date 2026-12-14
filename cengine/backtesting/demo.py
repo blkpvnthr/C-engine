@@ -68,6 +68,7 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
     peak_price = {s: 0 for s in symbol_bars}
     seqs = {s: 0 for s in symbol_bars}
     prior_realized = {s: 0 for s in symbol_bars}  # net realized from completed (closed) campaigns
+    campaign_pnls: list[int] = []  # §9: net realized P&L of each completed round-trip campaign
     bench0 = benchmark_bars[0].close_ticks
     gating = risk_gate is not None
     risk_events: list[dict] = []
@@ -144,7 +145,9 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
             # Roll a fresh campaign if the prior one closed (PF1: no realized carryover into a new
             # lifecycle); the completed campaign's realized is retained in prior_realized.
             if led.is_closed:
-                prior_realized[sym] += led.closed_net_realized_ticks or 0
+                closed_pnl = led.closed_net_realized_ticks or 0
+                prior_realized[sym] += closed_pnl
+                campaign_pnls.append(closed_pnl)      # §9: a completed round-trip -> a trade result
                 lc = PositionLifecycle(sym)
                 lifecycles[sym] = lc
                 led = lc.ledger
@@ -210,9 +213,16 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
                         realized_pnl_ticks=realized, unrealized_pnl_ticks=unrl,
                         gross_exposure_ticks=mkt, benchmark_equity_ticks=bench_equity)
 
+    # §9: campaigns closed on the FINAL bar (mandatory exit) never roll over, so capture them now.
+    for sym in symbol_bars:
+        led_final = lifecycles[sym].ledger
+        if led_final.is_closed:
+            campaign_pnls.append(led_final.closed_net_realized_ticks or 0)
+
     report = metrics.compute_report(recorder.equity_series(), periods_per_year=252,
                                     years=max(n / 252.0, 1e-9),
-                                    benchmark_equity=recorder.benchmark_series())
+                                    benchmark_equity=recorder.benchmark_series(),
+                                    trade_pnls=campaign_pnls or None)
     manifest = BacktestManifest(
         run_id=Path(out_dir).name, created_ns=created_ns, git_commit=git_commit, strategy=strategy,
         account_id=account_id, starting_equity_ticks=cash if not recorder.records else
@@ -226,4 +236,5 @@ def run_integration_demo(out_dir, *, account_id: str, starting_equity_dollars: f
                        "starting_equity_dollars": starting_equity_dollars, "data": data_label,
                        "native_risk_gated": gating},
         records=recorder.records, metrics=report, risk_events=risk_events or None,
+        trade_pnls=campaign_pnls or None,
         decision_funnel=funnel if record_funnel else None)
