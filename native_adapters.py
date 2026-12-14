@@ -58,10 +58,16 @@ STATE = RuntimeState()
 class NativeRiskAdapter:
     policy_version = "cengine-native-v1"
 
-    def __init__(self, state: RuntimeState = STATE, clock=time.time_ns) -> None:
+    def __init__(self, state: RuntimeState = STATE, clock=time.time_ns,
+                 long_only: bool = False) -> None:
         self.state = state
         self.engine = native.RiskEngine()
         self._lock = RLock()
+        # Account-configurable strictly-long-only invariant (default OFF = production behavior
+        # unchanged). When ON, a reservation-aware structural check rejects short/oversell orders
+        # BEFORE the native engine — the native engine cannot express that rejection, and C-Engine's
+        # profit-funded strategy is long-only. Shared with the backtester (not simulation-only).
+        self.long_only = long_only
         # Decision-time source. Default = wall clock (production behavior, unchanged). A backtester
         # injects a SIMULATION clock so the native staleness check runs against the bar's timestamp,
         # not wall time, so historical replay reuses the SAME native RiskEngine.
@@ -158,6 +164,14 @@ class NativeRiskAdapter:
         )
         request.open_orders = open_state
         request.now_ns = max(intent.created_ns, quote.received_ns, decided_ns)
+        if self.long_only:
+            from cengine.long_only import long_only_violation
+            violation = long_only_violation(
+                side_is_buy=intent.side is Side.BUY, quantity=intent.quantity,
+                projected_position=native_account.position)
+            if violation is not None:
+                return RiskDecision(
+                    False, self._decision_id(intent), self.policy_version, decided_ns, violation)
         result = self.engine.evaluate(request)
         decision = RiskDecision(
             bool(result.accepted),

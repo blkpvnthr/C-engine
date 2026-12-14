@@ -46,12 +46,6 @@ class SimulatedRiskGate:
             return RiskGateDecision(
                 False, "native risk authority unavailable", "native_unavailable")
 
-        held = holdings.get(symbol, (0, 0))[0]
-        if side == "sell" and quantity_shares > held:
-            return RiskGateDecision(
-                False, f"long-only: sell {quantity_shares} exceeds held {held}",
-                "structural_long_only")
-
         from cengine.portfolio import AccountSnapshot, BrokerPosition
         from market_data.alpaca_stream import QuoteEvent
         from order_manager import OrderIntent, OrderType, Side, TimeInForce
@@ -77,10 +71,13 @@ class SimulatedRiskGate:
         if broker_positions:
             state.positions.replace_from_broker(broker_positions, (), now_ns)
 
-        adapter = self._NativeRiskAdapter(state, clock=lambda: now_ns)
+        # long_only=True engages the SHARED structural invariant inside the real adapter (not a
+        # simulation-only check), so historical/paper/live enforce it identically.
+        adapter = self._NativeRiskAdapter(state, clock=lambda: now_ns, long_only=True)
         decision = adapter.evaluate(OrderIntent(
             symbol=symbol, side=Side.BUY if side == "buy" else Side.SELL, quantity=quantity_shares,
             order_type=OrderType.MARKET, time_in_force=TimeInForce.DAY, created_ns=now_ns,
             client_order_id=f"sim-{symbol}-{side}-{quantity_shares}-{now_ns}", strategy_id=""))
-        return RiskGateDecision(bool(decision.approved), decision.reason, "native",
+        source = "structural_long_only" if decision.reason.startswith("long-only") else "native"
+        return RiskGateDecision(bool(decision.approved), decision.reason, source,
                                 decision.approved_quantity)
