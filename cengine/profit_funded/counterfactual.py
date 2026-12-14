@@ -108,9 +108,12 @@ class CounterfactualEvaluator:
     def __init__(self, *, use_snapshot: bool = True) -> None:
         self.use_snapshot = use_snapshot
 
-    def evaluate(self, ledger: PositionLedger, context: DecisionContext,
+    def evaluate(self, ledger, context: DecisionContext,
                  action: ProposedAction) -> CounterfactualResult:
-        hold_state = ledger.economic_snapshot() if self.use_snapshot else ledger
+        from .snapshot import LedgerSnapshot
+        is_snap = isinstance(ledger, LedgerSnapshot)
+        hold_state = ledger if is_snap else (
+            ledger.economic_snapshot() if self.use_snapshot else ledger)
         hold = self._metrics(hold_state, context, transaction_cost=0,
                              cash_after=context.available_cash_ticks, extra_expected_pnl=0,
                              feasible=True)
@@ -138,9 +141,11 @@ class CounterfactualEvaluator:
         Returns ``(projected_state, transaction_cost, cash_after, extra_expected_pnl, feasible)``.
         ``feasible`` is False when the action cannot be funded (a buy beyond cash, or a REPLACE
         whose freed capital cannot cover the challenger)."""
+        from .snapshot import LedgerSnapshot
         mark = ctx.mark_price_ticks
-        if self.use_snapshot:
-            base = ledger.economic_snapshot()
+        is_snap = isinstance(ledger, LedgerSnapshot)
+        if is_snap or self.use_snapshot:
+            base = ledger if is_snap else ledger.economic_snapshot()
             remaining = base.remaining_quantity
 
             def do_buy(qty, fee):
@@ -176,7 +181,8 @@ class CounterfactualEvaluator:
         if at in (ActionType.LIQUIDATE, ActionType.REPLACE):
             qty = remaining
             if qty.units == 0:
-                return base if self.use_snapshot else clone, 0, ctx.available_cash_ticks, 0, True
+                idle = base if (is_snap or self.use_snapshot) else clone
+                return idle, 0, ctx.available_cash_ticks, 0, True
             notional = qty.notional_ticks(mark, rounding=ROUND_HALF_UP)
             exit_fee = _bps(notional, ctx.exit_cost_bps)
             projected = do_sell(qty, exit_fee)

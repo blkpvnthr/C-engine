@@ -61,8 +61,17 @@ from .management import (
     ReloadingPolicy,
     ScalingPolicy,
 )
+from .portfolio_evaluation import (
+    CandidateTransaction,
+    PortfolioEvaluator,
+    PortfolioPlan,
+    PortfolioSnapshot,
+    PortfolioState,
+    StaleSnapshotError,
+)
+from .snapshot import LedgerSnapshot
 
-PF_VERSION = "pf8"
+PF_VERSION = "pf9"
 
 __all__ = [
     "MONEY_SCALE",
@@ -106,5 +115,12 @@ __all__ = [
     "AccountingInvariantViolation",
     "CorporateActionError",
     "QuarantinedLedger",
+    "LedgerSnapshot",
+    "PortfolioState",
+    "PortfolioSnapshot",
+    "PortfolioEvaluator",
+    "CandidateTransaction",
+    "PortfolioPlan",
+    "StaleSnapshotError",
     "PF_VERSION",
 ]
