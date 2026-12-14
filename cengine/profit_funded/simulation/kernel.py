@@ -43,8 +43,9 @@ class SubmitRequest:
     symbol: str = ""
     side: str = "buy"
     quantity: Quantity | None = None
-    order_type: str = "market"            # market | limit
+    order_type: str = "market"            # market | limit | stop
     limit_ticks: int | None = None
+    stop_ticks: int | None = None         # trigger for a stop order (buy-stop / sell-stop)
     client_order_id: str | None = None
     tif: str = "gtc"                      # gtc | day
     is_cancel: bool = False
@@ -65,6 +66,7 @@ class Order:
     limit_ticks: int | None
     tif: str
     submit_index: int
+    stop_ticks: int | None = None
     filled_nanos: int = 0
     status: str = "resting"               # resting | filled | cancelled | expired
 
@@ -238,7 +240,7 @@ class SimulationKernel:
         if not self._native_accepts(req, price, held, t):
             return
         order = Order(oid, req.symbol, req.side, req.quantity, req.order_type,
-                      req.limit_ticks, req.tif, submit_index=t)
+                      req.limit_ticks, req.tif, submit_index=t, stop_ticks=req.stop_ticks)
         self._open_orders[oid] = order
         self._reservations.reserve(RiskReservation(
             oid, req.symbol, _side(req.side), 0, max(1, price),
@@ -267,6 +269,16 @@ class SimulationKernel:
         if order.order_type == "market":
             slip = bar.open_ticks * self._slippage_bps // 10_000
             price = bar.open_ticks + (slip if order.side == "buy" else -slip)
+        elif order.order_type == "stop":
+            # stop-entry / protective stop: triggers only when price trades THROUGH the stop.
+            # Gap-through fills at the bar open (conservative): higher for a buy, lower for a sell.
+            trig = order.stop_ticks
+            if order.side == "buy" and bar.high_ticks >= trig:
+                price = max(bar.open_ticks, trig)
+            elif order.side == "sell" and bar.low_ticks <= trig:
+                price = min(bar.open_ticks, trig)
+            else:
+                return None
         else:  # limit
             if order.side == "buy" and bar.low_ticks <= order.limit_ticks:
                 price = min(bar.open_ticks, order.limit_ticks)

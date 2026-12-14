@@ -158,3 +158,50 @@ def test_native_risk_gate_consulted_with_persistent_buying_power():
     result = k.run(bars, decide)
     assert result.final_position_shares("AAPL") == 0        # rejected: no position acquired
     assert result.open_reservation_count() == 0
+
+
+def test_buy_stop_fills_only_through_trigger():
+    # buy-stop @105: no fill while price stays below; fills once a bar trades up through 105.
+    bars = {"AAPL": _bars([100, 103, 106, 106])}
+
+    def decide(rt, t, ctx):
+        if t == 0:
+            return [SubmitRequest("AAPL", "buy", Quantity.from_shares(1), order_type="stop",
+                                  stop_ticks=105 * 10_000)]
+        return []
+
+    k = SimulationKernel(starting_equity_dollars=10_000.0)
+    fills = []
+    result = k.run(bars, decide, on_fill=lambda o, px, q: fills.append(px))
+    assert result.final_position_shares("AAPL") == 1
+    assert fills and fills[0] >= 105 * 10_000       # filled at/above the trigger, never below
+
+
+def test_buy_stop_never_fills_if_trigger_unreached():
+    bars = {"AAPL": _bars([100, 99, 98, 97])}
+
+    def decide(rt, t, ctx):
+        if t == 0:
+            return [SubmitRequest("AAPL", "buy", Quantity.from_shares(1), order_type="stop",
+                                  stop_ticks=110 * 10_000, client_order_id="o1")]
+        return []
+
+    result = SimulationKernel(starting_equity_dollars=10_000.0).run(bars, decide)
+    assert result.final_position_shares("AAPL") == 0
+    assert result.open_reservation_count() == 1     # still resting (never triggered, not cancelled)
+
+
+def test_protective_sell_stop_fills_through_trigger():
+    # enter long, then a protective sell-stop that triggers when price falls through it.
+    bars = {"AAPL": _bars([100, 100, 100, 92, 92])}
+
+    def decide(rt, t, ctx):
+        if t == 0:
+            return [SubmitRequest("AAPL", "buy", Quantity.from_shares(1), order_type="market")]
+        if t == 1:
+            return [SubmitRequest("AAPL", "sell", Quantity.from_shares(1), order_type="stop",
+                                  stop_ticks=95 * 10_000)]
+        return []
+
+    result = SimulationKernel(starting_equity_dollars=10_000.0).run(bars, decide)
+    assert result.final_position_shares("AAPL") == 0   # protective stop closed the position
