@@ -67,6 +67,16 @@ Baseline: `pf-fractional-reservations-local`, 2,339 tests green. Branch `feature
 | Kernel-decider comparison harness | COMPONENT_VERIFIED | `simulation/kernel_comparison.py` run_kernel_comparison + standard_decider_set (B0-B7/STV-003/PBM-004/PBM-stop over the same kernel); 3 tests; genuine $10k table emitted (comparative only) |
 | PBM-M05..M14 | NOT_STARTED | fan/pierce intelligence, Bayesian, multi-TF, Meta-RL, autonomous refinement |
 
+## M5 primary-timeframe amendment
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| Comparison audit (§2) | COMPONENT_VERIFIED | `docs/strategies/PBM_COMPARISON_AUDIT.md` — initial table = exposure/unclosed-position artifact, not skill |
+| Comparison analytics (§3) | COMPONENT_VERIFIED | KernelResult + table: realized/unrealized, open/closed campaigns, deployed fraction, buys/sells |
+| Kernel corporate actions | COMPONENT_VERIFIED | `kernel.run(corporate_actions=…)` splits/dividends; 3 tests |
+| M5 session-aware data path | COMPONENT_VERIFIED | `data.load_intraday_bars`/`load_aligned_intraday`; M5 primary (H1 = reference/compare); PBM-004 runs on genuine M5 (10,116 bars/sym); 4 tests |
+| M5 strategy qualification | NOT_STARTED | needs exposure-matched eval + signal retune at M5 resolution |
+
 ## Execution ledger (live)
 
 - **Current milestone:** Track A persistent kernel DELIVERED (SimulationClock loop / resting-order
