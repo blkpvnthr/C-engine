@@ -25,7 +25,7 @@ MONEY_SCALE = 10_000
 
 def standard_decider_set(symbol_bars: dict, *, fractionable: bool = True) -> dict:
     """The standard kernel-decider comparison set: B0-B7 (baseline policies over the lifecycle),
-    STV-003 and PBM-004 (SuperTrend / Pin-Bar-Magic gated lifecycle), and the faithful PBM stop-entry
+    STV-003 and PBM-004 (SuperTrend / Pin-Bar-Magic gated lifecycle), plus the faithful PBM stop-entry
     path. Each value is a zero-arg factory building a fresh decider (fresh per-symbol state)."""
     from ..strategies.pbm_execution import make_pbm_stop_entry_decider
     from ..strategies.pbm_lifecycle import make_pbm004_decider
@@ -62,7 +62,7 @@ def run_kernel_comparison(symbol_bars: dict, *, starting_equity_dollars: float, 
                                   settle_sessions=settle_sessions, risk_gate=risk_gate)
         fills: list[str] = []
         result = kernel.run(symbol_bars, factory(symbol_bars),
-                            on_fill=lambda o, px, q: fills.append(o.side))
+                            on_fill=lambda o, px, q, _f=fills: _f.append(o.side))
         equity = [e / MONEY_SCALE for e in result.equity_series]
         report = _metrics.compute_report(
             equity, periods_per_year=252, years=max(n / 252.0, 1e-9),
