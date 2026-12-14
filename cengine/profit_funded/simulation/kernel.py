@@ -84,6 +84,16 @@ class KernelResult:
     _reservations_open: int = 0
     _unsettled_ticks: int = 0
     equity_series: list = field(default_factory=list)
+    # §2/§3 audit analytics (ticks unless noted)
+    final_realized_ticks: int = 0
+    final_unrealized_ticks: int = 0
+    final_position_value_ticks: int = 0
+    n_open_positions: int = 0
+    n_closed_campaigns: int = 0
+    n_buys: int = 0
+    n_sells: int = 0
+    mean_deployed_fraction: float = 0.0
+    max_deployed_fraction: float = 0.0
 
     def final_position_shares(self, symbol: str) -> int:
         return self._positions.get(symbol, Quantity.zero()).whole_shares_toward_zero()
@@ -143,6 +153,10 @@ class SimulationKernel:
         self._risk_gate = risk_gate
         self._long_only = long_only
         self._last_equity = self._settled
+        self._n_buys = 0
+        self._n_sells = 0
+        self._n_closed = 0
+        self._realized_closed_ticks = 0
 
     # ------------------------------------------------------------------ cash / settlement
     def _available_cash(self) -> int:
@@ -183,6 +197,7 @@ class SimulationKernel:
                 ca.setdefault((sym, idx), []).append(ev)
         view = _RuntimeView(self)
         equity_series: list[int] = []
+        deployed: list[float] = []
         n_fills = 0
 
         for t in range(n):
@@ -228,15 +243,36 @@ class SimulationKernel:
                     continue
                 self._submit(req, symbol_bars, t)
 
-            # 4. record equity (settled + unsettled + marked market value)
-            equity_series.append(self._equity_ticks(symbol_bars, t))
+            # 4. record equity (settled + unsettled + marked market value) + deployed fraction
+            eq = self._equity_ticks(symbol_bars, t)
+            equity_series.append(eq)
+            mv_t = sum(lc.ledger.market_exposure_ticks(symbol_bars[s][t].close_ticks)
+                       for s, lc in self._ledgers.items() if t < len(symbol_bars[s]))
+            deployed.append(mv_t / eq if eq > 0 else 0.0)
 
         positions = {s: lc.ledger.remaining_quantity for s, lc in self._ledgers.items()}
+        last = n - 1
+
+        def _inbar(s):
+            return 0 <= last < len(symbol_bars[s])
+        final_mv = sum(lc.ledger.market_exposure_ticks(symbol_bars[s][last].close_ticks)
+                       for s, lc in self._ledgers.items() if _inbar(s))
+        final_unrl = sum(lc.ledger.unrealized_ticks(symbol_bars[s][last].close_ticks)
+                         for s, lc in self._ledgers.items() if _inbar(s))
+        open_realized = sum(lc.ledger.cumulative_net_realized_ticks
+                            for lc in self._ledgers.values())
+        n_open = sum(1 for lc in self._ledgers.values() if lc.ledger.remaining_quantity.units > 0)
         return KernelResult(
             final_equity_ticks=equity_series[-1] if equity_series else self._settled,
             n_equity_points=len(equity_series), n_fills=n_fills, _positions=positions,
             _reservations_open=len(self._reservations.snapshot()),
-            _unsettled_ticks=sum(a for a, _ in self._unsettled), equity_series=equity_series)
+            _unsettled_ticks=sum(a for a, _ in self._unsettled), equity_series=equity_series,
+            final_realized_ticks=self._realized_closed_ticks + open_realized,
+            final_unrealized_ticks=final_unrl, final_position_value_ticks=final_mv,
+            n_open_positions=n_open, n_closed_campaigns=self._n_closed,
+            n_buys=self._n_buys, n_sells=self._n_sells,
+            mean_deployed_fraction=(sum(deployed) / len(deployed)) if deployed else 0.0,
+            max_deployed_fraction=max(deployed) if deployed else 0.0)
 
     # ------------------------------------------------------------------ order handling
     def _submit(self, req: SubmitRequest, symbol_bars: dict, t: int) -> None:
@@ -328,6 +364,13 @@ class SimulationKernel:
             self._unsettled.append([notional, t + self._settle_sessions])
         order.filled_nanos += qty.units
         self._reservations.apply_fill(order.client_order_id, filled_nanos=qty.units)
+        if order.side == "buy":
+            self._n_buys += 1
+        else:
+            self._n_sells += 1
+        if lc.ledger.is_closed:                       # this fill closed the campaign (round trip)
+            self._n_closed += 1
+            self._realized_closed_ticks += lc.ledger.closed_net_realized_ticks or 0
         if order.remaining_nanos <= 0:
             order.status = "filled"
             self._open_orders.pop(order.client_order_id, None)

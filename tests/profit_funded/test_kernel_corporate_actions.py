@@ -48,7 +48,7 @@ def test_dividend_accrue_does_not_change_shares():
                    action="accrue", timestamp_ns=0)
     k = SimulationKernel(starting_equity_dollars=10_000.0)
     result = k.run(bars, decide, corporate_actions={"AAPL": [(2, div)]})
-    assert result.final_position_shares("AAPL") == 5          # dividend accrual leaves shares intact
+    assert result.final_position_shares("AAPL") == 5          # dividend accrual: shares intact
 
 
 def test_no_corporate_actions_is_unchanged():
