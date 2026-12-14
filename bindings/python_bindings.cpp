@@ -64,6 +64,7 @@ PYBIND11_MODULE(_cengine_native, m) {
         .def_readwrite("timestamp_ns", &RiskMarketState::timestamp_ns);
     py::class_<RiskAccountState>(m, "RiskAccountState").def(py::init<>())
         .def_readwrite("position", &RiskAccountState::position).def_readwrite("cash_ticks", &RiskAccountState::cash_ticks)
+        .def_readwrite("position_nanos", &RiskAccountState::position_nanos)
         .def_readwrite("buying_power_ticks", &RiskAccountState::buying_power_ticks)
         .def_readwrite("gross_exposure_ticks", &RiskAccountState::gross_exposure_ticks);
     py::class_<OpenOrderRiskState>(m, "OpenOrderRiskState").def(py::init<>())
@@ -74,6 +75,8 @@ PYBIND11_MODULE(_cengine_native, m) {
     py::class_<RiskRequest>(m, "RiskRequest").def(py::init<>())
         .def_readwrite("order_id", &RiskRequest::order_id).def_readwrite("symbol", &RiskRequest::symbol)
         .def_readwrite("side", &RiskRequest::side).def_readwrite("quantity", &RiskRequest::quantity)
+        .def_readwrite("quantity_nanos", &RiskRequest::quantity_nanos)
+        .def_readwrite("long_only", &RiskRequest::long_only)
         .def_readwrite("price_ticks", &RiskRequest::price_ticks).def_readwrite("market", &RiskRequest::market)
         .def_readwrite("account", &RiskRequest::account).def_readwrite("open_orders", &RiskRequest::open_orders)
         .def_readwrite("now_ns", &RiskRequest::now_ns);
@@ -81,6 +84,7 @@ PYBIND11_MODULE(_cengine_native, m) {
         .def_readonly("decision", &RiskResult::decision).def_readonly("reason", &RiskResult::reason)
         .def_readonly("message", &RiskResult::message).def_readonly("calculated_notional_ticks", &RiskResult::calculated_notional_ticks)
         .def_readonly("projected_position", &RiskResult::projected_position)
+        .def_readonly("projected_position_nanos", &RiskResult::projected_position_nanos)
         .def_readonly("projected_gross_exposure_ticks", &RiskResult::projected_gross_exposure_ticks);
     py::class_<RiskEngine>(m, "RiskEngine").def(py::init<>()).def("evaluate", &RiskEngine::evaluate)
         .def("activate_kill_switch", &RiskEngine::activate_kill_switch)

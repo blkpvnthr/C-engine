@@ -49,10 +49,27 @@ path — `test_fractional_gate.py::test_whole_quantity_path_unchanged_when_no_fr
 orders reduce to a whole-share-equivalent notional intent, so there is no second risk code path to
 keep in parity — the native engine evaluates one representation.
 
-## Remaining work (blocked / deferred)
+## Update — native fractional contract IMPLEMENTED (Workstream B, local Apple Silicon build)
 
-- **Native fractional intent (blocked):** wire `_cengine_native.Quantity` into `RiskRequest.quantity`
-  + position/limit arithmetic; recompile; add Python/C++ parity tests at nanos granularity. Requires
-  touching the native extension — deferred until a native build/deploy window outside production.
-- Benchmark on Apple Silicon + Linux ARM64 (gated on the native change).
+The blocker below is **RESOLVED** for local development. The native `RiskRequest`/`RiskAccountState`/
+`RiskResult` now carry optional fixed-point nano-unit fields (`quantity_nanos`, `position_nanos`,
+`projected_position_nanos`) plus an optional `long_only` flag; all default to 0/false so **every
+existing whole-share caller is byte-identical** (the whole-share code path is untouched and a
+dispatched `validate_fractional` path runs only when a fractional field is set). The fractional path
+computes notional and projected position in 128-bit integer intermediates (**no floating point**),
+applies quantity/notional/position limits in nano-units, and enforces optional native long-only /
+oversell rejection. Rebuilt locally (`pip install -e .`, exit 0). Verified by
+`tests/test_native_fractional_risk.py`: whole-share backward compatibility, exact fractional
+accounting, **Python/C++ differential parity** (int shares == same quantity in nanos), long-only
+oversell rejection, and fractional buying-power limits. The notional-equivalent device is retained
+only as a fallback; the certified fractional contract is now the native nano-unit path.
+
+- Deployment: the rebuilt binary is **local only** — NOT deployed to active OCI services (production
+  isolation preserved; recovery tag `pre-native-fractional-local`).
+
+## Remaining work
+
+- Rewire `SimulatedRiskGate` / `NativeRiskAdapter` to pass `quantity_nanos` through to the native
+  engine (replace the notional-equivalent device in the simulation path with the native contract).
+- Benchmark on Apple Silicon + validate Linux ARM64 portability in an isolated build.
 - Concurrent pending-order fractional reservations (part of the §6 minute-level kernel).

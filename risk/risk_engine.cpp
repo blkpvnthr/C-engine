@@ -16,6 +16,9 @@ namespace {
 
 constexpr std::uint64_t BPS_DENOMINATOR = 10'000ULL;
 
+// Fixed-point quantity scale (nano-units) — the native mirror of cengine.quantity.Quantity.
+constexpr std::int64_t kQuantityScale = 1'000'000'000LL;
+
 
 // ============================================================================
 // INTERNAL HELPERS
@@ -162,51 +165,84 @@ RiskResult RiskEngine::evaluate(
     }
 
     std::uint64_t notional_ticks = 0;
-
-    if (
-        !safe_notional(
-            request.quantity,
-            request.price_ticks,
-            notional_ticks
-        )
-    ) {
-        ++rejected_orders_;
-
-        return reject_result(
-            RiskRejectReason::NotionalLimitExceeded,
-            "order notional overflows uint64",
-            0
-        );
-    }
-
     std::int64_t projected_position = 0;
+    std::int64_t projected_position_nanos = 0;
 
-    if (
-        !safe_project_position(
-            request.account.position,
-            request.side,
-            request.quantity,
-            projected_position
-        )
-    ) {
-        ++rejected_orders_;
+    const bool fractional =
+        request.quantity_nanos != 0 || request.account.position_nanos != 0;
 
-        return reject_result(
-            RiskRejectReason::GrossPositionLimitExceeded,
-            "projected position exceeds int64 range",
-            notional_ticks
+    if (fractional) {
+        // Fixed-point nano-unit path (no floating point). Isolated: the whole-share path below is
+        // unchanged, so existing callers are byte-identical.
+        result = validate_fractional(
+            request,
+            notional_ticks,
+            projected_position,
+            projected_position_nanos
         );
-    }
 
-    result = validate_order_limits(
-        request,
-        notional_ticks,
-        projected_position
-    );
+        if (!is_ok(result)) {
+            ++rejected_orders_;
+            return result;
+        }
+    } else {
+        if (
+            !safe_notional(
+                request.quantity,
+                request.price_ticks,
+                notional_ticks
+            )
+        ) {
+            ++rejected_orders_;
 
-    if (!is_ok(result)) {
-        ++rejected_orders_;
-        return result;
+            return reject_result(
+                RiskRejectReason::NotionalLimitExceeded,
+                "order notional overflows uint64",
+                0
+            );
+        }
+
+        if (
+            !safe_project_position(
+                request.account.position,
+                request.side,
+                request.quantity,
+                projected_position
+            )
+        ) {
+            ++rejected_orders_;
+
+            return reject_result(
+                RiskRejectReason::GrossPositionLimitExceeded,
+                "projected position exceeds int64 range",
+                notional_ticks
+            );
+        }
+
+        // long-only enforcement (defense in depth) also honored on the whole-share path.
+        if (request.long_only && projected_position < 0) {
+            ++rejected_orders_;
+            return reject_result(
+                RiskRejectReason::ShortPositionLimitExceeded,
+                "long-only: projected position negative (short/oversell forbidden)",
+                notional_ticks,
+                projected_position
+            );
+        }
+
+        result = validate_order_limits(
+            request,
+            notional_ticks,
+            projected_position
+        );
+
+        if (!is_ok(result)) {
+            ++rejected_orders_;
+            return result;
+        }
+
+        projected_position_nanos =
+            projected_position * static_cast<std::int64_t>(kQuantityScale);
     }
 
     result = validate_open_order_limits(
@@ -273,11 +309,13 @@ RiskResult RiskEngine::evaluate(
 
     ++accepted_orders_;
 
-    return accept_result(
+    RiskResult accepted = accept_result(
         notional_ticks,
         projected_position,
         projected_gross_exposure_ticks
     );
+    accepted.projected_position_nanos = projected_position_nanos;
+    return accepted;
 }
 
 
@@ -1335,10 +1373,18 @@ RiskResult RiskEngine::validate_order_fields(
         );
     }
 
-    if (request.quantity == 0) {
+    // A fractional order carries its size in quantity_nanos and may leave the whole-share
+    // `quantity` at 0; reject only when BOTH are empty.
+    if (request.quantity == 0 && request.quantity_nanos == 0) {
         return reject_result(
             RiskRejectReason::InvalidQuantity,
             "order quantity must be positive"
+        );
+    }
+    if (request.quantity_nanos < 0) {
+        return reject_result(
+            RiskRejectReason::InvalidQuantity,
+            "order quantity_nanos must be non-negative"
         );
     }
 
@@ -1419,6 +1465,143 @@ RiskResult RiskEngine::validate_order_limits(
             "projected absolute position exceeds maximum gross position",
             notional_ticks,
             projected_position
+        );
+    }
+
+    return ok_result();
+}
+
+
+RiskResult RiskEngine::validate_fractional(
+    const RiskRequest& request,
+    std::uint64_t& notional_ticks_out,
+    std::int64_t& projected_position_out,
+    std::int64_t& projected_position_nanos_out
+) const {
+    using i128 = __int128;
+    using u128 = unsigned __int128;
+
+    if (request.price_ticks <= 0) {
+        return reject_result(
+            RiskRejectReason::InvalidPrice,
+            "fractional order requires a positive price",
+            0
+        );
+    }
+
+    const i128 qty_nanos =
+        request.quantity_nanos != 0
+            ? static_cast<i128>(request.quantity_nanos)
+            : static_cast<i128>(request.quantity) * kQuantityScale;
+
+    if (qty_nanos <= 0) {
+        return reject_result(
+            RiskRejectReason::InvalidQuantity,
+            "fractional order quantity must be positive",
+            0
+        );
+    }
+
+    const i128 pos_nanos =
+        request.account.position_nanos != 0
+            ? static_cast<i128>(request.account.position_nanos)
+            : static_cast<i128>(request.account.position) * kQuantityScale;
+
+    const u128 notional_u128 =
+        (static_cast<u128>(qty_nanos) *
+         static_cast<u128>(request.price_ticks)) /
+        static_cast<u128>(kQuantityScale);
+
+    if (notional_u128 >
+        static_cast<u128>(std::numeric_limits<std::uint64_t>::max())) {
+        return reject_result(
+            RiskRejectReason::NotionalLimitExceeded,
+            "fractional order notional overflows uint64",
+            0
+        );
+    }
+    notional_ticks_out = static_cast<std::uint64_t>(notional_u128);
+
+    const i128 projected_nanos =
+        request.side == Side::Buy
+            ? pos_nanos + qty_nanos
+            : pos_nanos - qty_nanos;
+
+    constexpr i128 i64_min =
+        static_cast<i128>(std::numeric_limits<std::int64_t>::min());
+    constexpr i128 i64_max =
+        static_cast<i128>(std::numeric_limits<std::int64_t>::max());
+    if (projected_nanos < i64_min || projected_nanos > i64_max) {
+        return reject_result(
+            RiskRejectReason::GrossPositionLimitExceeded,
+            "fractional projected position exceeds int64 nano range",
+            notional_ticks_out
+        );
+    }
+    projected_position_nanos_out = static_cast<std::int64_t>(projected_nanos);
+    projected_position_out =
+        static_cast<std::int64_t>(projected_nanos / kQuantityScale);
+
+    if (request.long_only && projected_nanos < 0) {
+        return reject_result(
+            RiskRejectReason::ShortPositionLimitExceeded,
+            "long-only: fractional projected position negative (short/oversell forbidden)",
+            notional_ticks_out,
+            projected_position_out
+        );
+    }
+
+    const i128 max_qty_nanos =
+        static_cast<i128>(limits_.max_order_quantity) * kQuantityScale;
+    if (qty_nanos > max_qty_nanos) {
+        return reject_result(
+            RiskRejectReason::QuantityLimitExceeded,
+            "fractional order quantity exceeds max_order_quantity",
+            notional_ticks_out,
+            projected_position_out
+        );
+    }
+
+    if (notional_ticks_out > limits_.max_order_notional_ticks) {
+        return reject_result(
+            RiskRejectReason::NotionalLimitExceeded,
+            "fractional order notional exceeds max_order_notional_ticks",
+            notional_ticks_out,
+            projected_position_out
+        );
+    }
+
+    const i128 max_long_nanos =
+        static_cast<i128>(limits_.max_long_position) * kQuantityScale;
+    const i128 max_short_nanos =
+        static_cast<i128>(limits_.max_short_position) * kQuantityScale;
+    const i128 max_gross_nanos =
+        static_cast<i128>(limits_.max_gross_position) * kQuantityScale;
+
+    if (projected_nanos > max_long_nanos) {
+        return reject_result(
+            RiskRejectReason::LongPositionLimitExceeded,
+            "fractional projected position exceeds maximum long position",
+            notional_ticks_out,
+            projected_position_out
+        );
+    }
+    if (projected_nanos < -max_short_nanos) {
+        return reject_result(
+            RiskRejectReason::ShortPositionLimitExceeded,
+            "fractional projected position exceeds maximum short position",
+            notional_ticks_out,
+            projected_position_out
+        );
+    }
+    const i128 abs_projected =
+        projected_nanos < 0 ? -projected_nanos : projected_nanos;
+    if (abs_projected > max_gross_nanos) {
+        return reject_result(
+            RiskRejectReason::GrossPositionLimitExceeded,
+            "fractional projected absolute position exceeds maximum gross position",
+            notional_ticks_out,
+            projected_position_out
         );
     }
 
