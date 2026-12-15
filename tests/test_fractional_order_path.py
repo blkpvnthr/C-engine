@@ -158,3 +158,32 @@ async def test_submit_wholeshare_keeps_single_arg_evaluate():
     order = await mgr.submit(_intent(quantity=5, client_order_id="cw1"))
     assert order.approved_quantity == 5 and order.approved_quantity_nanos is None
     assert venue.submitted.fractional_quantity is None
+
+
+# ── OrderManager.reconcile fractional fill accounting (Seam 3f) ─────────────
+
+@pytest.mark.asyncio
+async def test_fractional_order_fills_in_nanos_with_weighted_avg_price():
+    mgr = OrderManager(risk_engine=_FracRisk(), venue=_RecVenue())
+    order = await mgr.submit(_intent(quantity=0, fractional_quantity=Quantity.parse("2.5"),
+                                     client_order_id="cff"))
+    assert order.venue_order_id == "v-1" and order.is_fractional()
+
+    # Partial fractional fill: 1.0 share @ 0.1000 (1000 ticks).
+    o1 = await mgr.reconcile(ExecutionUpdate(
+        "cff", "v-1", OrderStatus.PARTIALLY_FILLED, 20,
+        cumulative_filled_quantity=1, last_fill_quantity=1, last_fill_price_ticks=1000,
+        venue_sequence=1, cumulative_filled_nanos=1_000_000_000, last_fill_nanos=1_000_000_000))
+    assert o1.status is OrderStatus.PARTIALLY_FILLED
+    assert o1.cumulative_filled_nanos == 1_000_000_000
+
+    # Remaining 1.5 share @ 0.1100 (1100 ticks) completes the 2.5-share order.
+    o2 = await mgr.reconcile(ExecutionUpdate(
+        "cff", "v-1", OrderStatus.FILLED, 21,
+        cumulative_filled_quantity=2, last_fill_quantity=1, last_fill_price_ticks=1100,
+        venue_sequence=2, cumulative_filled_nanos=2_500_000_000, last_fill_nanos=1_500_000_000))
+    assert o2.status is OrderStatus.FILLED
+    assert o2.cumulative_filled_nanos == 2_500_000_000
+    assert o2.remaining_nanos() == 0
+    # weighted avg: (1000*1.0 + 1100*1.5) / 2.5 = 1060
+    assert abs(o2.average_fill_price_ticks - 1060.0) < 1e-6

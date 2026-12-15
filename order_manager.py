@@ -30,10 +30,13 @@ import asyncio
 import inspect
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Awaitable, Callable, Optional, Protocol, TypeVar
+from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Protocol, TypeVar
 from uuid import uuid4
 
-from cengine.quantity import Quantity
+if TYPE_CHECKING:
+    # Type-only: importing cengine.quantity at module scope would cycle
+    # (cengine/__init__ -> portfolio -> order_manager). Runtime uses do a local import.
+    from cengine.quantity import Quantity
 
 
 class OrderManagerError(RuntimeError):
@@ -521,6 +524,7 @@ class OrderManager:
             if decision.approved_quantity_nanos is not None:
                 # Fractional: carry the exact approved nano-quantity to the venue (the whole
                 # part may be 0 for a sub-share order); the venue submits its decimal string.
+                from cengine.quantity import Quantity  # local: avoid import cycle
                 approved_intent = replace(
                     normalized,
                     quantity=approved_quantity,
@@ -622,45 +626,77 @@ class OrderManager:
             if update.venue_sequence is None and update.event_ns < order.last_event_ns:
                 raise ReconciliationError("out-of-order execution update without venue sequence")
 
-            target_quantity = order.approved_quantity or order.intent.quantity
+            # Fill accounting runs in EFFECTIVE units: whole shares for a whole-share order
+            # (byte-identical to the prior logic), exact nano-units for a fractional order.
+            # The weighted-average-price formula is scale-invariant, so the same arithmetic
+            # serves both once the effective cumulative/delta are substituted. An integer-
+            # valued fill of a fractional order carries nanos=None from the venue, so it is
+            # promoted to nanos here (* QUANTITY_SCALE). M11.4.
+            fractional = order.is_fractional()
+            if fractional:
+                from cengine.quantity import QUANTITY_SCALE  # local: avoid import cycle
+                target_quantity = (
+                    order.approved_quantity_nanos
+                    if order.approved_quantity_nanos is not None
+                    else (order.intent.fractional_quantity.units
+                          if order.intent.fractional_quantity is not None else 0)
+                )
+                upd_cumulative = (
+                    update.cumulative_filled_nanos
+                    if update.cumulative_filled_nanos is not None
+                    else update.cumulative_filled_quantity * QUANTITY_SCALE
+                )
+                upd_last = (
+                    update.last_fill_nanos
+                    if update.last_fill_nanos is not None
+                    else update.last_fill_quantity * QUANTITY_SCALE
+                )
+                order_cumulative = order.cumulative_filled_nanos
+            else:
+                target_quantity = order.approved_quantity or order.intent.quantity
+                upd_cumulative = update.cumulative_filled_quantity
+                upd_last = update.last_fill_quantity
+                order_cumulative = order.cumulative_filled_quantity
 
-            if update.cumulative_filled_quantity > target_quantity:
+            if upd_cumulative > target_quantity:
                 raise ReconciliationError("venue cumulative fill exceeds approved quantity")
 
-            if update.cumulative_filled_quantity < order.cumulative_filled_quantity:
+            if upd_cumulative < order_cumulative:
                 raise ReconciliationError("venue cumulative fill moved backwards")
 
-            fill_delta = update.cumulative_filled_quantity - order.cumulative_filled_quantity
+            fill_delta = upd_cumulative - order_cumulative
 
-            if update.last_fill_quantity > fill_delta:
+            if upd_last > fill_delta:
                 raise ReconciliationError("last_fill_quantity exceeds cumulative fill delta")
 
             if fill_delta > 0:
                 if update.last_fill_price_ticks is None:
                     raise ReconciliationError("new fill requires last_fill_price_ticks")
 
-                previous_qty = order.cumulative_filled_quantity
                 previous_avg = order.average_fill_price_ticks or 0.0
 
                 # If the venue reports a cumulative increase larger than the
                 # explicit last-fill quantity, the missing fill prices cannot
                 # be inferred. Reject the update instead of inventing them.
-                if update.last_fill_quantity != fill_delta:
+                if upd_last != fill_delta:
                     raise ReconciliationError(
                         "cannot calculate average fill: cumulative fill delta "
                         "does not equal explicitly priced last fill quantity"
                     )
 
+                # Weighted average fill price (scale-invariant: effective cumulative/delta
+                # may be shares or nanos; the QUANTITY_SCALE cancels in the ratio).
                 total_notional_ticks = (
-                    previous_avg * previous_qty + update.last_fill_price_ticks * fill_delta
+                    previous_avg * order_cumulative + update.last_fill_price_ticks * fill_delta
                 )
-                order.average_fill_price_ticks = (
-                    total_notional_ticks / update.cumulative_filled_quantity
-                )
+                order.average_fill_price_ticks = total_notional_ticks / upd_cumulative
 
             order.cumulative_filled_quantity = update.cumulative_filled_quantity
             order.last_fill_quantity = update.last_fill_quantity
             order.last_fill_price_ticks = update.last_fill_price_ticks
+            if fractional:
+                order.cumulative_filled_nanos = upd_cumulative
+                order.last_fill_nanos = upd_last
             order.last_event_ns = max(order.last_event_ns, update.event_ns)
             order.last_venue_sequence = update.venue_sequence
 
@@ -673,19 +709,19 @@ class OrderManager:
                 return self.snapshot(order.client_order_id)
 
             if (
-                order.cumulative_filled_quantity == target_quantity
+                upd_cumulative == target_quantity
                 and expected_status != OrderStatus.FILLED
             ):
                 raise ReconciliationError("fully filled quantity requires FILLED venue status")
 
             if (
                 expected_status == OrderStatus.FILLED
-                and order.cumulative_filled_quantity != target_quantity
+                and upd_cumulative != target_quantity
             ):
                 raise ReconciliationError("FILLED status requires approved quantity to be filled")
 
             if expected_status == OrderStatus.PARTIALLY_FILLED and not (
-                0 < order.cumulative_filled_quantity < target_quantity
+                0 < upd_cumulative < target_quantity
             ):
                 raise ReconciliationError("PARTIALLY_FILLED requires a nonzero partial quantity")
 
