@@ -33,6 +33,8 @@ from enum import Enum
 from typing import Awaitable, Callable, Optional, Protocol, TypeVar
 from uuid import uuid4
 
+from cengine.quantity import Quantity
+
 
 class OrderManagerError(RuntimeError):
     pass
@@ -191,6 +193,13 @@ class OrderIntent:
     correlation_id: str = ""
     client_order_id: str = ""
 
+    # Exact fractional order size (fixed-point nano-units). When present it is the
+    # AUTHORITATIVE quantity: the native risk contract uses its nanos, the venue submits
+    # its decimal string, and ``quantity`` carries the whole-share part (possibly 0 for a
+    # sub-share order) only for back-compat projections. None -> pure whole-share order
+    # (every existing caller/path is byte-identical). M11.4 fractional integration.
+    fractional_quantity: Optional[Quantity] = None
+
     # Caller-provided observation time used by risk policy for freshness.
     created_ns: int = 0
 
@@ -198,7 +207,12 @@ class OrderIntent:
         symbol = self.symbol.strip().upper()
         if not symbol:
             raise ValueError("symbol is required")
-        if self.quantity <= 0:
+        if self.fractional_quantity is not None:
+            if self.fractional_quantity.units <= 0:
+                raise ValueError("fractional_quantity must be positive")
+            if self.quantity < 0:
+                raise ValueError("quantity (whole-share part) cannot be negative")
+        elif self.quantity <= 0:
             raise ValueError("quantity must be positive")
         if self.created_ns <= 0:
             raise ValueError("created_ns must be explicitly supplied")
@@ -226,6 +240,10 @@ class RiskDecision:
 
     # Risk engine may reduce quantity but never increase the requested amount.
     approved_quantity: Optional[int] = None
+    # Exact fractional approval in nano-units (set by the native fractional contract). When
+    # present it is authoritative; the whole-share ``approved_quantity`` is the floor-toward-
+    # zero projection. None -> whole-share decision (existing path unchanged).
+    approved_quantity_nanos: Optional[int] = None
 
     def validate_for(self, intent: OrderIntent) -> None:
         if not self.decision_id:
@@ -235,12 +253,29 @@ class RiskDecision:
         if self.decided_ns <= 0:
             raise ValueError("risk decided_ns must be positive")
 
-        if self.approved:
-            qty = intent.quantity if self.approved_quantity is None else self.approved_quantity
-            if qty <= 0:
-                raise ValueError("approved quantity must be positive")
-            if qty > intent.quantity:
+        if not self.approved:
+            return
+        if self.approved_quantity_nanos is not None or intent.fractional_quantity is not None:
+            # Fractional decision: bound the approved nanos by the requested nanos. The engine
+            # may reduce but never increase (same invariant as whole shares).
+            requested_nanos = (
+                intent.fractional_quantity.units if intent.fractional_quantity is not None else None
+            )
+            approved_nanos = (
+                self.approved_quantity_nanos
+                if self.approved_quantity_nanos is not None
+                else requested_nanos
+            )
+            if approved_nanos is None or approved_nanos <= 0:
+                raise ValueError("approved fractional quantity must be positive")
+            if requested_nanos is not None and approved_nanos > requested_nanos:
                 raise ValueError("risk engine cannot increase requested quantity")
+            return
+        qty = intent.quantity if self.approved_quantity is None else self.approved_quantity
+        if qty <= 0:
+            raise ValueError("approved quantity must be positive")
+        if qty > intent.quantity:
+            raise ValueError("risk engine cannot increase requested quantity")
 
 
 @dataclass(frozen=True, slots=True)

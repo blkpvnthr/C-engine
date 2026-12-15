@@ -1,0 +1,74 @@
+"""M11.4 fractional last-mile: the live order path carries an exact fractional Quantity
+from the quantity policy through OrderIntent -> RiskDecision -> OrderManager -> venue ->
+fills. The native risk/reservation contract was already fractional-aware; these cover the
+carriers + wiring. Whole-share behavior is byte-identical when fractional_quantity is None."""
+
+from __future__ import annotations
+
+import pytest
+
+from cengine.quantity import Quantity
+from order_manager import OrderIntent, OrderType, RiskDecision, Side, TimeInForce
+
+
+def _intent(**kw) -> OrderIntent:
+    base = dict(symbol="AAPL", side=Side.BUY, quantity=0, order_type=OrderType.MARKET,
+                time_in_force=TimeInForce.DAY, created_ns=10, client_order_id="c1")
+    base.update(kw)
+    return OrderIntent(**base)
+
+
+# ── OrderIntent carrier (Seam 3a) ──────────────────────────────────────────
+
+def test_fractional_intent_validates_with_zero_whole_part():
+    # 2.5 shares, sub-share whole part may be 0 (e.g. a 0.25-share order).
+    intent = _intent(quantity=0, fractional_quantity=Quantity.parse("2.5"))
+    intent.validate()  # must not raise
+    assert intent.fractional_quantity.units == 2_500_000_000
+
+
+def test_fractional_intent_rejects_nonpositive_quantity():
+    with pytest.raises(ValueError, match="fractional_quantity must be positive"):
+        _intent(fractional_quantity=Quantity.zero()).validate()
+    with pytest.raises(ValueError, match="cannot be negative"):
+        _intent(quantity=-1, fractional_quantity=Quantity.parse("1.5")).validate()
+
+
+def test_whole_share_intent_is_unchanged_without_fractional():
+    _intent(quantity=5, fractional_quantity=None).validate()  # ok
+    with pytest.raises(ValueError, match="quantity must be positive"):
+        _intent(quantity=0, fractional_quantity=None).validate()
+
+
+# ── RiskDecision carrier (Seam 3c) ─────────────────────────────────────────
+
+def _decision(**kw) -> RiskDecision:
+    base = dict(approved=True, decision_id="d1", policy_version="v1", decided_ns=5)
+    base.update(kw)
+    return RiskDecision(**base)
+
+
+def test_fractional_decision_within_request_is_valid():
+    intent = _intent(fractional_quantity=Quantity.parse("2.5"))
+    _decision(approved_quantity_nanos=2_500_000_000).validate_for(intent)  # full approval ok
+    _decision(approved_quantity_nanos=1_000_000_000).validate_for(intent)  # reduced ok
+
+
+def test_fractional_decision_cannot_increase_request():
+    intent = _intent(fractional_quantity=Quantity.parse("2.0"))
+    with pytest.raises(ValueError, match="cannot increase"):
+        _decision(approved_quantity_nanos=3_000_000_000).validate_for(intent)
+
+
+def test_fractional_decision_requires_positive_approval():
+    intent = _intent(fractional_quantity=Quantity.parse("2.0"))
+    with pytest.raises(ValueError, match="approved fractional quantity must be positive"):
+        _decision(approved_quantity_nanos=0).validate_for(intent)
+
+
+def test_whole_share_decision_path_unchanged():
+    intent = _intent(quantity=10, fractional_quantity=None)
+    _decision(approved_quantity=10).validate_for(intent)
+    _decision(approved_quantity=4).validate_for(intent)
+    with pytest.raises(ValueError, match="cannot increase"):
+        _decision(approved_quantity=11).validate_for(intent)
