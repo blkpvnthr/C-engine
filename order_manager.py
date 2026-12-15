@@ -305,6 +305,10 @@ class ExecutionUpdate:
     last_fill_price_ticks: Optional[int] = None
     reason: str = ""
     venue_sequence: Optional[int] = None
+    # Exact fractional fill in nano-units (set by the venue for fractional fills). When the
+    # order is fractional these are authoritative; the whole-share fields are the floor.
+    cumulative_filled_nanos: Optional[int] = None
+    last_fill_nanos: Optional[int] = None
 
     def validate(self) -> None:
         if not self.client_order_id:
@@ -317,9 +321,13 @@ class ExecutionUpdate:
             raise ValueError("cumulative fill cannot be negative")
         if self.last_fill_quantity < 0:
             raise ValueError("last fill cannot be negative")
-        if self.last_fill_quantity > 0:
+        if self.cumulative_filled_nanos is not None and self.cumulative_filled_nanos < 0:
+            raise ValueError("cumulative fill nanos cannot be negative")
+        if self.last_fill_nanos is not None and self.last_fill_nanos < 0:
+            raise ValueError("last fill nanos cannot be negative")
+        if self.last_fill_quantity > 0 or (self.last_fill_nanos or 0) > 0:
             if self.last_fill_price_ticks is None:
-                raise ValueError("fill price required when last_fill_quantity > 0")
+                raise ValueError("fill price required when last_fill > 0")
             if self.last_fill_price_ticks <= 0:
                 raise ValueError("fill price must be positive")
         if self.venue_sequence is not None and self.venue_sequence < 0:
@@ -341,6 +349,12 @@ class ManagedOrder:
     # running cumulative/average.
     last_fill_quantity: int = 0
     last_fill_price_ticks: Optional[int] = None
+    # Exact fractional accounting in nano-units. Set only for fractional orders (gate ON);
+    # None keeps the whole-share path byte-identical. approved_quantity_nanos is the exact
+    # approved size; the *_filled_nanos track exact executed amount for reconcile + release.
+    approved_quantity_nanos: Optional[int] = None
+    cumulative_filled_nanos: int = 0
+    last_fill_nanos: int = 0
 
     venue_order_id: Optional[str] = None
     risk_decision_id: Optional[str] = None
@@ -353,6 +367,20 @@ class ManagedOrder:
     def remaining_quantity(self) -> int:
         target = self.approved_quantity or self.intent.quantity
         return max(0, target - self.cumulative_filled_quantity)
+
+    def is_fractional(self) -> bool:
+        """True when this order is tracked in exact nano-units (fractional contract)."""
+        return (self.approved_quantity_nanos is not None
+                or self.intent.fractional_quantity is not None)
+
+    def remaining_nanos(self) -> int:
+        """Exact unfilled nano-units for a fractional order (0 for whole-share orders)."""
+        if not self.is_fractional():
+            return 0
+        target = self.approved_quantity_nanos
+        if target is None and self.intent.fractional_quantity is not None:
+            target = self.intent.fractional_quantity.units
+        return max(0, (target or 0) - self.cumulative_filled_nanos)
 
 
 class NativeRiskEngine(Protocol):

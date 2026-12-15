@@ -207,13 +207,23 @@ class NativeRiskAdapter:
                 return RiskDecision(
                     False, self._decision_id(intent), self.policy_version, decided_ns, violation)
         result = self.engine.evaluate(request)
+        if fractional and result.accepted:
+            # The native fractional contract accepts/rejects at the requested nanos (it never
+            # reduces the size), so the approved amount is exactly the requested nanos. Carry
+            # the exact nanos AND the whole-share floor (for back-compat projections).
+            approved_quantity = fractional_quantity.whole_shares_toward_zero()
+            approved_quantity_nanos = int(fractional_quantity.units)
+        else:
+            approved_quantity = intent.quantity if result.accepted else None
+            approved_quantity_nanos = None
         decision = RiskDecision(
             bool(result.accepted),
             self._decision_id(intent),
             self.policy_version,
             decided_ns,
             result.message,
-            intent.quantity if result.accepted else None,
+            approved_quantity,
+            approved_quantity_nanos=approved_quantity_nanos,
         )
         # Reserve the pending order on the shared book — EXACT nano-units for fractional orders,
         # whole shares otherwise. A truly-empty order (no whole part, no nanos) reserves nothing.

@@ -72,3 +72,40 @@ def test_whole_share_decision_path_unchanged():
     _decision(approved_quantity=4).validate_for(intent)
     with pytest.raises(ValueError, match="cannot increase"):
         _decision(approved_quantity=11).validate_for(intent)
+
+
+# ── ExecutionUpdate + ManagedOrder fractional carriers (Seams 3d/3e) ────────
+
+from order_manager import ExecutionUpdate, ManagedOrder, OrderStatus
+
+
+def test_execution_update_fractional_fill_requires_price_even_with_zero_whole():
+    # A 0.25-share fill: whole part 0, nanos > 0 -> still needs a fill price.
+    with pytest.raises(ValueError, match="fill price required"):
+        ExecutionUpdate("c1", "v1", OrderStatus.PARTIALLY_FILLED, 5,
+                        last_fill_quantity=0, last_fill_nanos=250_000_000).validate()
+    ExecutionUpdate("c1", "v1", OrderStatus.PARTIALLY_FILLED, 5, last_fill_quantity=0,
+                    last_fill_nanos=250_000_000, last_fill_price_ticks=1000,
+                    cumulative_filled_nanos=250_000_000).validate()  # ok
+
+
+def test_execution_update_rejects_negative_nanos():
+    with pytest.raises(ValueError, match="cumulative fill nanos cannot be negative"):
+        ExecutionUpdate("c1", "v1", OrderStatus.PARTIALLY_FILLED, 5,
+                        cumulative_filled_nanos=-1).validate()
+
+
+def test_managed_order_fractional_remaining_in_nanos():
+    order = ManagedOrder(intent=_intent(fractional_quantity=Quantity.parse("2.5")),
+                         client_order_id="c1", approved_quantity_nanos=2_500_000_000)
+    assert order.is_fractional()
+    assert order.remaining_nanos() == 2_500_000_000
+    order.cumulative_filled_nanos = 1_000_000_000
+    assert order.remaining_nanos() == 1_500_000_000
+
+
+def test_managed_order_wholeshare_is_not_fractional():
+    order = ManagedOrder(intent=_intent(quantity=5), client_order_id="c1", approved_quantity=5)
+    assert not order.is_fractional()
+    assert order.remaining_nanos() == 0
+    assert order.remaining_quantity() == 5
