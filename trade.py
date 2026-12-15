@@ -2555,13 +2555,20 @@ class MarketEngine:
         if self._acceptance_store is not None:
             prior_cum = max(
                 prior_cum, self._acceptance_store.accepted_cumulative(update.client_order_id))
+        # Exact prior accepted cumulative in nano-units for the fractional economic-delta decision.
+        prior_cum_nanos = (
+            prior.cumulative_filled_nanos
+            if (prior is not None and prior.is_fractional())
+            else prior_cum * 1_000_000_000
+        )
 
         try:
             order = await self.order_manager.reconcile(update)
         except ReconciliationError as exc:
             acceptance = classify_acceptance(
                 account_key=account_key, update=update, prior_cumulative=prior_cum,
-                order_after=None, prior_status=prior_status, error=exc)
+                order_after=None, prior_status=prior_status, error=exc,
+                prior_cumulative_nanos=prior_cum_nanos)
             self._acceptance_ledger.register(acceptance)
             self.journal.append("execution_acceptance", update.event_ns, acceptance.as_record())
             LOGGER.warning("execution update REJECTED + quarantined: coid=%s reason=%s",
@@ -2570,7 +2577,8 @@ class MarketEngine:
 
         acceptance = classify_acceptance(
             account_key=account_key, update=update, prior_cumulative=prior_cum,
-            order_after=order, prior_status=prior_status, error=None)
+            order_after=order, prior_status=prior_status, error=None,
+            prior_cumulative_nanos=prior_cum_nanos)
         self._acceptance_ledger.register(acceptance)
 
         if acceptance.is_economic_fill:
@@ -2581,7 +2589,7 @@ class MarketEngine:
             if self.portfolio is not None:
                 self.portfolio.apply_accepted_fill(
                     order, acceptance.incremental_quantity, acceptance.fill_price_ticks,
-                    acceptance.event_ns)
+                    acceptance.event_ns, incremental_nanos=acceptance.incremental_nanos)
                 self._mark_projection_applied("position_book", acceptance)
                 # PF profit-funded PositionLedger shadow projection (§3): default-off, shadow-only,
                 # inert — never affects decisions or authoritative state, never raises into the engine.
@@ -3643,9 +3651,16 @@ class StrategyOwnedExitProvider:
     def __init__(self, positions: PositionBook) -> None:
         self._positions = positions
 
-    def quantity_to_close(self, candidate: TradeCandidate) -> int:
-        owned = self._positions.quantity(candidate.symbol, candidate.strategy.value)
-        return abs(owned)
+    def quantity_to_close(self, candidate: TradeCandidate):
+        # Close EXACTLY what the strategy owns. Read the exact nano ledger so a fractional
+        # position is fully flattened (no stranded remainder): whole holdings return an int
+        # (byte-identical), a fractional holding returns an exact Quantity.
+        owned_nanos = self._positions.quantity_nanos(candidate.symbol, candidate.strategy.value)
+        magnitude = abs(owned_nanos)
+        if magnitude % 1_000_000_000 == 0:
+            return magnitude // 1_000_000_000
+        from cengine.quantity import Quantity  # local: avoid import cycle
+        return Quantity.from_units(magnitude)
 
 
 def _fmt_usd(ticks: int) -> str:

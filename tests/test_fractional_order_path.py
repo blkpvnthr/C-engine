@@ -291,3 +291,59 @@ async def test_end_to_end_wholeshare_unaffected_through_simulated_broker():
     assert final.status is OrderStatus.FILLED
     assert final.cumulative_filled_quantity == 3
     assert final.cumulative_filled_nanos == 0 and not final.is_fractional()
+
+
+# ── Fractional POSITION lifecycle: PositionBook nanos + exits (Seam A/B) ─────
+
+from cengine.portfolio import PositionBook
+from trade import StrategyOwnedExitProvider
+
+_TURTLE = StrategyName.TURTLE.value
+
+
+def _order(symbol, side, frac, strat=_TURTLE, coid="o"):
+    intent = OrderIntent(symbol, side, 0, OrderType.MARKET, TimeInForce.DAY,
+                         fractional_quantity=Quantity.parse(frac), strategy_id=strat,
+                         created_ns=10, client_order_id=coid)
+    return ManagedOrder(intent=intent, client_order_id=coid, venue_order_id="v-"+coid,
+                        approved_quantity_nanos=Quantity.parse(frac).units)
+
+
+def test_fractional_position_accumulates_and_closes_exactly():
+    book = PositionBook()
+    # Buy 0.5 share -> exact fractional position; whole-share view floors to 0.
+    book.apply_accepted_fill(_order("XLE", Side.BUY, "0.5", coid="b1"), 0, 1000, 10,
+                             incremental_nanos=500_000_000)
+    assert book.quantity_nanos("XLE") == 500_000_000
+    assert book.quantity_nanos("XLE", _TURTLE) == 500_000_000
+    assert book.quantity("XLE") == 0            # whole floor (byte-identical int view)
+
+    # Add another 0.75 -> 1.25 exact; whole view now 1.
+    book.apply_accepted_fill(_order("XLE", Side.BUY, "0.75", coid="b2"), 0, 1200, 11,
+                             incremental_nanos=750_000_000)
+    assert book.quantity_nanos("XLE") == 1_250_000_000
+    assert book.quantity("XLE") == 1
+
+    # Exit provider closes EXACTLY the owned fraction (no stranded remainder).
+    exit_cand = TradeCandidate(StrategyName.TURTLE, "XLE", SignalSide.EXIT_LONG, 1, 9_000_000, "x")
+    close_q = StrategyOwnedExitProvider(book).quantity_to_close(exit_cand)
+    assert isinstance(close_q, Quantity) and close_q.units == 1_250_000_000
+
+    # Apply the full fractional close -> flat.
+    book.apply_accepted_fill(_order("XLE", Side.SELL, "1.25", coid="s1"), 0, 1300, 12,
+                             incremental_nanos=1_250_000_000)
+    assert book.quantity_nanos("XLE") == 0
+    assert book.quantity("XLE") == 0
+    assert book.quantity_nanos("XLE", _TURTLE) == 0
+
+
+def test_wholeshare_position_is_byte_identical_int_view():
+    book = PositionBook()
+    book.apply_accepted_fill(ManagedOrder(
+        intent=OrderIntent("AAPL", Side.BUY, 3, OrderType.MARKET, TimeInForce.DAY,
+                           strategy_id=_TURTLE, created_ns=10, client_order_id="w1"),
+        client_order_id="w1", venue_order_id="vw1"), 3, 1000, 10)
+    assert book.quantity("AAPL") == 3
+    assert book.quantity_nanos("AAPL") == 3_000_000_000  # exact == int*1e9
+    assert StrategyOwnedExitProvider(book).quantity_to_close(
+        TradeCandidate(StrategyName.TURTLE, "AAPL", SignalSide.EXIT_LONG, 1, 1000, "x")) == 3

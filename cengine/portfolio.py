@@ -8,6 +8,10 @@ from typing import Optional
 
 from order_manager import ExecutionUpdate, ManagedOrder, OrderStatus, Side
 
+# Fixed-point quantity scale (nano-units per share), mirror of cengine.quantity.QUANTITY_SCALE.
+# Defined locally rather than imported to avoid the cengine/__init__ -> portfolio import cycle.
+_QUANTITY_SCALE = 1_000_000_000
+
 
 @dataclass(frozen=True, slots=True)
 class Fill:
@@ -19,6 +23,7 @@ class Fill:
     quantity: int
     price_ticks: int
     event_ns: int
+    quantity_nanos: int = 0  # exact fill magnitude (nano-units); quantity is its whole floor
 
 
 @dataclass(slots=True)
@@ -32,6 +37,14 @@ class Position:
     # imports / verified reconciliation events (pre-existing holdings, external trades, corporate
     # actions). The accounting invariant is: quantity == sum(strategy_quantities) + unattributed.
     unattributed: int = 0
+    # M11.4 EXACT fixed-point ledger (nano-units, scale 1e9) — the authoritative position when
+    # fractional fills occur. The int fields above are the toward-zero FLOOR views DERIVED from
+    # these after each fill, so every existing whole-share consumer is byte-identical while the
+    # native RiskEngine + exits read the exact amount. For whole-share-only activity nanos ==
+    # int*1e9 so the floor is exact.
+    quantity_nanos: int = 0
+    strategy_quantities_nanos: dict[str, int] = field(default_factory=dict)
+    unattributed_nanos: int = 0
 
 
 def _sign(x: int) -> int:
@@ -55,10 +68,11 @@ def _allocate_fill(position: "Position", strategy: str, signed: int) -> None:
     instead of creating artificial opposite-signed ownership under the routing identity (e.g. a
     protective exit closing an unattributed holding must zero the unattributed, not book
     protective_exit = -N). Preserves quantity == sum(strategy_quantities) + unattributed; call it
-    BEFORE updating position.quantity (it reads the pre-fill net)."""
-    sq = position.strategy_quantities
+    BEFORE updating position.quantity_nanos (it reads the pre-fill net). Operates on the EXACT
+    nano-unit ledger; the logic is scale-agnostic (``signed`` is nano-units)."""
+    sq = position.strategy_quantities_nanos
     remaining = signed
-    if remaining != 0 and position.quantity != 0 and _sign(remaining) != _sign(position.quantity):
+    if remaining != 0 and position.quantity_nanos != 0 and _sign(remaining) != _sign(position.quantity_nanos):
         # Reduction: routing strategy's own holding first.
         new_own, remaining = _reduce_toward_zero(sq.get(strategy, 0), remaining)
         if strategy in sq or new_own != 0:
@@ -66,7 +80,7 @@ def _allocate_fill(position: "Position", strategy: str, signed: int) -> None:
             if sq[strategy] == 0:
                 sq.pop(strategy, None)
         # Then unattributed exposure.
-        position.unattributed, remaining = _reduce_toward_zero(position.unattributed, remaining)
+        position.unattributed_nanos, remaining = _reduce_toward_zero(position.unattributed_nanos, remaining)
         # Then other strategies (stable order).
         for other in list(sq.keys()):
             if remaining == 0:
@@ -82,6 +96,21 @@ def _allocate_fill(position: "Position", strategy: str, signed: int) -> None:
         sq[strategy] = sq.get(strategy, 0) + remaining
         if sq[strategy] == 0:
             sq.pop(strategy, None)
+
+
+def _derive_int_views(position: "Position") -> None:
+    """Recompute the whole-share int views as the toward-zero FLOOR of the exact nano ledger,
+    after every fill. Byte-identical to the prior int accounting for whole-share activity (nanos
+    == int*1e9). Single source of truth: the nano ledger; the ints never diverge because they are
+    always re-derived here rather than summed independently."""
+    def floor(nanos: int) -> int:
+        q, r = divmod(abs(nanos), _QUANTITY_SCALE)
+        return _sign(nanos) * q
+    position.quantity = floor(position.quantity_nanos)
+    position.unattributed = floor(position.unattributed_nanos)
+    position.strategy_quantities = {
+        s: floor(n) for s, n in position.strategy_quantities_nanos.items() if floor(n) != 0
+    }
 
 
 def _attributed_contained(attributed: int, broker_quantity: int) -> bool:
@@ -176,21 +205,26 @@ class PositionBook:
             else:
                 self._open_orders[order.client_order_id] = replace(order)
 
-    def _apply_signed(self, order: ManagedOrder, signed: int, price_ticks: int,
+    def _apply_signed(self, order: ManagedOrder, signed_nanos: int, price_ticks: int,
                       event_ns: int, venue_order_id: str) -> None:
-        """Apply a signed economic delta: allocate ownership against the PRE-fill net (M11.5 —
-        reduction reduces existing exposure, extension attributes to the routing strategy), then
-        update totals + record the fill. Shared by the raw (apply_execution) and accepted
-        (apply_accepted_fill) paths so there is exactly one economic-application code path."""
+        """Apply a signed economic delta in EXACT nano-units: allocate ownership against the
+        PRE-fill net (M11.5), update the nano ledger + cost, then re-derive the whole-share int
+        views (byte-identical for whole-share activity). Shared by the raw (apply_execution) and
+        accepted (apply_accepted_fill) paths so there is exactly one economic-application path."""
         strategy = order.intent.strategy_id
         symbol = order.intent.symbol
+        signed_whole = _sign(signed_nanos) * (abs(signed_nanos) // _QUANTITY_SCALE)
         fill = Fill(order.client_order_id, venue_order_id, strategy, symbol,
-                    order.intent.side, abs(signed), price_ticks, event_ns)
+                    order.intent.side, abs(signed_whole), price_ticks, event_ns,
+                    quantity_nanos=abs(signed_nanos))
         with self._lock:
             position = self._positions.setdefault(symbol, Position(symbol))
-            _allocate_fill(position, strategy, signed)
-            position.quantity += signed
-            position.cost_ticks += signed * price_ticks
+            _allocate_fill(position, strategy, signed_nanos)
+            position.quantity_nanos += signed_nanos
+            # Cost basis in ticks, descaled toward zero (exact for whole shares: signed_nanos =
+            # shares*1e9 -> shares*price_ticks).
+            position.cost_ticks += _sign(signed_nanos) * (abs(signed_nanos) * price_ticks // _QUANTITY_SCALE)
+            _derive_int_views(position)
             self._fills.append(fill)
             self.track_order(order)
 
@@ -198,32 +232,34 @@ class PositionBook:
         """Raw per-update application (direct-test / legacy path). The engine economic path uses
         apply_accepted_fill with the canonical incremental delta (M11.3) so duplicates/stale updates
         cannot double-apply."""
-        if update.last_fill_quantity == 0:
+        last_nanos = (update.last_fill_nanos if update.last_fill_nanos is not None
+                      else update.last_fill_quantity * _QUANTITY_SCALE)
+        if last_nanos == 0:
             self.track_order(order)
             return
         if update.last_fill_price_ticks is None:
             raise ValueError("priced fill required")
-        signed = (
-            update.last_fill_quantity
-            if order.intent.side is Side.BUY
-            else -update.last_fill_quantity
-        )
-        self._apply_signed(order, signed, update.last_fill_price_ticks, update.event_ns,
+        signed_nanos = last_nanos if order.intent.side is Side.BUY else -last_nanos
+        self._apply_signed(order, signed_nanos, update.last_fill_price_ticks, update.event_ns,
                            update.venue_order_id)
 
     def apply_accepted_fill(self, order: ManagedOrder, incremental_quantity: int,
-                            price_ticks: Optional[int], event_ns: int) -> None:
+                            price_ticks: Optional[int], event_ns: int,
+                            *, incremental_nanos: Optional[int] = None) -> None:
         """Apply ONLY the authoritative incremental economic delta of an ACCEPTED execution (M11.3).
-        ``incremental_quantity`` is a magnitude; the sign comes from the order side. Idempotency /
+        The magnitude is ``incremental_nanos`` when given (exact fractional), else
+        ``incremental_quantity`` whole shares; the sign comes from the order side. Idempotency /
         duplicate-/stale-rejection is enforced upstream by the acceptance ledger + the OrderManager
         cumulative authority, so this method is only ever called for a genuine new economic fill."""
-        if incremental_quantity <= 0:
+        nanos = (incremental_nanos if incremental_nanos is not None
+                 else incremental_quantity * _QUANTITY_SCALE)
+        if nanos <= 0:
             self.track_order(order)
             return
         if price_ticks is None:
             raise ValueError("priced fill required")
-        signed = incremental_quantity if order.intent.side is Side.BUY else -incremental_quantity
-        self._apply_signed(order, signed, price_ticks, event_ns,
+        signed_nanos = nanos if order.intent.side is Side.BUY else -nanos
+        self._apply_signed(order, signed_nanos, price_ticks, event_ns,
                            order.venue_order_id or "")
 
     def quantity(self, symbol: str, strategy_id: Optional[str] = None) -> int:
@@ -234,6 +270,18 @@ class PositionBook:
             if strategy_id is None:
                 return position.quantity
             return position.strategy_quantities.get(strategy_id, 0)
+
+    def quantity_nanos(self, symbol: str, strategy_id: Optional[str] = None) -> int:
+        """Exact signed position in nano-units (scale 1e9) — the authoritative fractional amount
+        for the native RiskEngine and for fully closing a fractional position. Equals
+        quantity()*1e9 for whole-share positions."""
+        with self._lock:
+            position = self._positions.get(symbol.strip().upper())
+            if position is None:
+                return 0
+            if strategy_id is None:
+                return position.quantity_nanos
+            return position.strategy_quantities_nanos.get(strategy_id, 0)
 
     def unattributed_quantity(self, symbol: str) -> int:
         """Live pre-existing broker-held quantity for ``symbol`` that no strategy owns.
@@ -289,6 +337,7 @@ class PositionBook:
             for position in positions:
                 existing = self._positions.get(position.symbol)
                 ownership = {} if existing is None else dict(existing.strategy_quantities)
+                ownership_nanos = {} if existing is None else dict(existing.strategy_quantities_nanos)
                 attributed = sum(ownership.values())
                 broker_qty = position.quantity
                 # (1) attribution containment — strategy ownership ⊆ broker net, same direction.
@@ -315,6 +364,12 @@ class PositionBook:
                     cost_ticks=broker_qty * position.average_entry_price_ticks,
                     strategy_quantities=ownership,
                     unattributed=residual,
+                    # Keep the exact nano ledger consistent: broker positions are whole-share, so
+                    # nanos == int*1e9; exact strategy ownership is carried forward from the prior
+                    # nano ledger (preserving any fractional attribution established via fills).
+                    quantity_nanos=broker_qty * _QUANTITY_SCALE,
+                    strategy_quantities_nanos=ownership_nanos,
+                    unattributed_nanos=residual * _QUANTITY_SCALE,
                 )
             # Internal positions absent from the broker snapshot reconcile to flat (broker_qty=0):
             # a purely-unattributed holding closed externally drops cleanly, but a position the

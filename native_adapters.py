@@ -140,7 +140,7 @@ class NativeRiskAdapter:
             # held position (+/- caller override) folded with all pending reservations for the
             # symbol. The native engine then projects and limit-checks in nano-units.
             held_nanos = (position_nanos if position_nanos is not None
-                          else self.state.positions.quantity(intent.symbol) * 1_000_000_000)
+                          else self.state.positions.quantity_nanos(intent.symbol))
             native_account.position_nanos = self.state.reservations.projected_position_nanos(
                 intent.symbol, held_nanos)
             native_account.position = native_account.position_nanos // 1_000_000_000

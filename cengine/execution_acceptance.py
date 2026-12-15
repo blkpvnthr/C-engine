@@ -49,10 +49,16 @@ class ExecutionAcceptance:
     # provider's cost basis directly (M11.3-B §8) rather than fabricating it downstream.
     cumulative_avg_price_ticks: Optional[int] = None
     reason: str = ""
+    # Exact fixed-point economic delta (nano-units). For a fractional order this is authoritative
+    # (the whole incremental_quantity may be 0 for a sub-share fill); for a whole-share order it
+    # equals incremental_quantity*1e9. M11.4.
+    incremental_nanos: int = 0
+    cumulative_accepted_nanos: int = 0
 
     @property
     def is_economic_fill(self) -> bool:
-        return self.outcome is ExecutionOutcome.ACCEPTED_FILL and self.incremental_quantity > 0
+        return self.outcome is ExecutionOutcome.ACCEPTED_FILL and (
+            self.incremental_quantity > 0 or self.incremental_nanos > 0)
 
     def signed_incremental(self, buy_side_value: str) -> int:
         inc = self.incremental_quantity
@@ -175,6 +181,9 @@ class ExecutionAcceptanceLedger:
         return (account_key, client_order_id) in self._quarantined
 
 
+_QUANTITY_SCALE = 1_000_000_000
+
+
 def classify_acceptance(
     *,
     account_key: str,
@@ -183,6 +192,7 @@ def classify_acceptance(
     order_after,
     prior_status,
     error: Optional[Exception] = None,
+    prior_cumulative_nanos: int = 0,
 ) -> ExecutionAcceptance:
     """Derive the typed acceptance from an update + the order's accepted cumulative BEFORE vs the
     reconciled order AFTER (or a ReconciliationError). This is the single authoritative classifier;
@@ -200,14 +210,28 @@ def classify_acceptance(
     side = order_after.intent.side.value
     cumulative = order_after.cumulative_filled_quantity
     incremental = cumulative - prior_cumulative
-    if incremental > 0:
+    # Exact nano-unit economic delta — AUTHORITATIVE for the accepted/duplicate/stale decision so a
+    # sub-share fractional fill (whole incremental 0) is not silently dropped. A fractional order
+    # tracks non-zero cumulative_filled_nanos; a whole-share order (or a test stub) does not, so
+    # both the cumulative and the prior are derived as *1e9 and classification is byte-identical.
+    cum_nanos = getattr(order_after, "cumulative_filled_nanos", 0) or 0
+    if cum_nanos:
+        cumulative_nanos = cum_nanos
+        prior_nanos = prior_cumulative_nanos
+    else:
+        cumulative_nanos = cumulative * _QUANTITY_SCALE
+        prior_nanos = prior_cumulative * _QUANTITY_SCALE
+    incremental_nanos = cumulative_nanos - prior_nanos
+    if incremental_nanos > 0:
         outcome = ExecutionOutcome.ACCEPTED_FILL
-    elif incremental < 0:                      # defensive: OrderManager rejects regressions first
+    elif incremental_nanos < 0:                 # defensive: OrderManager rejects regressions first
         outcome = ExecutionOutcome.STALE
         incremental = 0
+        incremental_nanos = 0
     elif prior_status is not None and order_after.status is not prior_status:
         outcome = ExecutionOutcome.ACCEPTED_STATUS_ONLY
-    elif update.venue_sequence is not None and update.last_fill_quantity > 0:
+    elif update.venue_sequence is not None and (update.last_fill_quantity > 0
+                                                or (update.last_fill_nanos or 0) > 0):
         # Same cumulative + a repeated priced last-fill -> a duplicate delivery of a prior fill.
         outcome = ExecutionOutcome.DUPLICATE
     else:
@@ -218,4 +242,5 @@ def classify_acceptance(
     return ExecutionAcceptance(
         outcome, account_key, coid, void, symbol, strategy_id, side,
         max(0, incremental), cumulative, update.last_fill_price_ticks, update.event_ns,
-        update.venue_sequence, cumulative_avg_price_ticks=cumulative_avg, reason="")
+        update.venue_sequence, cumulative_avg_price_ticks=cumulative_avg, reason="",
+        incremental_nanos=max(0, incremental_nanos), cumulative_accepted_nanos=cumulative_nanos)
