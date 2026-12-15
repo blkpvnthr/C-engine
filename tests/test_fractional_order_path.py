@@ -109,3 +109,52 @@ def test_managed_order_wholeshare_is_not_fractional():
     assert not order.is_fractional()
     assert order.remaining_nanos() == 0
     assert order.remaining_quantity() == 5
+
+
+# ── OrderManager.submit forwarding (Seam 3b) ───────────────────────────────
+
+from order_manager import ExecutionAck, OrderManager
+
+
+class _FracRisk:
+    def __init__(self): self.seen = "unset"
+    def evaluate(self, intent, *, fractional_quantity=None):
+        self.seen = fractional_quantity
+        return RiskDecision(
+            True, "d1", "v1", intent.created_ns,
+            approved_quantity=(fractional_quantity.whole_shares_toward_zero()
+                               if fractional_quantity else intent.quantity),
+            approved_quantity_nanos=(fractional_quantity.units if fractional_quantity else None))
+
+
+class _RecVenue:
+    def __init__(self): self.submitted = None
+    def submit(self, intent):
+        self.submitted = intent
+        return ExecutionAck(intent.client_order_id, "v-1", intent.created_ns + 1)
+    def cancel(self, **kw): return None
+
+
+@pytest.mark.asyncio
+async def test_submit_forwards_fractional_to_risk_and_venue():
+    risk, venue = _FracRisk(), _RecVenue()
+    mgr = OrderManager(risk_engine=risk, venue=venue)
+    order = await mgr.submit(_intent(quantity=0, fractional_quantity=Quantity.parse("2.5"),
+                                     client_order_id="cf1"))
+    assert risk.seen is not None and risk.seen.units == 2_500_000_000      # forwarded to risk
+    assert order.approved_quantity_nanos == 2_500_000_000                  # carried on the order
+    assert venue.submitted.fractional_quantity.units == 2_500_000_000      # carried to the venue
+    assert order.status is OrderStatus.SUBMITTED
+
+
+@pytest.mark.asyncio
+async def test_submit_wholeshare_keeps_single_arg_evaluate():
+    # Back-compat: an engine whose evaluate takes only `intent` still works for whole shares.
+    class _WholeRisk:
+        def evaluate(self, intent):
+            return RiskDecision(True, "d", "v", intent.created_ns, approved_quantity=intent.quantity)
+    venue = _RecVenue()
+    mgr = OrderManager(risk_engine=_WholeRisk(), venue=venue)
+    order = await mgr.submit(_intent(quantity=5, client_order_id="cw1"))
+    assert order.approved_quantity == 5 and order.approved_quantity_nanos is None
+    assert venue.submitted.fractional_quantity is None

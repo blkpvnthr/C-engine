@@ -389,6 +389,8 @@ class NativeRiskEngine(Protocol):
     def evaluate(
         self,
         intent: OrderIntent,
+        *,
+        fractional_quantity: Optional[Quantity] = None,
     ) -> RiskDecision | Awaitable[RiskDecision]: ...
 
 
@@ -484,7 +486,14 @@ class OrderManager:
             await self._audit("risk_pending", order)
 
             try:
-                decision = await _maybe_await(self._risk_engine.evaluate(normalized))
+                if normalized.fractional_quantity is not None:
+                    # Fractional order: route through the native fixed-point contract (the
+                    # adapter sets RiskRequest.quantity_nanos). Only passed when fractional so
+                    # whole-share engines (incl. mocks) keep their single-arg evaluate signature.
+                    decision = await _maybe_await(self._risk_engine.evaluate(
+                        normalized, fractional_quantity=normalized.fractional_quantity))
+                else:
+                    decision = await _maybe_await(self._risk_engine.evaluate(normalized))
                 decision.validate_for(normalized)
             except Exception:
                 self._transition(order, OrderStatus.ERROR)
@@ -507,11 +516,18 @@ class OrderManager:
                 else decision.approved_quantity
             )
             order.approved_quantity = approved_quantity
+            order.approved_quantity_nanos = decision.approved_quantity_nanos
 
-            approved_intent = replace(
-                normalized,
-                quantity=approved_quantity,
-            )
+            if decision.approved_quantity_nanos is not None:
+                # Fractional: carry the exact approved nano-quantity to the venue (the whole
+                # part may be 0 for a sub-share order); the venue submits its decimal string.
+                approved_intent = replace(
+                    normalized,
+                    quantity=approved_quantity,
+                    fractional_quantity=Quantity.from_units(decision.approved_quantity_nanos),
+                )
+            else:
+                approved_intent = replace(normalized, quantity=approved_quantity)
             order.intent = approved_intent
 
             self._transition(order, OrderStatus.APPROVED)
