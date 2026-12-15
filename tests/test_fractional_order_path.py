@@ -187,3 +187,66 @@ async def test_fractional_order_fills_in_nanos_with_weighted_avg_price():
     assert o2.remaining_nanos() == 0
     # weighted avg: (1000*1.0 + 1100*1.5) / 2.5 = 1060
     assert abs(o2.average_fill_price_ticks - 1060.0) < 1e-6
+
+
+# ── Quantity policy fractional sizing (Seam 1c) + _to_order_intent (Seam 2) ──
+
+import types
+from trade import VolatilityScaledQuantityPolicy, CandidateRouter
+from cengine.execution_policy import ConfiguredExecutionPolicy
+from cengine.strategy_state import StrategyStateBook
+from strategies import SignalSide, StrategyName, TradeCandidate
+
+
+class _Acct:
+    def snapshot(self):
+        return types.SimpleNamespace(equity_ticks=8_220_000, buying_power_ticks=8_220_000)
+
+
+class _ATR:
+    def atr_ticks(self, symbol):
+        return 50_000
+
+
+def _cand(side=SignalSide.LONG, price_ticks=4_000_000):
+    return TradeCandidate(StrategyName.TURTLE, "XLE", side, 1, price_ticks, "t")
+
+
+def test_volatility_policy_returns_exact_fractional_quantity():
+    pol = VolatilityScaledQuantityPolicy(account=_Acct(), atr=_ATR(), risk_fraction=0.02,
+                                         fallback_shares=1, fractional=True)
+    q = pol.quantity_for(_cand(price_ticks=4_000_000))
+    assert isinstance(q, Quantity)
+    assert 0 < q.units < 1_000_000_000   # a sub-share fraction a whole-share policy floors to 0
+
+
+def test_volatility_policy_wholeshare_int_when_gate_off():
+    pol = VolatilityScaledQuantityPolicy(account=_Acct(), atr=_ATR(), risk_fraction=0.02,
+                                         fallback_shares=1)
+    assert isinstance(pol.quantity_for(_cand()), int)
+
+
+class _QtyPol:
+    def quantity_for(self, candidate):
+        return Quantity.parse("0.5")
+
+
+class _RouteManager:
+    def __init__(self): self.intents = []
+    async def submit(self, intent): self.intents.append(intent)
+
+
+@pytest.mark.asyncio
+async def test_to_order_intent_carries_fractional_quantity():
+    mgr = _RouteManager()
+    router = CandidateRouter(
+        order_manager=mgr, entry_quantity_policy=_QtyPol(),
+        exit_quantity_provider=_QtyPol(),
+        execution_policy=ConfiguredExecutionPolicy(OrderType.MARKET, TimeInForce.DAY),
+        strategy_state=StrategyStateBook())
+    submitted, _ = await router.route((_cand(SignalSide.LONG),))
+    assert submitted == 1
+    intent = mgr.intents[0]
+    assert intent.fractional_quantity is not None
+    assert intent.fractional_quantity.units == 500_000_000  # 0.5 share
+    assert intent.quantity == 0  # sub-share: whole part 0

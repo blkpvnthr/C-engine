@@ -626,13 +626,26 @@ class CandidateRouter:
         candidate: TradeCandidate,
     ) -> OrderIntent:
         if candidate.side in {SignalSide.LONG, SignalSide.SHORT}:
-            quantity = int(await _maybe_await(self._entry_quantity.quantity_for(candidate)))
+            raw_quantity = await _maybe_await(self._entry_quantity.quantity_for(candidate))
         else:
-            quantity = int(await _maybe_await(self._exit_quantity.quantity_to_close(candidate)))
+            raw_quantity = await _maybe_await(self._exit_quantity.quantity_to_close(candidate))
 
-        if quantity <= 0:
+        # A policy may return an exact fractional Quantity (fractional sizing) or an int
+        # (whole-share). Carry the Quantity authoritatively; the whole-share part (toward
+        # zero, possibly 0 for a sub-share order) goes in OrderIntent.quantity for projections.
+        from cengine.quantity import Quantity  # local: avoid top-level import cycle
+        if isinstance(raw_quantity, Quantity):
+            fractional_quantity = raw_quantity
+            quantity = raw_quantity.whole_shares_toward_zero()
+            invalid = raw_quantity.units <= 0
+        else:
+            fractional_quantity = None
+            quantity = int(raw_quantity)
+            invalid = quantity <= 0
+
+        if invalid:
             raise EngineConfigurationError(
-                f"quantity provider returned {quantity} for "
+                f"quantity provider returned {raw_quantity} for "
                 f"{candidate.strategy.value}/{candidate.symbol}"
             )
 
@@ -653,6 +666,7 @@ class CandidateRouter:
             symbol=candidate.symbol,
             side=side,
             quantity=quantity,
+            fractional_quantity=fractional_quantity,
             order_type=instruction.order_type,
             time_in_force=instruction.time_in_force,
             limit_price_ticks=instruction.limit_price_ticks,
@@ -3508,6 +3522,7 @@ class VolatilityScaledQuantityPolicy:
         atr: ATRTracker,
         risk_fraction: float,
         fallback_shares: int,
+        fractional: bool = False,
     ) -> None:
         if not 0.0 < risk_fraction < 1.0:
             raise ValueError("risk_fraction must be in (0, 1)")
@@ -3533,8 +3548,13 @@ class VolatilityScaledQuantityPolicy:
             raise ValueError("CENGINE_MAX_ORDER_NOTIONAL_FRACTION must be in (0, 1]")
         if self._max_notional_ceiling_ticks < 1:
             raise ValueError("CENGINE_MAX_ORDER_NOTIONAL_CEILING_TICKS must be >= 1")
+        # Fractional sizing (CENGINE_FRACTIONAL): propose an EXACT fractional Quantity
+        # (truncated to Alpaca's 9 dp) instead of flooring to whole shares, so a small
+        # account can take a position a whole share would price out of. The same risk /
+        # notional / affordability caps apply; the native RiskEngine remains authoritative.
+        self._fractional = bool(fractional)
 
-    def quantity_for(self, candidate: TradeCandidate) -> int:
+    def quantity_for(self, candidate: TradeCandidate):
         atr_ticks = self._atr.atr_ticks(candidate.symbol)
         try:
             account = self._account.snapshot()
@@ -3551,6 +3571,9 @@ class VolatilityScaledQuantityPolicy:
                 self._fallback,
             )
             return self._fallback
+
+        if self._fractional:
+            return self._fractional_quantity(candidate, account, atr_ticks)
 
         risk_budget_ticks = int(account.equity_ticks * self._risk_fraction)
         atr_quantity = max(1, risk_budget_ticks // atr_ticks)
@@ -3573,6 +3596,40 @@ class VolatilityScaledQuantityPolicy:
         # Native risk remains authoritative and will bound an unaffordable
         # proposal; we still never propose a non-positive quantity.
         return atr_quantity
+
+    def _fractional_quantity(self, candidate: TradeCandidate, account, atr_ticks: int):
+        """Exact fractional share proposal (truncated to 9 dp — never over-sizes). The same
+        ATR-risk / notional-cap / affordability caps as the whole-share path, but each is an
+        exact Decimal shares = cap_ticks / per_share_ticks rather than an integer floor. The
+        native RiskEngine still independently approves/reduces/rejects."""
+        from decimal import ROUND_DOWN, Decimal
+        from cengine.quantity import Quantity
+
+        _NINE_DP = Decimal("1e-9")
+
+        def frac(cap_ticks: int, per_share_ticks: int):
+            if per_share_ticks <= 0 or cap_ticks <= 0:
+                return None
+            return Quantity.parse(
+                (Decimal(cap_ticks) / Decimal(per_share_ticks)).quantize(_NINE_DP, ROUND_DOWN))
+
+        risk_budget_ticks = int(account.equity_ticks * self._risk_fraction)
+        caps = [frac(risk_budget_ticks, atr_ticks)]  # ATR-risk target (fractional shares)
+        price_ticks = candidate.reference_price_ticks
+        if price_ticks > 0:
+            notional_cap_ticks = min(
+                int(account.equity_ticks * self._max_notional_fraction),
+                self._max_notional_ceiling_ticks,
+            )
+            caps.append(frac(notional_cap_ticks, price_ticks))
+            if account.buying_power_ticks > 0:
+                caps.append(frac(account.buying_power_ticks, price_ticks))
+        positive = [c for c in caps if c is not None and c.units > 0]
+        if not positive:
+            # No affordable positive fraction (no ATR/price/buying power) — fall back to the
+            # explicit whole-share floor rather than proposing zero (which aborts the batch).
+            return self._fallback
+        return min(positive)
 
 
 class StrategyOwnedExitProvider:
@@ -4320,11 +4377,18 @@ def _engine_composition_root() -> None:
         quantity_policy: Any = ConfiguredQuantityPolicy(int(entry_qty))
         LOGGER.info("sizing=fixed-quantity qty=%s", entry_qty)
     else:
+        # Fractional sizing gate (default-OFF): propose exact fractional Quantities so a small
+        # account is not priced out by whole-share rounding. The native RiskEngine + reservations
+        # are already fractional-aware; whole-share behavior is unchanged when unset.
+        fractional_sizing = os.environ.get("CENGINE_FRACTIONAL", "0") != "0"
+        if fractional_sizing:
+            LOGGER.info("sizing=fractional (CENGINE_FRACTIONAL=1) — exact fractional quantities")
         quantity_policy = VolatilityScaledQuantityPolicy(
             account=state.account,
             atr=atr,
             risk_fraction=risk_fraction,
             fallback_shares=fallback_shares,
+            fractional=fractional_sizing,
         )
     # PEAO-M8: optionally wrap the sizing policy in the shadow recorder (default-OFF; returns the
     # policy unchanged unless CENGINE_PEAO_MODE=shadow). Never alters order flow; best-effort.
