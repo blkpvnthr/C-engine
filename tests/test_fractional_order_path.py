@@ -250,3 +250,44 @@ async def test_to_order_intent_carries_fractional_quantity():
     assert intent.fractional_quantity is not None
     assert intent.fractional_quantity.units == 500_000_000  # 0.5 share
     assert intent.quantity == 0  # sub-share: whole part 0
+
+
+# ── Full gated END-TO-END through SimulatedBroker (Seam 5/6 + whole path) ────
+
+from cengine.mock_broker import SimulatedBroker, FillPlan
+
+
+@pytest.mark.asyncio
+async def test_end_to_end_fractional_order_fills_through_simulated_broker():
+    broker = SimulatedBroker(default_plan=FillPlan.PARTIAL_THEN_FULL,
+                             default_fill_price_ticks=4_000_000)
+    mgr = OrderManager(risk_engine=_FracRisk(), venue=broker)
+    order = await mgr.submit(_intent(symbol="XLE", quantity=0,
+                                     fractional_quantity=Quantity.parse("0.5"),
+                                     client_order_id="e2e"))
+    vid = order.venue_order_id
+    final = order
+    while (u := broker.next_update(vid)) is not None:
+        final = await mgr.reconcile(u)
+    assert final.status is OrderStatus.FILLED
+    assert final.cumulative_filled_nanos == 500_000_000   # exactly 0.5 share filled
+    assert final.remaining_nanos() == 0
+    assert final.average_fill_price_ticks == 4_000_000.0
+
+
+@pytest.mark.asyncio
+async def test_end_to_end_wholeshare_unaffected_through_simulated_broker():
+    # Gate-off byte-identity: a whole-share order through the same broker, no nanos.
+    broker = SimulatedBroker(default_plan=FillPlan.FULL, default_fill_price_ticks=1000)
+
+    class _WholeRisk:
+        def evaluate(self, intent):
+            return RiskDecision(True, "d", "v", intent.created_ns, approved_quantity=intent.quantity)
+    mgr = OrderManager(risk_engine=_WholeRisk(), venue=broker)
+    order = await mgr.submit(_intent(symbol="AAPL", quantity=3, client_order_id="ws"))
+    final = order
+    while (u := broker.next_update(order.venue_order_id)) is not None:
+        final = await mgr.reconcile(u)
+    assert final.status is OrderStatus.FILLED
+    assert final.cumulative_filled_quantity == 3
+    assert final.cumulative_filled_nanos == 0 and not final.is_fractional()
