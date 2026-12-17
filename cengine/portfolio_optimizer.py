@@ -65,6 +65,9 @@ class PortfolioRecommendation:
     requested_quantity: int
     requested_notional_ticks: int
     capital_required_ticks: int
+    # Exact fractional sizing in nano-units (scale 1e9). Equals requested_quantity*1e9 for
+    # whole-share sizing; the authoritative amount when allow_fractional is set. M11.4.
+    requested_quantity_nanos: int = 0
     # explicit unknowns stay None — never fabricated
     expected_incremental_net_return: Optional[float] = None
     expected_risk_contribution: Optional[float] = None
@@ -199,9 +202,17 @@ class PortfolioOptimizer:
             meta = strategy_meta.get(sym, {})
             px = int(price_ticks(sym)) if price_ticks is not None else 0
             notional = int(tgt * equity)
+            qty_nanos = 0
             if px > 0:
-                qty_f = notional / px
-                qty = qty_f if self.config.allow_fractional else int(qty_f)
+                qty = int(notional / px)  # whole-share floor (byte-identical)
+                if self.config.allow_fractional and notional > 0:
+                    # Exact fractional shares = notional/price, truncated to 9 dp (never over-sizes).
+                    from decimal import ROUND_DOWN, Decimal
+                    qty_nanos = int(
+                        (Decimal(notional) / Decimal(px)).quantize(Decimal("1e-9"), ROUND_DOWN)
+                        * 1_000_000_000)
+                else:
+                    qty_nanos = qty * 1_000_000_000
             else:
                 qty = 0
             cost_bps = transaction_cost_bps.get(sym)
@@ -221,7 +232,8 @@ class PortfolioOptimizer:
                 decision_timestamp=decision_ts,
                 expiration_timestamp=now_ns + self.config.ttl_ns,
                 current_weight=cur, target_weight=tgt,
-                requested_quantity=qty if isinstance(qty, int) else int(qty),
+                requested_quantity=qty,
+                requested_quantity_nanos=qty_nanos,
                 requested_notional_ticks=notional,
                 capital_required_ticks=max(0, notional) if tgt > cur else 0,
                 expected_incremental_net_return=None,  # not fabricated

@@ -347,3 +347,27 @@ def test_wholeshare_position_is_byte_identical_int_view():
     assert book.quantity_nanos("AAPL") == 3_000_000_000  # exact == int*1e9
     assert StrategyOwnedExitProvider(book).quantity_to_close(
         TradeCandidate(StrategyName.TURTLE, "AAPL", SignalSide.EXIT_LONG, 1, 1000, "x")) == 3
+
+
+# ── PortfolioQuantityPolicy fractional path (Seam 1f) ──────────────────────
+
+from cengine.portfolio_pipeline import PortfolioQuantityPolicy
+
+
+def test_portfolio_policy_fractional_returns_quantity():
+    pol = PortfolioQuantityPolicy(fractional=True)
+    pol.set_quantities({"XLE": 0}, entry_nanos={"XLE": 250_000_000})  # 0.25 share
+    q = pol.quantity_for(types.SimpleNamespace(symbol="XLE"))
+    assert isinstance(q, Quantity) and q.units == 250_000_000
+
+
+def test_portfolio_policy_fractional_whole_nanos_returns_int():
+    pol = PortfolioQuantityPolicy(fractional=True)
+    pol.set_quantities({"XLE": 3}, entry_nanos={"XLE": 3_000_000_000})
+    assert pol.quantity_for(types.SimpleNamespace(symbol="XLE")) == 3  # exact whole -> int
+
+
+def test_portfolio_policy_wholeshare_byte_identical():
+    pol = PortfolioQuantityPolicy()  # gate off
+    pol.set_quantities({"XLE": 3}, entry_nanos={"XLE": 250_000_000})
+    assert pol.quantity_for(types.SimpleNamespace(symbol="XLE")) == 3  # ignores nanos when off

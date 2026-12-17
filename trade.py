@@ -1604,7 +1604,11 @@ class MarketEngine:
                     except Exception:  # noqa: BLE001
                         runtime = None
                     analytics = PortfolioAnalytics(runtime=runtime, ridge=1e-8)
-                    pf_qpol = PortfolioQuantityPolicy()
+                    # Fractional sizing gate (default-OFF): the optimizer sizes exact fractional
+                    # shares and the policy proposes them; the native RiskEngine + positions are
+                    # already nanos-aware. Whole-share behavior is unchanged when unset.
+                    _frac = os.environ.get("CENGINE_FRACTIONAL", "0") != "0"
+                    pf_qpol = PortfolioQuantityPolicy(fractional=_frac)
                     # Intelligent execution (M4): the portfolio router's execution
                     # policy is a PlannedExecutionPolicy populated by the ExecutionPlanner
                     # with fresh-quote limit prices from the L1 microstructure engine.
@@ -1631,7 +1635,8 @@ class MarketEngine:
                     ledger = CapitalReservationLedger(risk_reservations=rstate.reservations)
                     self._portfolio_pipeline = PortfolioPipeline(
                         router=pf_router, quantity_policy=pf_qpol,
-                        optimizer=PortfolioOptimizer(OptimizerConfig(), analytics=analytics),
+                        optimizer=PortfolioOptimizer(
+                            OptimizerConfig(allow_fractional=_frac), analytics=analytics),
                         analytics=analytics, reservation_ledger=ledger,
                         sink=self._regime_pipeline.sink, authorization=pf_auth,
                         execution_planner=pf_planner, microstructure=self._microstructure,

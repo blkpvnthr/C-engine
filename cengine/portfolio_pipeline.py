@@ -39,21 +39,41 @@ PORTFOLIO_PIPELINE_VERSION = "portfolio-pipeline-1.0.0"
 
 
 class PortfolioQuantityPolicy:
-    """Entry/exit quantity policy backed by the optimizer's per-run sizing map."""
+    """Entry/exit quantity policy backed by the optimizer's per-run sizing map. When
+    ``fractional`` is set it proposes the optimizer's EXACT fractional size (nano-units) as a
+    Quantity; otherwise the whole-share int (byte-identical). The native RiskEngine stays the
+    sole authority over what is approved."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, fractional: bool = False) -> None:
         self._entry: dict = {}
         self._exit: dict = {}
+        self._entry_nanos: dict = {}
+        self._exit_nanos: dict = {}
+        self._fractional = bool(fractional)
 
-    def set_quantities(self, entry: dict, exit_: Optional[dict] = None) -> None:
+    def set_quantities(self, entry: dict, exit_: Optional[dict] = None, *,
+                       entry_nanos: Optional[dict] = None,
+                       exit_nanos: Optional[dict] = None) -> None:
         self._entry = {s.upper(): int(q) for s, q in entry.items()}
         self._exit = {s.upper(): int(q) for s, q in (exit_ or {}).items()}
+        self._entry_nanos = {s.upper(): int(q) for s, q in (entry_nanos or {}).items()}
+        self._exit_nanos = {s.upper(): int(q) for s, q in (exit_nanos or {}).items()}
 
-    def quantity_for(self, candidate) -> int:
-        return self._entry.get(candidate.symbol.upper(), 0)
+    def _resolve(self, sym: str, whole_map: dict, nanos_map: dict):
+        whole = whole_map.get(sym, 0)
+        if not self._fractional:
+            return whole
+        nanos = nanos_map.get(sym, whole * 1_000_000_000)
+        if nanos and nanos % 1_000_000_000 != 0:
+            from cengine.quantity import Quantity  # local: avoid import cycle
+            return Quantity.from_units(nanos)
+        return nanos // 1_000_000_000  # exact whole shares
 
-    def quantity_to_close(self, candidate) -> int:
-        return self._exit.get(candidate.symbol.upper(), 0)
+    def quantity_for(self, candidate):
+        return self._resolve(candidate.symbol.upper(), self._entry, self._entry_nanos)
+
+    def quantity_to_close(self, candidate):
+        return self._resolve(candidate.symbol.upper(), self._exit, self._exit_nanos)
 
 
 @dataclass
@@ -223,7 +243,9 @@ class PortfolioPipeline:
 
     async def _route(self, rec, price_ticks: int, now_ns: int) -> str:
         from order_manager import ExecutionRejected, RiskRejected
-        self._quantity.set_quantities({rec.symbol_id: rec.requested_quantity})
+        self._quantity.set_quantities(
+            {rec.symbol_id: rec.requested_quantity},
+            entry_nanos={rec.symbol_id: getattr(rec, "requested_quantity_nanos", 0)})
         candidate = TradeCandidate(
             strategy=StrategyName.PORTFOLIO, symbol=rec.symbol_id, side=SignalSide.LONG,
             timestamp_ns=now_ns, reference_price_ticks=price_ticks,
