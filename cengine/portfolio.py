@@ -51,6 +51,12 @@ def _sign(x: int) -> int:
     return (x > 0) - (x < 0)
 
 
+def _whole_toward_zero(nanos: int) -> int:
+    """The whole-share count of a nano quantity, truncated toward zero (exact for whole shares:
+    shares*1e9 -> shares). The single floor used wherever a nano ledger is reduced to an int view."""
+    return _sign(nanos) * (abs(nanos) // _QUANTITY_SCALE)
+
+
 def _reduce_toward_zero(value: int, remaining: int) -> tuple[int, int]:
     """Reduce ``value`` toward 0 using opposite-signed ``remaining``; returns (new_value,
     new_remaining). No-op unless value and remaining have opposite signs."""
@@ -132,6 +138,14 @@ class BrokerPosition:
     symbol: str
     quantity: int
     average_entry_price_ticks: int
+    # Exact fractional broker quantity in nano-units (scale 1e9). 0 (the default, and every
+    # whole-share caller) means "use ``quantity`` * 1e9" — byte-identical. When the broker reports a
+    # fractional position (Alpaca ``qty`` like "2.5") this carries the exact size so reconciliation
+    # is not silently truncated to whole shares. M11.4.
+    quantity_nanos: int = 0
+
+    def effective_nanos(self) -> int:
+        return self.quantity_nanos if self.quantity_nanos else self.quantity * _QUANTITY_SCALE
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +203,9 @@ class PositionBook:
         # captured the first time the broker reports the symbol, then held fixed so that
         # later unexplained broker changes are detected.
         self._unattributed: dict[str, int] = {}
+        # Exact nano-unit mirror of the fixed unattributed baseline (authoritative for the drift
+        # guard at sub-share precision); ``self._unattributed`` is its toward-zero whole-share view.
+        self._unattributed_nanos: dict[str, int] = {}
         self._broker_revision_ns = 0
         self._lock = RLock()
 
@@ -334,57 +351,69 @@ class PositionBook:
             # drift guard on the symbol's reappearance).
             candidate: dict[str, Position] = {}
             next_unattributed: dict[str, int] = dict(self._unattributed)
+            next_unattributed_nanos: dict[str, int] = dict(self._unattributed_nanos)
             for position in positions:
                 existing = self._positions.get(position.symbol)
                 ownership = {} if existing is None else dict(existing.strategy_quantities)
                 ownership_nanos = {} if existing is None else dict(existing.strategy_quantities_nanos)
-                attributed = sum(ownership.values())
-                broker_qty = position.quantity
+                # Containment + drift guard operate on EXACT nano-units so sub-share over-claims and
+                # phantom fractional growth cannot slip through a whole-share floor.
+                attributed_nanos = sum(ownership_nanos.values())
+                broker_nanos = position.effective_nanos()
                 # (1) attribution containment — strategy ownership ⊆ broker net, same direction.
-                if not _attributed_contained(attributed, broker_qty):
+                if not _attributed_contained(attributed_nanos, broker_nanos):
                     raise RuntimeError(
                         f"strategy ownership diverged from broker for {position.symbol}: "
-                        f"strategy-attributed {attributed} not contained in broker {broker_qty}"
+                        f"strategy-attributed {_whole_toward_zero(attributed_nanos)} "
+                        f"({attributed_nanos} nanos) not contained in broker "
+                        f"{_whole_toward_zero(broker_nanos)} ({broker_nanos} nanos)"
                     )
-                residual = broker_qty - attributed
+                residual_nanos = broker_nanos - attributed_nanos
                 # (2) unattributed drift guard — baseline fixed at first observation; the unowned
                 #     residual may only shrink, never grow unexplained.
-                baseline = self._unattributed.get(position.symbol)
-                if baseline is None:
-                    baseline = residual  # first observation establishes the fixed baseline
-                elif not _attributed_contained(residual, baseline):
+                baseline_nanos = self._unattributed_nanos.get(position.symbol)
+                if baseline_nanos is None:
+                    baseline_nanos = residual_nanos  # first observation establishes the fixed baseline
+                elif not _attributed_contained(residual_nanos, baseline_nanos):
                     raise RuntimeError(
                         f"strategy ownership diverged from broker for {position.symbol}: "
-                        f"unattributed residual {residual} exceeds fixed baseline {baseline}"
+                        f"unattributed residual {residual_nanos} nanos exceeds fixed baseline "
+                        f"{baseline_nanos} nanos"
                     )
-                next_unattributed[position.symbol] = baseline
+                next_unattributed_nanos[position.symbol] = baseline_nanos
+                next_unattributed[position.symbol] = _whole_toward_zero(baseline_nanos)
                 candidate[position.symbol] = Position(
                     symbol=position.symbol,
-                    quantity=broker_qty,
-                    cost_ticks=broker_qty * position.average_entry_price_ticks,
+                    quantity=_whole_toward_zero(broker_nanos),
+                    # Cost basis in ticks, descaled toward zero (exact for whole shares:
+                    # broker_nanos = shares*1e9 -> shares*avg_price).
+                    cost_ticks=_sign(broker_nanos) * (
+                        abs(broker_nanos) * position.average_entry_price_ticks // _QUANTITY_SCALE),
                     strategy_quantities=ownership,
-                    unattributed=residual,
-                    # Keep the exact nano ledger consistent: broker positions are whole-share, so
-                    # nanos == int*1e9; exact strategy ownership is carried forward from the prior
-                    # nano ledger (preserving any fractional attribution established via fills).
-                    quantity_nanos=broker_qty * _QUANTITY_SCALE,
+                    unattributed=_whole_toward_zero(residual_nanos),
+                    # Exact nano ledger: the broker-authoritative net in nanos, with exact strategy
+                    # ownership carried forward from the prior ledger (preserves fractional
+                    # attribution established via fills) and the exact unowned residual.
+                    quantity_nanos=broker_nanos,
                     strategy_quantities_nanos=ownership_nanos,
-                    unattributed_nanos=residual * _QUANTITY_SCALE,
+                    unattributed_nanos=residual_nanos,
                 )
-            # Internal positions absent from the broker snapshot reconcile to flat (broker_qty=0):
+            # Internal positions absent from the broker snapshot reconcile to flat (broker=0):
             # a purely-unattributed holding closed externally drops cleanly, but a position the
-            # STRATEGIES still claim (attributed != 0) vanishing at the broker is an UNEXPLAINED
-            # discrepancy -> fail-closed (candidate discarded, committed state untouched).
+            # STRATEGIES still claim (attributed != 0, in nanos) vanishing at the broker is an
+            # UNEXPLAINED discrepancy -> fail-closed (candidate discarded, committed state untouched).
             for symbol in internal_symbols - broker_symbols:
-                attributed = sum(self._positions[symbol].strategy_quantities.values())
-                if not _attributed_contained(attributed, 0):
+                attributed_nanos = sum(self._positions[symbol].strategy_quantities_nanos.values())
+                if not _attributed_contained(attributed_nanos, 0):
                     raise RuntimeError(
                         f"unexplained ownership discrepancy for {symbol}: strategy-attributed "
-                        f"{attributed} but broker holds no position (diverged from broker)"
+                        f"{_whole_toward_zero(attributed_nanos)} ({attributed_nanos} nanos) but "
+                        f"broker holds no position (diverged from broker)"
                     )
             # Commit atomically only after the entire candidate validated.
             self._positions = candidate
             self._unattributed = next_unattributed
+            self._unattributed_nanos = next_unattributed_nanos
             self._broker_orders = {order.client_order_id: order for order in orders}
             self._broker_revision_ns = observed_ns
 

@@ -175,14 +175,7 @@ class AlpacaExecutionVenue:
             self._request("GET", "/v2/positions"),
             self._request("GET", "/v2/orders?status=open&nested=false&limit=500"),
         )
-        positions = tuple(
-            BrokerPosition(
-                symbol=str(item["symbol"]).upper(),
-                quantity=int(float(item["qty"])),
-                average_entry_price_ticks=self._price_to_ticks(item["avg_entry_price"]),
-            )
-            for item in raw_positions
-        )
+        positions = tuple(self._broker_position(item) for item in raw_positions)
         orders = tuple(self._broker_order(item) for item in raw_orders)
         if self.position_book is not None:
             self.position_book.replace_from_broker(positions, orders, time.time_ns())
@@ -311,6 +304,20 @@ class AlpacaExecutionVenue:
         if self.on_update is not None:
             await self.on_update(update)
         return update
+
+    @staticmethod
+    def _broker_position(item: dict[str, Any]) -> BrokerPosition:
+        """Map one Alpaca ``/v2/positions`` entry to a BrokerPosition, preserving the EXACT
+        fractional size. Alpaca reports ``qty`` as a decimal string (e.g. "2.5"); parsing it through
+        Quantity captures the exact nano-units while the int ``quantity`` stays the toward-zero whole
+        share (byte-identical for whole-share positions)."""
+        qty = Quantity.parse(str(item["qty"]))
+        return BrokerPosition(
+            symbol=str(item["symbol"]).upper(),
+            quantity=qty.whole_shares_toward_zero(),
+            average_entry_price_ticks=AlpacaExecutionVenue._price_to_ticks(item["avg_entry_price"]),
+            quantity_nanos=qty.units,
+        )
 
     @staticmethod
     def _broker_order(data: dict[str, Any]) -> BrokerOrder:
