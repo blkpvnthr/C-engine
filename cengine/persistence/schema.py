@@ -289,6 +289,20 @@ EXECUTION_DURABILITY_TABLES: dict[str, str] = {
     """,
 }
 
+# M11.4 — additive fractional nano-unit columns on execution_acceptances (increment 10).
+# Added as explicit forward-only ALTERs (NOT folded into the CREATE DDL above, which would change
+# migration v3's checksum and trip drift detection — exactly the hazard noted for the durability
+# tables). ``ADD COLUMN IF NOT EXISTS ... DEFAULT 0`` is idempotent and defaults existing rows to 0
+# (= whole-share, byte-identical: recovery falls back to ``incremental_quantity * 1e9`` for a 0),
+# so an existing account database — including the live account02 DB — upgrades in place with no
+# SCHEMA_VERSION bump and no fail-closed open.
+EXECUTION_ACCEPTANCE_NANOS_MIGRATION: tuple[str, ...] = (
+    "ALTER TABLE execution_acceptances "
+    "ADD COLUMN IF NOT EXISTS cumulative_accepted_nanos BIGINT DEFAULT 0",
+    "ALTER TABLE execution_acceptances "
+    "ADD COLUMN IF NOT EXISTS incremental_nanos BIGINT DEFAULT 0",
+)
+
 EXECUTION_DURABILITY_PRIMARY_KEYS: dict[str, tuple[str, ...]] = {
     "execution_acceptances": ("account_key", "client_order_id", "cumulative_accepted"),
     "execution_recovery_watermarks": (

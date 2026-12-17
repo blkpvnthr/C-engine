@@ -46,8 +46,15 @@ class RecoveryResult:
     fills_replayed: int = 0
 
 
+_QUANTITY_SCALE = 1_000_000_000  # local (avoid cengine/__init__ -> portfolio import cycle)
+
+
 def _signed(side: str, magnitude: int) -> int:
     return magnitude if str(side).upper().endswith("BUY") else -magnitude
+
+
+def _whole_toward_zero(nanos: int) -> int:
+    return ((nanos > 0) - (nanos < 0)) * (abs(nanos) // _QUANTITY_SCALE)
 
 
 def reconstruct_projections(
@@ -63,22 +70,28 @@ def reconstruct_projections(
     projections, so it never double-applies."""
     fills = store.accepted_fills()
 
-    # Deterministic per-(symbol, strategy) net inventory from the durable fills.
-    per_symbol: dict[str, dict[str, int]] = {}
-    inventory: dict[tuple[str, str], int] = {}
+    # Deterministic per-(symbol, strategy) net inventory from the durable fills, in EXACT nano-units
+    # (scale 1e9). A pre-increment-10 / whole-share row has incremental_nanos == 0, so fall back to
+    # the whole-share incremental * 1e9 (byte-identical for whole shares).
+    per_symbol_nanos: dict[str, dict[str, int]] = {}
+    inventory_nanos: dict[tuple[str, str], int] = {}
     for f in fills:
-        signed = _signed(f.side, f.incremental_quantity)
-        per_symbol.setdefault(f.symbol, {}).setdefault(f.strategy, 0)
-        per_symbol[f.symbol][f.strategy] += signed
+        inc_nanos = f.incremental_nanos or (f.incremental_quantity * _QUANTITY_SCALE)
+        signed = _signed(f.side, inc_nanos)
+        per_symbol_nanos.setdefault(f.symbol, {}).setdefault(f.strategy, 0)
+        per_symbol_nanos[f.symbol][f.strategy] += signed
         key = (f.strategy, f.symbol)
-        inventory[key] = inventory.get(key, 0) + signed
+        inventory_nanos[key] = inventory_nanos.get(key, 0) + signed
 
     reattributed: list[str] = []
     quarantined: list[str] = []
-    for symbol, strat_qty in per_symbol.items():
-        cleaned = {s: q for s, q in strat_qty.items() if q != 0}
+    for symbol, strat_qty_nanos in per_symbol_nanos.items():
+        cleaned_nanos = {s: q for s, q in strat_qty_nanos.items() if q != 0}
+        # Whole-share floor view (for the legacy positional arg); nanos map is authoritative.
+        cleaned_whole = {s: _whole_toward_zero(q) for s, q in cleaned_nanos.items()}
         # Re-attribute within the broker net; False => contradiction => quarantine, no fabrication.
-        if position_book.reattribute_within_net(symbol, cleaned):
+        if position_book.reattribute_within_net(
+                symbol, cleaned_whole, strategy_quantities_nanos=cleaned_nanos):
             reattributed.append(symbol)
         else:
             quarantined.append(symbol)
@@ -88,11 +101,14 @@ def reconstruct_projections(
                 ts_ns=now_ns)
 
     # Rebuild strategy-state inventory ONLY for symbols that re-attributed cleanly (absolute set).
+    # Inventory is whole-share (gating, not economic): the toward-zero floor of the exact nano total
+    # (not a sum of per-fill floors), so it matches the broker-reconciled whole-share view.
     restored_inventory: dict[tuple[str, str], int] = {}
     quarantined_set = set(quarantined)
-    for (strategy, symbol), qty in inventory.items():
+    for (strategy, symbol), qty_nanos in inventory_nanos.items():
         if symbol in quarantined_set:
             continue
+        qty = _whole_toward_zero(qty_nanos)
         strategy_state.restore_inventory(strategy, symbol, qty)
         restored_inventory[(strategy, symbol)] = qty
 

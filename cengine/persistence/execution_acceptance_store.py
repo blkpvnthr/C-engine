@@ -57,6 +57,10 @@ class AcceptedFillRecord:
     ingest_ns: int
     venue_sequence: Optional[int]
     seq_scope: str
+    # Exact fixed-point economic size in nano-units (M11.4, increment 10). 0 for a pre-migration /
+    # whole-share row; recovery falls back to ``incremental_quantity * 1e9`` when these are 0.
+    cumulative_accepted_nanos: int = 0
+    incremental_nanos: int = 0
 
 
 class DurableExecutionAcceptanceStore:
@@ -88,6 +92,8 @@ class DurableExecutionAcceptanceStore:
         ingest_ns: int,
         venue_sequence: Optional[int] = None,
         seq_scope: str = "order",
+        cumulative_accepted_nanos: int = 0,
+        incremental_nanos: int = 0,
     ) -> bool:
         """Durably record one accepted economic fill (idempotent on
         ``(account_key, client_order_id, cumulative_accepted)``). Returns True iff the row
@@ -112,6 +118,8 @@ class DurableExecutionAcceptanceStore:
                 "ingest_ns": int(ingest_ns),
                 "venue_sequence": None if venue_sequence is None else int(venue_sequence),
                 "seq_scope": seq_scope,
+                "cumulative_accepted_nanos": int(cumulative_accepted_nanos),
+                "incremental_nanos": int(incremental_nanos),
             },
         )
         if venue_sequence is not None:
@@ -244,7 +252,8 @@ class DurableExecutionAcceptanceStore:
         rows = self._db.query(
             "SELECT client_order_id, cumulative_accepted, venue_order_id, symbol, strategy, side, "
             "outcome, incremental_quantity, fill_price_ticks, cumulative_avg_price_ticks, "
-            "event_ns, ingest_ns, venue_sequence, seq_scope "
+            "event_ns, ingest_ns, venue_sequence, seq_scope, "
+            "COALESCE(cumulative_accepted_nanos, 0), COALESCE(incremental_nanos, 0) "
             "FROM execution_acceptances WHERE account_key = ? "
             "ORDER BY event_ns, client_order_id, cumulative_accepted",
             [self._account_key],

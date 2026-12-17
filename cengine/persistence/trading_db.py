@@ -19,6 +19,7 @@ import duckdb
 from cengine.persistence.account_db import AccountDatabase, DatabaseIdentity
 from cengine.persistence.resources import ResourceLimits, apply_resource_limits
 from cengine.persistence.schema import (
+    EXECUTION_ACCEPTANCE_NANOS_MIGRATION,
     EXECUTION_DURABILITY_TABLES,
     SCHEMA_META_DDL,
     SCHEMA_META_TABLE,
@@ -82,10 +83,12 @@ class TradingDatabase:
             # M10/M11.3 database transparently forward-migrates it.
             for ddl in _ALL_TABLES.values():
                 con.execute(ddl)
+            TradingDatabase._apply_additive_columns(con)
             return
         # Fresh database: create all tables, stamp version + the account identity row.
         for ddl in _ALL_TABLES.values():
             con.execute(ddl)
+        TradingDatabase._apply_additive_columns(con)
         con.execute(
             f"INSERT INTO {SCHEMA_META_TABLE} (version, account_key, created_ns) VALUES (?,?,?)",
             [SCHEMA_VERSION, identity.account_key, int(now_ns)],
@@ -97,6 +100,14 @@ class TradingDatabase:
             [identity.account_key, identity.brokerage_account_id, identity.environment,
              identity.owner, int(now_ns)],
         )
+
+    @staticmethod
+    def _apply_additive_columns(con: "duckdb.DuckDBPyConnection") -> None:
+        """Apply forward-only additive column migrations idempotently (``ADD COLUMN IF NOT
+        EXISTS``). Run on every open at the SAME SCHEMA_VERSION — like the additive-tables pattern
+        — so an existing database gains the columns transparently without a coarse version bump."""
+        for stmt in EXECUTION_ACCEPTANCE_NANOS_MIGRATION:
+            con.execute(stmt)
 
     # ------------------------------------------------------------ properties
     @property

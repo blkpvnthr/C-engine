@@ -417,25 +417,36 @@ class PositionBook:
             self._broker_orders = {order.client_order_id: order for order in orders}
             self._broker_revision_ns = observed_ns
 
-    def reattribute_within_net(self, symbol: str, strategy_quantities: dict[str, int]) -> bool:
+    def reattribute_within_net(self, symbol: str, strategy_quantities: dict[str, int], *,
+                               strategy_quantities_nanos: Optional[dict] = None) -> bool:
         """Recovery (M11.3-B §7): re-attribute the broker-authoritative net to the given strategy
         ownership rebuilt from durable accepted fills, WITHOUT changing the net. Enforces the M11.1
         invariant — the rebuilt attribution must be contained within the current net in the same
         direction; the residual becomes unattributed. Returns False (and leaves state unchanged)
         when the symbol is unknown or the attribution is NOT contained (a contradiction with the
         broker-authoritative snapshot), so the caller can quarantine rather than fabricate it.
-        Never adds to the net — it only redistributes between attributed and unattributed."""
+        Never adds to the net — it only redistributes between attributed and unattributed.
+
+        Containment + assignment are exact in NANO-units so a fractional net is re-attributed
+        without flooring. ``strategy_quantities_nanos`` (when given) is authoritative; otherwise the
+        whole-share ``strategy_quantities`` map is scaled by 1e9 (byte-identical for whole shares).
+        The whole-share int views are re-derived from the nano ledger."""
         key = symbol.strip().upper()
-        cleaned = {s: q for s, q in strategy_quantities.items() if q != 0}
-        attributed = sum(cleaned.values())
+        if strategy_quantities_nanos is not None:
+            cleaned_nanos = {s: int(q) for s, q in strategy_quantities_nanos.items() if q}
+        else:
+            cleaned_nanos = {s: int(q) * _QUANTITY_SCALE
+                             for s, q in strategy_quantities.items() if q}
+        attributed_nanos = sum(cleaned_nanos.values())
         with self._lock:
             position = self._positions.get(key)
             if position is None:
                 return False
-            if not _attributed_contained(attributed, position.quantity):
+            if not _attributed_contained(attributed_nanos, position.quantity_nanos):
                 return False
-            position.strategy_quantities = dict(cleaned)
-            position.unattributed = position.quantity - attributed
+            position.strategy_quantities_nanos = dict(cleaned_nanos)
+            position.unattributed_nanos = position.quantity_nanos - attributed_nanos
+            _derive_int_views(position)
             return True
 
     def unattributed(self, symbol: str) -> int:

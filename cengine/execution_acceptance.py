@@ -162,6 +162,8 @@ class ExecutionAcceptanceLedger:
             ingest_ns=acceptance.event_ns,
             venue_sequence=acceptance.venue_sequence,
             seq_scope="order",
+            cumulative_accepted_nanos=acceptance.cumulative_accepted_nanos,
+            incremental_nanos=acceptance.incremental_nanos,
         )
 
     def _persist_quarantine(self, acceptance: ExecutionAcceptance) -> None:
