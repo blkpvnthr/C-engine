@@ -616,6 +616,9 @@ class CandidateRouter:
         # aggregate exposure constraints.
         for candidate in candidates:
             intent = await self._to_order_intent(candidate)
+            if intent is None:
+                # Sized to zero (e.g. unaffordable whole share): skip without aborting the batch.
+                continue
             await self._orders.submit(intent)
             submitted += 1
 
@@ -624,7 +627,14 @@ class CandidateRouter:
     async def _to_order_intent(
         self,
         candidate: TradeCandidate,
-    ) -> OrderIntent:
+    ) -> Optional[OrderIntent]:
+        """Translate a candidate into an OrderIntent, or return ``None`` when the sizing policy
+        sizes it to zero (a legitimate "cannot size this now" outcome — e.g. a whole-share size
+        floored to 0 because the account cannot afford a single share; the whole-share-exclusion
+        case fractional sizing fixes). A ``None`` return is skipped by :meth:`route`; it is NOT a
+        configuration error and must never abort the rest of the batch. Only a genuinely malformed
+        provider result (``None`` or a negative size) raises EngineConfigurationError (fail-closed).
+        """
         if candidate.side in {SignalSide.LONG, SignalSide.SHORT}:
             raw_quantity = await _maybe_await(self._entry_quantity.quantity_for(candidate))
         else:
@@ -634,20 +644,35 @@ class CandidateRouter:
         # (whole-share). Carry the Quantity authoritatively; the whole-share part (toward
         # zero, possibly 0 for a sub-share order) goes in OrderIntent.quantity for projections.
         from cengine.quantity import Quantity  # local: avoid top-level import cycle
+        if raw_quantity is None:
+            raise EngineConfigurationError(
+                f"quantity provider returned None for "
+                f"{candidate.strategy.value}/{candidate.symbol}"
+            )
         if isinstance(raw_quantity, Quantity):
             fractional_quantity = raw_quantity
             quantity = raw_quantity.whole_shares_toward_zero()
-            invalid = raw_quantity.units <= 0
+            signed = raw_quantity.units
         else:
             fractional_quantity = None
             quantity = int(raw_quantity)
-            invalid = quantity <= 0
+            signed = quantity
 
-        if invalid:
+        if signed < 0:
+            # A negative size is nonsensical -> a real misconfiguration; fail-closed.
             raise EngineConfigurationError(
-                f"quantity provider returned {raw_quantity} for "
+                f"quantity provider returned negative size {raw_quantity} for "
                 f"{candidate.strategy.value}/{candidate.symbol}"
             )
+        if signed == 0:
+            # Sized to nothing (unaffordable whole share, etc.): skip this candidate cleanly. Do NOT
+            # raise — a raise here aborts routing of the other, affordable candidates in the batch.
+            LOGGER.info(
+                "candidate sized to zero; skipping (unaffordable whole share?) "
+                "symbol=%s strategy=%s raw=%s",
+                candidate.symbol, candidate.strategy.value, raw_quantity,
+            )
+            return None
 
         if candidate.side in {
             SignalSide.LONG,
