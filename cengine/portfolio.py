@@ -458,10 +458,17 @@ class PositionBook:
     def assert_consistent(self) -> None:
         with self._lock:
             for client_id, managed in self._open_orders.items():
+                # An order not yet acked by the venue (no venue_order_id) is IN-FLIGHT: the engine
+                # has created/approved/submitted it but the broker has no record of it yet. It is
+                # not broker-reconcilable, so skip it — a periodic reconcile landing in the
+                # submit->ack window must NOT fail-close the engine. Only orders with a venue
+                # identity are checked against the broker. (Once acked, the checks below apply.)
+                if not managed.venue_order_id:
+                    continue
                 broker = self._broker_orders.get(client_id)
                 if broker is None:
                     raise RuntimeError(f"internal open order absent at broker: {client_id}")
-                if managed.venue_order_id and managed.venue_order_id != broker.venue_order_id:
+                if managed.venue_order_id != broker.venue_order_id:
                     raise RuntimeError(f"venue order mismatch for {client_id}")
             unknown = set(self._broker_orders) - set(self._open_orders)
             if unknown:
