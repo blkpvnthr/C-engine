@@ -109,6 +109,15 @@ def test_engine_exposes_g11_g14_hooks(tmp_path, monkeypatch):
     assert engine.session_id and "boats" in engine.session_id
 
 
+def test_engine_is_long_only_unconditionally(tmp_path, monkeypatch):
+    # The engine must NEVER open short exposure. Long-only is enforced UNCONDITIONALLY — not via
+    # CENGINE_LONG_ONLY — so even with the old flag explicitly OFF the router stays long-only.
+    monkeypatch.setenv("CENGINE_LONG_ONLY", "0")
+    engine = _engine(tmp_path, monkeypatch, session_aware=False)
+    assert engine._long_only_policy is True
+    assert engine.router._long_only is True
+
+
 async def test_orchestrator_tick_fail_closed_without_data(tmp_path, monkeypatch):
     monkeypatch.setenv("CENGINE_FEED_FRESH_TIMEOUT_S", "0.01")
     engine = _engine(tmp_path, monkeypatch, session_aware=True)

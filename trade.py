@@ -505,18 +505,20 @@ class CandidateRouter:
         exposure_authorizer: Optional[Callable[[str], tuple[bool, str]]] = None,
         eligibility: Optional[ExecutionEligibility] = None,
         on_ineligible: Optional[Callable[[str], None]] = None,
-        long_only: bool = False,
+        long_only: bool = True,
     ) -> None:
         self._orders = order_manager
         self._entry_quantity = entry_quantity_policy
         self._exit_quantity = exit_quantity_provider
         self._execution_policy = execution_policy
         self._strategy_state = strategy_state
-        # Long-only policy (§8): when set, elective SHORT ENTRIES (opening/adding to a
-        # short) are dropped before any gate — the engine takes no new short exposure.
-        # EXIT_SHORT (BUYING to COVER an existing short) and all other exits are NEVER
-        # affected, so existing shorts can still be flattened. Risk-reducing action is
-        # never blocked. Default False preserves prior long/short behavior.
+        # Long-only policy (§8): elective SHORT ENTRIES (opening/adding to a short) are dropped
+        # before any gate — the engine takes NO new short exposure. This is the enforced DEFAULT
+        # (``long_only=True``): the engine must never trade short. EXIT_SHORT (BUYING to COVER an
+        # existing short) and all other exits are NEVER affected, so an externally/previously
+        # established short can always be flattened and risk reduction is never blocked. Pass
+        # ``long_only=False`` ONLY for non-production analysis (e.g. a research harness studying
+        # short behavior); no production/engine path ever does.
         self._long_only = bool(long_only)
         # Exposure gate (§8/§10): blocks elective ENTRIES into geared/inverse or
         # unclassified products that are not execution-authorized. Exits are never
@@ -1195,13 +1197,16 @@ class MarketEngine:
             equity_session_open_fn=self.session_gate.is_open,
             extra_checks=_extra_eligibility_checks,
         )
-        # Long-only policy (§8): CENGINE_LONG_ONLY=1 blocks all new SHORT entries across
-        # every elective path (primary, portfolio, bridge) at the one routing chokepoint.
-        # Covering existing shorts (EXIT_SHORT) and every exit stay enabled. Default off.
-        self._long_only_policy = os.environ.get("CENGINE_LONG_ONLY", "0") != "0"
-        if self._long_only_policy:
-            LOGGER.info("long-only policy ACTIVE: new SHORT entries blocked "
-                        "(covers + exits unaffected)")
+        # Long-only policy (§8): the engine NEVER opens short exposure. New SHORT entries are
+        # blocked across every elective path (primary, portfolio, bridge) at the one routing
+        # chokepoint — UNCONDITIONALLY. It is NOT env-gated: no CENGINE_LONG_ONLY flag or
+        # misconfiguration can leave the engine able to short. Covering existing shorts
+        # (EXIT_SHORT) and every exit stay enabled, so an externally/previously established short
+        # can always be flattened; risk reduction is never blocked. Adds a constraint upstream of
+        # the native RiskEngine (sole final authority); it does not weaken any limit.
+        self._long_only_policy = True
+        LOGGER.info("long-only policy ENFORCED: the engine never opens short exposure "
+                    "(new SHORT entries blocked; covers + exits unaffected)")
         self.router = CandidateRouter(
             order_manager=self.order_manager,
             entry_quantity_policy=quantity_policy,

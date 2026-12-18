@@ -89,14 +89,30 @@ async def test_long_only_still_allows_covering_an_existing_short():
 
 
 @pytest.mark.asyncio
-async def test_default_still_allows_short_entries():
-    # Back-compat: without long_only, SHORT entries route as before.
+async def test_long_only_is_the_default_shorts_blocked_without_opt_in():
+    # The engine must NEVER trade short: long-only is the DEFAULT (no flag needed). A router
+    # constructed without any long_only argument drops SHORT entries.
     manager = Manager()
     router = CandidateRouter(
         order_manager=manager, entry_quantity_policy=EntryQuantity(),
         exit_quantity_provider=ExitQuantity(),
         execution_policy=ConfiguredExecutionPolicy(OrderType.MARKET, TimeInForce.DAY),
         strategy_state=StrategyStateBook())
+    submitted, conflicted = await router.route((candidate(SignalSide.SHORT, "XLE"),))
+    assert submitted == 0 and not conflicted
+    assert manager.intents == []  # no short opened by default
+
+
+@pytest.mark.asyncio
+async def test_explicit_opt_out_allows_shorts_for_analysis_only():
+    # The capability is not removed from the codebase: a non-production harness may explicitly pass
+    # long_only=False to study short behavior. No engine/production path ever does this.
+    manager = Manager()
+    router = CandidateRouter(
+        order_manager=manager, entry_quantity_policy=EntryQuantity(),
+        exit_quantity_provider=ExitQuantity(),
+        execution_policy=ConfiguredExecutionPolicy(OrderType.MARKET, TimeInForce.DAY),
+        strategy_state=StrategyStateBook(), long_only=False)
     submitted, _ = await router.route((candidate(SignalSide.SHORT, "XLE"),))
     assert submitted == 1
     assert manager.intents[0].side.value == "sell"
