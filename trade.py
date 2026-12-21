@@ -2589,11 +2589,14 @@ class MarketEngine:
         self.journal.append("execution_recovery", time.time_ns(), {
             "reattributed": list(result.reattributed_symbols),
             "quarantined": list(result.quarantined_symbols),
+            "cleanly_closed": list(result.cleanly_closed_symbols),
             "fills_replayed": result.fills_replayed,
         })
         LOGGER.info(
-            "execution-acceptance recovery: %d fills replayed, reattributed=%s, quarantined=%s",
-            result.fills_replayed, result.reattributed_symbols, result.quarantined_symbols)
+            "execution-acceptance recovery: %d fills replayed, reattributed=%s, "
+            "cleanly_closed=%s, quarantined=%s",
+            result.fills_replayed, result.reattributed_symbols,
+            result.cleanly_closed_symbols, result.quarantined_symbols)
 
     async def reconcile_execution(
         self,

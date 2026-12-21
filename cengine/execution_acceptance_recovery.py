@@ -16,6 +16,14 @@ or attribution exceeding the net because the position was externally/protectivel
 reduced) are NOT forced — the affected symbol is quarantined and left unattributed, so
 uncertain accounting cannot silently increase exposure.
 
+A symbol whose durable fills net to zero AND that the broker holds nothing of is NOT a
+contradiction — it is a cleanly-closed, flat position (e.g. opened by one strategy and
+closed by ``protective_exit``, so the per-strategy nets don't cancel but the total does).
+The broker API is authoritative: flat at the broker means flat. Such a symbol is
+reconciled to flat (no quarantine, no fabricated inventory), never blocked from trading.
+Only a durable net != 0 that the broker does not hold is a genuine vanished-position
+discrepancy, and is still quarantined.
+
 Consumer recovery classification (directive §12):
   * PositionBook NET            -> broker-authoritative (startup_reconcile); not rebuilt here.
   * PositionBook ATTRIBUTION    -> rebuilt here (bounded by net), projection-tracked.
@@ -42,6 +50,7 @@ class RecoveryResult:
 
     reattributed_symbols: tuple[str, ...] = ()
     quarantined_symbols: tuple[str, ...] = ()
+    cleanly_closed_symbols: tuple[str, ...] = ()  # durable-net-zero AND broker-flat: reconciled flat
     strategy_inventories: dict = field(default_factory=dict)  # (strategy, symbol) -> qty
     fills_replayed: int = 0
 
@@ -85,8 +94,18 @@ def reconstruct_projections(
 
     reattributed: list[str] = []
     quarantined: list[str] = []
+    cleanly_closed: list[str] = []
     for symbol, strat_qty_nanos in per_symbol_nanos.items():
         cleaned_nanos = {s: q for s, q in strat_qty_nanos.items() if q != 0}
+        # Broker API is authoritative for the net: durable fills net to zero AND the broker holds
+        # nothing => cleanly-closed, flat position (e.g. opened by one strategy, closed by
+        # protective_exit, so per-strategy nets don't cancel but the total does). Not a
+        # contradiction — reconcile to flat: no quarantine, no fabricated inventory. A durable
+        # net != 0 that vanished at the broker still falls through to the containment check.
+        total_net_nanos = sum(cleaned_nanos.values())
+        if total_net_nanos == 0 and position_book.quantity_nanos(symbol) == 0:
+            cleanly_closed.append(symbol)
+            continue
         # Whole-share floor view (for the legacy positional arg); nanos map is authoritative.
         cleaned_whole = {s: _whole_toward_zero(q) for s, q in cleaned_nanos.items()}
         # Re-attribute within the broker net; False => contradiction => quarantine, no fabrication.
@@ -105,8 +124,12 @@ def reconstruct_projections(
     # (not a sum of per-fill floors), so it matches the broker-reconciled whole-share view.
     restored_inventory: dict[tuple[str, str], int] = {}
     quarantined_set = set(quarantined)
+    # Cleanly-closed symbols are flat: their per-strategy nets (e.g. opener +1, protective_exit -1)
+    # must NOT be restored — doing so would fabricate inventory, including a short on the closing
+    # leg. They carry no inventory; skip them alongside the quarantined ones.
+    flat_set = set(cleanly_closed)
     for (strategy, symbol), qty_nanos in inventory_nanos.items():
-        if symbol in quarantined_set:
+        if symbol in quarantined_set or symbol in flat_set:
             continue
         qty = _whole_toward_zero(qty_nanos)
         strategy_state.restore_inventory(strategy, symbol, qty)
@@ -127,6 +150,7 @@ def reconstruct_projections(
     return RecoveryResult(
         reattributed_symbols=tuple(reattributed),
         quarantined_symbols=tuple(quarantined),
+        cleanly_closed_symbols=tuple(cleanly_closed),
         strategy_inventories=restored_inventory,
         fills_replayed=len(fills),
     )
