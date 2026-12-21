@@ -15,10 +15,23 @@ the service is safe to run with no broker). Protective monitoring + governance r
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import time
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Optional
+
+
+def _process_rss_mb() -> int:
+    """Resident set size of this process in MB (Linux /proc). 0 if unavailable."""
+    try:
+        with open("/proc/self/status", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) // 1024  # kB -> MB
+    except (OSError, ValueError):
+        pass
+    return 0
 
 from cengine.runtime.continuous import (
     ContinuousAcquisitionService,
@@ -57,6 +70,11 @@ class ContinuousRuntimeConfig:
     lock_path: str = "data/runtime/trade.lock"
     checkpoint_path: str = "data/runtime/checkpoint.json"
     enable_fetch: bool = False                     # acquisition stays dry-run unless enabled
+    # Soft RSS ceiling (MB): when exceeded, the loop exits cleanly for a graceful systemd recycle
+    # BEFORE the cgroup OOM-killer SIGKILLs it mid-work. 0 disables the guard. Heavy off-session
+    # research cycles allocate memory Python does not return to the OS; bounding total RSS with a
+    # clean recycle (checkpoint flushed, lock released) replaces the ungraceful OOM-kill loop.
+    memory_soft_limit_mb: int = 0
 
 
 @dataclass
@@ -189,6 +207,15 @@ class ContinuousRuntimeService:
                 out["governance_full"] = {"ok": False, "error": str(exc)}
         return out
 
+    def _should_recycle(self) -> bool:
+        """True when RSS has crossed the soft ceiling and the loop should exit for a clean restart.
+        Disabled (always False) when ``memory_soft_limit_mb`` is 0."""
+        limit = self.config.memory_soft_limit_mb
+        if not limit:
+            return False
+        rss = _process_rss_mb()
+        return bool(rss) and rss >= limit
+
     # -- async loop ----------------------------------------------------------
     async def run(self, stop: Optional[asyncio.Event] = None, *, max_ticks: int = 0) -> dict:
         """Run the persistent loop until ``stop`` is set (or ``max_ticks`` for bounded runs)."""
@@ -218,10 +245,22 @@ class ContinuousRuntimeService:
                 # off-session heavy work runs in an executor so the loop never blocks
                 if plan.run_optimization or plan.run_acquisition or plan.run_governance_full:
                     await loop.run_in_executor(None, self.dispatch, plan, now_ns)
+                    # Reclaim reference cycles created by the research cycle (numpy/pandas/backtest
+                    # graphs) so retained memory does not accumulate across off-session runs.
+                    gc.collect()
                 if (now_ns - self._last["checkpoint"]) >= self.config.checkpoint_interval_ns:
                     self._checkpoint(now_ns)
                     self._last["checkpoint"] = now_ns
                 ticks += 1
+                # Graceful memory recycle: exit cleanly (checkpoint flushed + lock released in the
+                # finally block) for systemd to restart us, instead of being SIGKILLed by the cgroup
+                # OOM-killer mid-work. Replaces the ungraceful OOM-kill loop on a leaky research run.
+                if self._should_recycle():
+                    self._recycle = True
+                    logger.warning("[runtime] RSS %dMB >= soft limit %dMB after %d ticks; "
+                                   "recycling cleanly (systemd will restart)",
+                                   _process_rss_mb(), self.config.memory_soft_limit_mb, ticks)
+                    break
                 if max_ticks and ticks >= max_ticks:
                     break
                 try:
@@ -233,7 +272,8 @@ class ContinuousRuntimeService:
             self._checkpoint(time.time_ns(), extra={"shutdown": True})
             lock.release()
             logger.info("[runtime] continuous service stopped after %d ticks", ticks)
-        return {"ticks": ticks, "final_state": self.machine.state.value}
+        return {"ticks": ticks, "final_state": self.machine.state.value,
+                "recycle": getattr(self, "_recycle", False)}
 
     def status(self) -> dict:
         now_ns = time.time_ns()
