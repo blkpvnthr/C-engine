@@ -106,3 +106,20 @@ def test_venue_maps_whole_qty_byte_identical():
         {"symbol": "DIA", "qty": "3", "avg_entry_price": "50.00"})
     assert bp.quantity == 3
     assert bp.quantity_nanos == 3_000_000_000
+
+
+def test_positions_copy_preserves_exact_nano_ledger():
+    # PositionBook.positions() returns Position COPIES; it must carry the exact nano ledger, not
+    # just the whole-share floor. A sub-1-share holding (floor 0) whose quantity_nanos was dropped
+    # vanished from every nano-aware consumer (exposure, position counts) — diverging from the broker.
+    book = PositionBook()
+    book.replace_from_broker((
+        BrokerPosition("XLF", 135, 5_488),                             # 135 whole shares
+        BrokerPosition("XLV", 0, 17_754, quantity_nanos=714_435_000),  # 0.714435 shares, floor 0
+    ), (), 1)
+    copies = {p.symbol: p for p in book.positions()}
+    assert copies["XLF"].quantity == 135
+    assert copies["XLF"].quantity_nanos == 135 * 1_000_000_000      # effective nanos, not 0
+    # the sub-1-share position survives in the copy with its EXACT nanos despite a whole-share floor 0
+    assert copies["XLV"].quantity == 0
+    assert copies["XLV"].quantity_nanos == 714_435_000

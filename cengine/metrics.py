@@ -10,6 +10,10 @@ from typing import Protocol
 from .portfolio import AccountState, PositionBook
 from .reservations import RiskReservationBook
 
+# Nano-units per share (scale 1e9); defined locally to avoid a cengine/__init__ -> portfolio
+# import cycle, matching portfolio.py / execution_acceptance.py.
+_QUANTITY_SCALE = 1_000_000_000
+
 
 class PriceProvider(Protocol):
     def price_ticks(self, symbol: str) -> int: ...
@@ -51,9 +55,22 @@ class PortfolioMetricsCollector:
         gross = 0
         net = 0
         positions = self.positions.positions()
+        held = 0
         for position in positions:
+            # The EXACT fractional size (nano-units, scale 1e9). quantity_nanos is authoritative;
+            # fall back to quantity*1e9 for a whole-share position that left it at the 0 sentinel
+            # (effective-nanos semantics, matching BrokerPosition.effective_nanos). Using the
+            # toward-zero whole-share floor instead would drop any sub-1-share holding (floor 0)
+            # from exposure AND the position count, diverging from the broker API that reports it.
+            eff_nanos = position.quantity_nanos or position.quantity * _QUANTITY_SCALE
+            if eff_nanos != 0:
+                held += 1
             try:
-                value = position.quantity * self.prices.price_ticks(position.symbol)
+                price = self.prices.price_ticks(position.symbol)
+                sign = (eff_nanos > 0) - (eff_nanos < 0)
+                # Round the magnitude toward zero (sign-preserving); byte-identical to
+                # quantity*price when eff_nanos == quantity * 1e9.
+                value = sign * (abs(eff_nanos) * price // _QUANTITY_SCALE)
             except Exception:  # noqa: BLE001 — a held position without a fresh quote
                 # (at startup before its first quote arrives, or a quiet symbol) must
                 # NOT crash the telemetry/reconciliation loop. Mark it at cost basis
@@ -80,7 +97,7 @@ class PortfolioMetricsCollector:
             gross_exposure_ticks=gross,
             net_exposure_ticks=net,
             reserved_notional_ticks=self.reservations.gross_notional_ticks(),
-            position_count=sum(position.quantity != 0 for position in positions),
+            position_count=held,
             open_order_count=len(self.positions.open_orders()),
             drawdown_bps=drawdown_bps,
             intraday_pnl_ticks=account.intraday_pnl_ticks,

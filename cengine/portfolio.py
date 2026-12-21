@@ -523,6 +523,13 @@ class PositionBook:
                     item.cost_ticks,
                     dict(item.strategy_quantities),
                     item.unattributed,
+                    # Carry the EXACT nano ledger into the copy. Omitting these left every consumer
+                    # of positions() seeing quantity_nanos==0, so a sub-1-share fractional holding
+                    # (whole-share floor 0) vanished from exposure/position counts — diverging from
+                    # the broker API that reports it.
+                    quantity_nanos=item.quantity_nanos,
+                    strategy_quantities_nanos=dict(item.strategy_quantities_nanos),
+                    unattributed_nanos=item.unattributed_nanos,
                 )
                 for item in self._positions.values()
             )
