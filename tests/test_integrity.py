@@ -12,9 +12,35 @@ from pathlib import Path
 
 import pytest
 
-from cengine.integrity import SourceIntegrityError, verify_source_integrity
+from cengine.integrity import (
+    CRITICAL_MODULES,
+    SourceIntegrityError,
+    _default_resolver,
+    verify_source_integrity,
+)
 
 NAMES = ("run", "order_manager")
+
+
+# --- the real CRITICAL_MODULES list must have no dead entries -------------------------
+
+
+def test_every_critical_module_resolves_to_a_file() -> None:
+    # Guards against a STALE entry in CRITICAL_MODULES. 'run' was consolidated into trade.py in
+    # Milestone 6 (commit 3a2860c) and removed, but stayed in this list — silently warning on every
+    # live startup ("critical module 'run' could not be resolved to a file") and, worse, fail-closing
+    # the LIVE strict gate (CENGINE_STRICT_SOURCE_INTEGRITY=1) because find_spec('run') is None.
+    # Every critical module must resolve to a real, importable file.
+    unresolved = [name for name in CRITICAL_MODULES if not _default_resolver(name)]
+    assert unresolved == [], f"CRITICAL_MODULES has unresolvable (stale) entries: {unresolved}"
+
+
+def test_critical_modules_cover_the_real_entry_points() -> None:
+    # The gate exists to refuse stale/divergent copies of the engine's own code; the live entry
+    # points are trade.py (account01) and trade2.py (account02). 'run' no longer exists.
+    assert "trade" in CRITICAL_MODULES
+    assert "trade2" in CRITICAL_MODULES
+    assert "run" not in CRITICAL_MODULES
 
 
 def _repo_with_modules(root: Path, names=NAMES) -> dict[str, str]:
