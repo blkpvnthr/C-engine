@@ -2590,13 +2590,15 @@ class MarketEngine:
             "reattributed": list(result.reattributed_symbols),
             "quarantined": list(result.quarantined_symbols),
             "cleanly_closed": list(result.cleanly_closed_symbols),
+            "released_quarantines": list(result.released_quarantines),
             "fills_replayed": result.fills_replayed,
         })
         LOGGER.info(
             "execution-acceptance recovery: %d fills replayed, reattributed=%s, "
-            "cleanly_closed=%s, quarantined=%s",
+            "cleanly_closed=%s, released_quarantines=%s, quarantined=%s",
             result.fills_replayed, result.reattributed_symbols,
-            result.cleanly_closed_symbols, result.quarantined_symbols)
+            result.cleanly_closed_symbols, result.released_quarantines,
+            result.quarantined_symbols)
 
     async def reconcile_execution(
         self,

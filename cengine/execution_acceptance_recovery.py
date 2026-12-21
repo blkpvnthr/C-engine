@@ -24,6 +24,12 @@ reconciled to flat (no quarantine, no fabricated inventory), never blocked from 
 Only a durable net != 0 that the broker does not hold is a genuine vanished-position
 discrepancy, and is still quarantined.
 
+Self-healing: a symbol that this pass resolves (cleanly closed/flat, or reattributed within
+the broker net) and that a PRIOR pass had durably quarantined has its stale quarantine
+released (an auditable appended event), so a once-wrongly-quarantined symbol becomes tradable
+again on the next restart instead of staying blocked. Unresolved contradictions are never
+released.
+
 Consumer recovery classification (directive §12):
   * PositionBook NET            -> broker-authoritative (startup_reconcile); not rebuilt here.
   * PositionBook ATTRIBUTION    -> rebuilt here (bounded by net), projection-tracked.
@@ -51,6 +57,7 @@ class RecoveryResult:
     reattributed_symbols: tuple[str, ...] = ()
     quarantined_symbols: tuple[str, ...] = ()
     cleanly_closed_symbols: tuple[str, ...] = ()  # durable-net-zero AND broker-flat: reconciled flat
+    released_quarantines: tuple[str, ...] = ()  # stale quarantines cleared (now flat/consistent)
     strategy_inventories: dict = field(default_factory=dict)  # (strategy, symbol) -> qty
     fills_replayed: int = 0
 
@@ -119,6 +126,22 @@ def reconstruct_projections(
                 reason="durable strategy attribution not contained in broker-reconciled net",
                 ts_ns=now_ns)
 
+    # Self-heal: a symbol that is now cleanly closed (flat) OR reattributes within the broker net is
+    # demonstrably consistent with the broker-authoritative snapshot. If a PRIOR (pre-fix) recovery
+    # pass durably quarantined it, release that stale quarantine so it is tradable again on restart
+    # instead of staying blocked forever. Only resolved symbols are released; a symbol still in
+    # `quarantined` (an unresolved contradiction) is never cleared. Release is an auditable appended
+    # event, not a destructive delete.
+    released: list[str] = []
+    for symbol in (*cleanly_closed, *reattributed):
+        scope = f"symbol:{symbol}"
+        if store.is_quarantined(scope):
+            store.release_quarantine(
+                scope=scope,
+                reason="recovery: symbol flat/consistent with broker net — stale quarantine released",
+                ts_ns=now_ns)
+            released.append(symbol)
+
     # Rebuild strategy-state inventory ONLY for symbols that re-attributed cleanly (absolute set).
     # Inventory is whole-share (gating, not economic): the toward-zero floor of the exact nano total
     # (not a sum of per-fill floors), so it matches the broker-reconciled whole-share view.
@@ -151,6 +174,7 @@ def reconstruct_projections(
         reattributed_symbols=tuple(reattributed),
         quarantined_symbols=tuple(quarantined),
         cleanly_closed_symbols=tuple(cleanly_closed),
+        released_quarantines=tuple(released),
         strategy_inventories=restored_inventory,
         fills_replayed=len(fills),
     )
