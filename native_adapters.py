@@ -46,10 +46,25 @@ class RuntimeState:
             self.trades[event.symbol] = event
 
     def price_ticks(self, symbol: str) -> int:
+        """Authoritative mark in ticks for ``symbol``.
+
+        A trustworthy mark requires a TWO-SIDED, non-crossed quote: the mid of such a quote. A
+        one-sided quote (bid<=0 or ask<=0) or a crossed one (ask<bid) is NOT a usable price —
+        ``bid + (ask-bid)//2`` collapses to ~``ask/2`` on a zero bid, a half-price mark that made
+        freshly-filled positions look deeply underwater and triggered protective-exit liquidation
+        (buy->fake loss->sell churn). Fall back to the last trade price, and raise only when no sane
+        price exists, so every consumer (protective-exit, metrics, entries) fails safe rather than
+        acting on a corrupted mark."""
         quote = self.quotes.get(symbol)
-        if quote is None:
-            raise RuntimeError(f"authoritative quote unavailable for {symbol}")
-        return quote.bid_price_ticks + (quote.ask_price_ticks - quote.bid_price_ticks) // 2
+        if quote is not None:
+            bid = quote.bid_price_ticks
+            ask = quote.ask_price_ticks
+            if bid > 0 and ask > 0 and ask >= bid:
+                return bid + (ask - bid) // 2
+        trade = self.trades.get(symbol)
+        if trade is not None and trade.price_ticks > 0:
+            return trade.price_ticks
+        raise RuntimeError(f"authoritative quote unavailable for {symbol}")
 
 
 STATE = RuntimeState()
