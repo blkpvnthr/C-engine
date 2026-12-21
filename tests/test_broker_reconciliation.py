@@ -63,6 +63,32 @@ def test_in_flight_unacked_order_does_not_trip_consistency():
     book.assert_consistent()  # must NOT raise
 
 
+def test_adopt_broker_orders_makes_unowned_orders_owned():
+    # A broker open order the restarted engine doesn't track crash-looped startup ('unowned broker
+    # open orders'). adopt_broker_orders() reconciles TO the broker: it reconstructs a ManagedOrder
+    # so the engine OWNS the order, after which assert_consistent passes. Idempotent.
+    book = PositionBook()
+    book.replace_from_broker(
+        (), (BrokerOrder("c-own", "v-own", "XLU", Side.SELL, 232, 0, "new"),), 1)
+    with pytest.raises(RuntimeError, match="unowned broker open orders"):
+        book.assert_consistent()                       # strict invariant unchanged
+    adopted = book.adopt_broker_orders()
+    assert adopted == ["c-own"]
+    book.assert_consistent()                           # now owned -> no raise
+    assert book.adopt_broker_orders() == []            # idempotent: already tracked
+
+
+def test_adopt_broker_orders_leaves_tracked_orders_untouched():
+    book = PositionBook()
+    intent = OrderIntent("AAPL", Side.BUY, 5, OrderType.MARKET, TimeInForce.DAY,
+                         strategy_id="turtle", client_order_id="c1", created_ns=1)
+    book.track_order(ManagedOrder(intent, "c1", status=OrderStatus.SUBMITTED,
+                                  approved_quantity=5, venue_order_id="v1"))
+    book.replace_from_broker((), (BrokerOrder("c1", "v1", "AAPL", Side.BUY, 5, 0, "new"),), 1)
+    assert book.adopt_broker_orders() == []            # already owned -> nothing adopted
+    book.assert_consistent()
+
+
 def test_acked_order_absent_at_broker_still_rejected():
     # Regression guard: once an order HAS a venue identity, its absence at the broker IS a real
     # divergence and must still fail-close (the fix only skips un-acked, in-flight orders).

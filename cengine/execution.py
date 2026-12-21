@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 import urllib.error
@@ -21,6 +22,8 @@ from cengine.portfolio import (
 from market_data.alpaca_stream import DEFAULT_PRICE_SCALE as PRICE_SCALE
 from order_manager import ExecutionAck, ExecutionUpdate, OrderIntent, OrderStatus, Side, TimeInForce
 from cengine.quantity import QUANTITY_SCALE, Quantity
+
+_LOGGER = logging.getLogger("cengine.execution")
 
 PAPER_URL = "https://paper-api.alpaca.markets"
 LIVE_URL = "https://api.alpaca.markets"
@@ -179,6 +182,15 @@ class AlpacaExecutionVenue:
         orders = tuple(self._broker_order(item) for item in raw_orders)
         if self.position_book is not None:
             self.position_book.replace_from_broker(positions, orders, time.time_ns())
+            # Reconcile TO the broker: adopt any broker-reported open order the engine does not yet
+            # track (e.g. one it placed before a restart). Without this, a periodic reconcile
+            # fail-closed on 'unowned broker open orders' and crash-looped the engine. Adopted
+            # orders are surfaced at WARNING so genuinely-external orders stay visible.
+            adopted = self.position_book.adopt_broker_orders()
+            if adopted:
+                _LOGGER.warning(
+                    "startup reconcile adopted %d untracked broker open order(s): %s",
+                    len(adopted), adopted)
             self.position_book.assert_consistent()
         return account, positions, orders
 

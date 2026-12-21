@@ -474,6 +474,34 @@ class PositionBook:
             if unknown:
                 raise RuntimeError(f"unowned broker open orders: {sorted(unknown)}")
 
+    def adopt_broker_orders(self) -> list[str]:
+        """Adopt broker-reported open orders the engine does not yet track, reconstructing a
+        ManagedOrder for each (the broker is authoritative for open orders). Returns the adopted
+        client_order_ids. This lets the engine reconcile TO the broker on startup instead of
+        fail-closing on its own pre-restart open orders ('unowned broker open orders') and
+        crash-looping. Idempotent — an already-tracked order is left untouched; the fill/accounting
+        path then manages the adopted order normally. Fills remain broker-authoritative."""
+        from order_manager import OrderIntent, OrderType, TimeInForce  # local: avoid import cycle
+        adopted: list[str] = []
+        with self._lock:
+            for coid, bo in self._broker_orders.items():
+                if coid in self._open_orders:
+                    continue
+                qty = int(bo.quantity)
+                filled = int(getattr(bo, "filled_quantity", 0) or 0)
+                status = (OrderStatus.PARTIALLY_FILLED if 0 < filled < qty
+                          else OrderStatus.SUBMITTED)
+                intent = OrderIntent(
+                    symbol=bo.symbol, side=bo.side, quantity=qty,
+                    order_type=OrderType.MARKET, time_in_force=TimeInForce.DAY,
+                    strategy_id="adopted", client_order_id=coid)
+                self._open_orders[coid] = ManagedOrder(
+                    intent=intent, client_order_id=coid, status=status,
+                    approved_quantity=qty, cumulative_filled_quantity=filled,
+                    venue_order_id=bo.venue_order_id)
+                adopted.append(coid)
+        return adopted
+
     def broker_orders(self) -> tuple[BrokerOrder, ...]:
         with self._lock:
             return tuple(self._broker_orders.values())
