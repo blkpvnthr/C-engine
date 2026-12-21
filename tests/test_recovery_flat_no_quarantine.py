@@ -1,12 +1,18 @@
-"""Recovery must not quarantine cleanly-closed (net-zero, flat) symbols.
+"""Recovery honors the broker API as authoritative for the net: a symbol the broker reports as flat
+is flat — it is reconciled to flat (no quarantine), never blocked from trading.
 
-Live incident: account02 restarted and quarantined its ENTIRE universe. Cause — protective-exit
-closes carry strategy_id='protective_exit' (not the opener), so a fully-closed symbol's durable
-fills are {opener:+qty, protective_exit:-qty}: the per-strategy sums don't net to zero, but the
-TOTAL nets to zero and the broker is flat. reconstruct_projections called reattribute_within_net,
-which returns False when the broker has no position -> quarantine. A symbol that is durably net-zero
-AND flat at the broker is cleanly closed, NOT a discrepancy: it must reattribute to flat (no
-quarantine). A durable-net != 0 vanishing at the broker is still a real discrepancy -> quarantine.
+Live incident: account02 restarted and quarantined its ENTIRE universe. Two durable shapes both led
+to quarantine against a flat broker:
+  * cross-strategy close — opened by apo_mean_reversion (+1), closed by protective_exit (-1): the
+    per-strategy nets don't cancel but the TOTAL nets to zero (a recorded close);
+  * unrecorded close — opened (+5) and later flattened via the broker-snapshot reconcile path, which
+    writes no execution-acceptance, so the durable net stays +5 even though the broker is flat.
+Both are flat at the broker = zero exposure. reconstruct_projections called reattribute_within_net,
+which returns False when the broker holds no position -> quarantine. The broker (the API) is
+authoritative: flat at the broker means flat. Only a NON-ZERO broker net whose durable attribution is
+not contained within it (opposite direction, or attribution exceeding the net) is a genuine
+contradiction that could mis-size an order -> quarantine. A resolved symbol that a prior pass had
+durably quarantined has that stale quarantine released.
 """
 from __future__ import annotations
 
@@ -35,31 +41,37 @@ def _fill(store, coid, symbol, strategy, side, shares, px, ns):
         venue_sequence=ns)
 
 
-def test_cross_strategy_closed_symbol_is_not_quarantined(tmp_path):
+# ── broker flat -> reconcile to flat (never quarantine) ──────────────────────────────────────
+
+def test_cross_strategy_closed_symbol_reconciles_to_flat(tmp_path):
     # XLU opened by apo_mean_reversion (+1) and closed by protective_exit (-1): per-strategy sums
-    # don't net, but the total nets to zero and the broker is flat -> cleanly closed, no quarantine.
+    # don't net, but the total nets to zero and the broker is flat -> reconciled to flat, no quarantine.
     store = _store(tmp_path)
     _fill(store, "o1", "XLU", "apo_mean_reversion", "BUY", 1, 1_000_000, 2)
     _fill(store, "o2", "XLU", "protective_exit", "SELL", 1, 1_010_000, 3)
     book, state = PositionBook(), StrategyStateBook()
     book.replace_from_broker((), (), 10)   # broker is FLAT (no positions)
     result = reconstruct_projections(store=store, position_book=book, strategy_state=state, now_ns=20)
-    assert "XLU" not in result.quarantined_symbols        # was quarantined before the fix
-    assert state.quantity("apo_mean_reversion", "XLU") == 0   # cleanly flat, no fabricated inventory
+    assert "XLU" not in result.quarantined_symbols
+    assert "XLU" in result.reconciled_flat_symbols
+    assert state.quantity("apo_mean_reversion", "XLU") == 0   # flat, no fabricated inventory
     assert state.quantity("protective_exit", "XLU") == 0
     assert not store.is_quarantined("symbol:XLU")
 
 
-def test_durable_position_vanished_at_broker_still_quarantines(tmp_path):
-    # Durable net != 0 (an open with no close) but the broker holds nothing -> genuine discrepancy
-    # (the position vanished externally) -> still quarantined, not silently flattened.
+def test_unrecorded_close_broker_flat_reconciles_to_flat(tmp_path):
+    # SOXL opened +5 and never closed in the durable store (closed via the broker-snapshot path, no
+    # acceptance written), but the broker holds nothing. The API is authoritative: flat = zero
+    # exposure -> reconcile to flat, no quarantine, no fabricated inventory (not even the +5 leg).
     store = _store(tmp_path)
-    _fill(store, "o1", "SOXL", "turtle", "BUY", 5, 1_000_000, 2)   # +5, never closed
+    _fill(store, "o1", "SOXL", "turtle", "BUY", 5, 1_000_000, 2)
     book, state = PositionBook(), StrategyStateBook()
-    book.replace_from_broker((), (), 10)   # broker flat -> contradicts the durable +5
+    book.replace_from_broker((), (), 10)   # broker flat
     result = reconstruct_projections(store=store, position_book=book, strategy_state=state, now_ns=20)
-    assert result.quarantined_symbols == ("SOXL",)
-    assert store.is_quarantined("symbol:SOXL")
+    assert "SOXL" not in result.quarantined_symbols
+    assert "SOXL" in result.reconciled_flat_symbols
+    assert state.quantity("turtle", "SOXL") == 0
+    assert not store.is_quarantined("symbol:SOXL")
 
 
 def test_open_position_matching_broker_reattributes(tmp_path):
@@ -74,23 +86,35 @@ def test_open_position_matching_broker_reattributes(tmp_path):
     assert book.quantity_nanos("AAPL", "turtle") == 5_000_000_000
 
 
+def test_attribution_exceeding_nonzero_broker_net_still_quarantines(tmp_path):
+    # Durable attribution +5 but the broker holds only +2: the attribution is NOT contained in the
+    # non-zero broker net (3 shares vanished via an untracked path). This CAN mis-size an order ->
+    # genuine contradiction -> quarantine. The broker net is non-zero, so this is not a flat symbol.
+    store = _store(tmp_path)
+    _fill(store, "o1", "TSLL", "turtle", "BUY", 5, 1_000_000, 2)
+    book, state = PositionBook(), StrategyStateBook()
+    book.replace_from_broker((BrokerPosition("TSLL", 2, 100),), (), 10)   # broker holds only +2
+    result = reconstruct_projections(store=store, position_book=book, strategy_state=state, now_ns=20)
+    assert result.quarantined_symbols == ("TSLL",)
+    assert "TSLL" not in result.reconciled_flat_symbols
+    assert store.is_quarantined("symbol:TSLL")
+
+
 # ── self-healing: a stale durable quarantine from a prior buggy pass is released ─────────────
 
-def test_stale_quarantine_on_cleanly_closed_symbol_is_released(tmp_path):
-    # Live incident recovery: XLU was durably quarantined by the pre-fix recovery pass. It is in fact
-    # cleanly closed (opener +1, protective_exit -1; broker flat). The fixed recovery must RELEASE
-    # the stale quarantine so the symbol is tradable again on restart, not merely stop re-adding it.
+def test_stale_quarantine_on_flat_symbol_is_released(tmp_path):
+    # NVDL was durably quarantined by the pre-fix recovery pass (unrecorded close, broker flat). The
+    # fixed recovery reconciles it to flat AND releases the stale quarantine so it is tradable again.
     store = _store(tmp_path)
-    store.quarantine(scope="symbol:XLU", reason="pre-fix wrongful quarantine", ts_ns=1)
-    assert store.is_quarantined("symbol:XLU")
-    _fill(store, "o1", "XLU", "apo_mean_reversion", "BUY", 1, 1_000_000, 2)
-    _fill(store, "o2", "XLU", "protective_exit", "SELL", 1, 1_010_000, 3)
+    store.quarantine(scope="symbol:NVDL", reason="pre-fix wrongful quarantine", ts_ns=1)
+    assert store.is_quarantined("symbol:NVDL")
+    _fill(store, "o1", "NVDL", "turtle", "BUY", 3, 1_000_000, 2)   # open, no recorded close
     book, state = PositionBook(), StrategyStateBook()
     book.replace_from_broker((), (), 10)   # broker flat
     result = reconstruct_projections(store=store, position_book=book, strategy_state=state, now_ns=20)
-    assert not store.is_quarantined("symbol:XLU")          # stale quarantine cleared
-    assert "XLU" in result.released_quarantines
-    assert "XLU" not in result.quarantined_symbols
+    assert not store.is_quarantined("symbol:NVDL")          # stale quarantine cleared
+    assert "NVDL" in result.released_quarantines
+    assert "NVDL" not in result.quarantined_symbols
 
 
 def test_stale_quarantine_on_reattributed_symbol_is_released(tmp_path):
@@ -106,15 +130,16 @@ def test_stale_quarantine_on_reattributed_symbol_is_released(tmp_path):
     assert "AAPL" in result.released_quarantines
 
 
-def test_genuine_discrepancy_quarantine_is_not_released(tmp_path):
-    # SOXL is durably quarantined AND durable +5 vanished at a flat broker -> a real discrepancy.
-    # It must STAY quarantined (not released) — self-healing never clears an unresolved contradiction.
+def test_genuine_contradiction_quarantine_is_not_released(tmp_path):
+    # TSLL is durably quarantined AND durable +5 is not contained in the broker's +2 -> a real,
+    # unresolved contradiction. It must STAY quarantined (not released) — self-healing never clears
+    # an unresolved contradiction.
     store = _store(tmp_path)
-    store.quarantine(scope="symbol:SOXL", reason="prior discrepancy", ts_ns=1)
-    _fill(store, "o1", "SOXL", "turtle", "BUY", 5, 1_000_000, 2)
+    store.quarantine(scope="symbol:TSLL", reason="prior contradiction", ts_ns=1)
+    _fill(store, "o1", "TSLL", "turtle", "BUY", 5, 1_000_000, 2)
     book, state = PositionBook(), StrategyStateBook()
-    book.replace_from_broker((), (), 10)   # broker flat, contradicts +5
+    book.replace_from_broker((BrokerPosition("TSLL", 2, 100),), (), 10)
     result = reconstruct_projections(store=store, position_book=book, strategy_state=state, now_ns=20)
-    assert store.is_quarantined("symbol:SOXL")
-    assert "SOXL" not in result.released_quarantines
-    assert result.quarantined_symbols == ("SOXL",)
+    assert store.is_quarantined("symbol:TSLL")
+    assert "TSLL" not in result.released_quarantines
+    assert result.quarantined_symbols == ("TSLL",)

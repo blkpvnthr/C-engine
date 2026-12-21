@@ -16,19 +16,21 @@ or attribution exceeding the net because the position was externally/protectivel
 reduced) are NOT forced — the affected symbol is quarantined and left unattributed, so
 uncertain accounting cannot silently increase exposure.
 
-A symbol whose durable fills net to zero AND that the broker holds nothing of is NOT a
-contradiction — it is a cleanly-closed, flat position (e.g. opened by one strategy and
-closed by ``protective_exit``, so the per-strategy nets don't cancel but the total does).
-The broker API is authoritative: flat at the broker means flat. Such a symbol is
-reconciled to flat (no quarantine, no fabricated inventory), never blocked from trading.
-Only a durable net != 0 that the broker does not hold is a genuine vanished-position
-discrepancy, and is still quarantined.
+A symbol the broker holds NOTHING of (flat) is NOT a contradiction — it is a flat position,
+zero exposure, whether or not the durable fills recorded the close. A recorded close nets the
+durable fills to zero (e.g. opened by one strategy, closed by ``protective_exit``, so the
+per-strategy nets don't cancel but the total does); an unrecorded close (flattened via the
+broker-snapshot reconcile path, which writes no acceptance) leaves a non-zero durable net.
+The broker API is authoritative: flat at the broker means flat. Such a symbol is reconciled to
+flat (no quarantine, no fabricated inventory), never blocked from trading — trading it fresh
+from zero cannot over-expose. Only a NON-ZERO broker net whose durable attribution is not
+contained within it (opposite direction, or attribution exceeding the net) is a genuine
+contradiction that could mis-size an order, and is still quarantined.
 
-Self-healing: a symbol that this pass resolves (cleanly closed/flat, or reattributed within
-the broker net) and that a PRIOR pass had durably quarantined has its stale quarantine
-released (an auditable appended event), so a once-wrongly-quarantined symbol becomes tradable
-again on the next restart instead of staying blocked. Unresolved contradictions are never
-released.
+Self-healing: a symbol that this pass resolves (reconciled to flat, or reattributed within the
+broker net) and that a PRIOR pass had durably quarantined has its stale quarantine released (an
+auditable appended event), so a once-wrongly-quarantined symbol becomes tradable again on the
+next restart instead of staying blocked. Unresolved contradictions are never released.
 
 Consumer recovery classification (directive §12):
   * PositionBook NET            -> broker-authoritative (startup_reconcile); not rebuilt here.
@@ -56,7 +58,7 @@ class RecoveryResult:
 
     reattributed_symbols: tuple[str, ...] = ()
     quarantined_symbols: tuple[str, ...] = ()
-    cleanly_closed_symbols: tuple[str, ...] = ()  # durable-net-zero AND broker-flat: reconciled flat
+    reconciled_flat_symbols: tuple[str, ...] = ()  # broker holds nothing (flat): reconciled to flat
     released_quarantines: tuple[str, ...] = ()  # stale quarantines cleared (now flat/consistent)
     strategy_inventories: dict = field(default_factory=dict)  # (strategy, symbol) -> qty
     fills_replayed: int = 0
@@ -101,21 +103,25 @@ def reconstruct_projections(
 
     reattributed: list[str] = []
     quarantined: list[str] = []
-    cleanly_closed: list[str] = []
+    reconciled_flat: list[str] = []
     for symbol, strat_qty_nanos in per_symbol_nanos.items():
         cleaned_nanos = {s: q for s, q in strat_qty_nanos.items() if q != 0}
-        # Broker API is authoritative for the net: durable fills net to zero AND the broker holds
-        # nothing => cleanly-closed, flat position (e.g. opened by one strategy, closed by
-        # protective_exit, so per-strategy nets don't cancel but the total does). Not a
-        # contradiction — reconcile to flat: no quarantine, no fabricated inventory. A durable
-        # net != 0 that vanished at the broker still falls through to the containment check.
-        total_net_nanos = sum(cleaned_nanos.values())
-        if total_net_nanos == 0 and position_book.quantity_nanos(symbol) == 0:
-            cleanly_closed.append(symbol)
+        # The broker API is authoritative for the net. If the broker holds NOTHING of this symbol
+        # (flat), the symbol is flat — zero exposure — whether or not the durable fills recorded the
+        # close: a recorded close nets the durable fills to zero; an unrecorded close (flattened via
+        # the broker-snapshot reconcile path, which writes no acceptance) leaves a non-zero durable
+        # net. Both are flat at the broker. Reconcile to flat: no quarantine, no fabricated
+        # inventory. This honors "all account data comes directly from the API including open
+        # positions" — flat at the broker is flat, and trading fresh from zero cannot over-expose.
+        if position_book.quantity_nanos(symbol) == 0:
+            reconciled_flat.append(symbol)
             continue
-        # Whole-share floor view (for the legacy positional arg); nanos map is authoritative.
+        # Broker holds a NON-ZERO net: the durable attribution must be contained within it (same
+        # direction, not exceeding). Whole-share floor view for the legacy positional arg; the nanos
+        # map is authoritative. reattribute_within_net returns False on a genuine contradiction
+        # (opposite direction, or attribution exceeding the non-zero net) that could mis-size an
+        # order => quarantine, no fabrication.
         cleaned_whole = {s: _whole_toward_zero(q) for s, q in cleaned_nanos.items()}
-        # Re-attribute within the broker net; False => contradiction => quarantine, no fabrication.
         if position_book.reattribute_within_net(
                 symbol, cleaned_whole, strategy_quantities_nanos=cleaned_nanos):
             reattributed.append(symbol)
@@ -123,7 +129,7 @@ def reconstruct_projections(
             quarantined.append(symbol)
             store.quarantine(
                 scope=f"symbol:{symbol}",
-                reason="durable strategy attribution not contained in broker-reconciled net",
+                reason="durable strategy attribution not contained in non-zero broker net",
                 ts_ns=now_ns)
 
     # Self-heal: a symbol that is now cleanly closed (flat) OR reattributes within the broker net is
@@ -133,7 +139,7 @@ def reconstruct_projections(
     # `quarantined` (an unresolved contradiction) is never cleared. Release is an auditable appended
     # event, not a destructive delete.
     released: list[str] = []
-    for symbol in (*cleanly_closed, *reattributed):
+    for symbol in (*reconciled_flat, *reattributed):
         scope = f"symbol:{symbol}"
         if store.is_quarantined(scope):
             store.release_quarantine(
@@ -147,10 +153,11 @@ def reconstruct_projections(
     # (not a sum of per-fill floors), so it matches the broker-reconciled whole-share view.
     restored_inventory: dict[tuple[str, str], int] = {}
     quarantined_set = set(quarantined)
-    # Cleanly-closed symbols are flat: their per-strategy nets (e.g. opener +1, protective_exit -1)
-    # must NOT be restored — doing so would fabricate inventory, including a short on the closing
-    # leg. They carry no inventory; skip them alongside the quarantined ones.
-    flat_set = set(cleanly_closed)
+    # Reconciled-flat symbols are flat at the broker: their per-strategy durable nets (an opener +q,
+    # a protective_exit -q, or an open with an unrecorded close) must NOT be restored — doing so
+    # would fabricate inventory the broker does not hold (including a short on a closing leg). They
+    # carry no inventory; skip them alongside the quarantined ones.
+    flat_set = set(reconciled_flat)
     for (strategy, symbol), qty_nanos in inventory_nanos.items():
         if symbol in quarantined_set or symbol in flat_set:
             continue
@@ -173,7 +180,7 @@ def reconstruct_projections(
     return RecoveryResult(
         reattributed_symbols=tuple(reattributed),
         quarantined_symbols=tuple(quarantined),
-        cleanly_closed_symbols=tuple(cleanly_closed),
+        reconciled_flat_symbols=tuple(reconciled_flat),
         released_quarantines=tuple(released),
         strategy_inventories=restored_inventory,
         fills_replayed=len(fills),
