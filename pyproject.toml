@@ -26,6 +26,11 @@ learning = ["scikit-learn>=1.5", "pandas>=2.0", "scipy>=1.11", "joblib>=1.3",
 # only when the in-process IEX scanner actually connects; the scanner's core
 # ranking/discovery/publication logic imports without them.
 scan = ["alpaca-py>=0.33", "pandas>=2.0", "requests>=2.31", "lxml>=5.0"]
+# Fundamental-screen universe rotator (cengine/universe_rotation/). yfinance supplies market cap /
+# P/E / EPS-growth + intraday/52W-high for the screen. Imported lazily, so the rotator's pure
+# screen/rank logic and its field-mapping unit tests run without it; required only on the single
+# writer account when CENGINE_UNIVERSE_ROTATION=1.
+rotation = ["yfinance>=0.2"]
 # Sentiment intelligence & market-regime subsystem (Milestone 9, CASPI.2). DEGRADES
 # GRACEFULLY: the always-available lexicon tier (vaderSentiment/finvader) + quantitative
 # sentiment + the deterministic regime baseline run with just this group.
