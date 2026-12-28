@@ -119,13 +119,14 @@ def test_empty_selection_keeps_last_universe():
     assert len(writes) == 1
 
 
-def test_first_run_empty_selection_writes_anchors_only():
-    # nothing qualifies -> no prior universe -> anchors-only is a valid fallback (fail-closed writer)
+def test_empty_selection_never_writes_anchors_only():
+    # nothing qualifies (e.g. first-run fetch failure) -> NEVER overwrite the existing universe.txt
+    # with a watch-only anchors-only set; keep what's on disk (no write).
     prov = StubProvider({}, {})
     writes, wf = _recorder()
     uni = _coord(prov, wf, candidates=("NVDA",)).rotate_once()
-    assert uni == ANCHORS
-    assert writes == [ANCHORS]
+    assert uni is None
+    assert writes == []
 
 
 def test_provider_error_is_isolated_keeps_last():

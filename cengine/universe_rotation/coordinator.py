@@ -93,10 +93,13 @@ class UniverseRotationCoordinator:
             self._log(f"[universe-rotation] cycle error (keeping last universe): {exc}")
             return self._last_universe
 
-        # Never collapse to anchors-only when the intraday pass yields nothing but we already have a
-        # good universe — keep the last one (a transient empty fetch must not drop all 25 names).
-        if not selection and self._last_universe is not None:
-            self._log("[universe-rotation] empty selection this cycle; keeping last universe")
+        # Never publish an anchors-only universe. If the screen/intraday pass yields no stocks this
+        # cycle — a transient fetch failure, a broad downturn, or the first run before data is warm —
+        # keep whatever universe.txt already holds rather than overwriting it with watch-only anchors
+        # (which would stop the live account entering anything). The writer only ever publishes a
+        # universe that contains at least one ranked stock.
+        if not selection:
+            self._log("[universe-rotation] empty selection this cycle; keeping existing universe")
             return self._last_universe
         if new_universe == self._last_universe:
             return self._last_universe
