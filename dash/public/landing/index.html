@@ -6,6 +6,25 @@
 <title>GLACIAL — Investment Intelligence</title>
 <meta name="theme-color" content="#ffffff">
 <link rel="stylesheet" href="/landing/style.css">
+<style id="glacial-footer-style">
+.site-footer{display:block;padding:0;border-top:1px solid #e5e9eb;background:#fff;color:#52616a;font-size:16px}
+.site-footer .footer-inner{width:min(1360px,calc(100% - 64px));margin:auto;padding:56px 0 46px}
+.site-footer .footer-grid{display:grid;grid-template-columns:minmax(260px,1fr) repeat(3, minmax(128px,150px));gap:28px;align-items:start}
+.site-footer .footer-brand{display:inline-flex;align-items:center;gap:12px;text-decoration:none;color:#111b22}
+.site-footer .footer-mark{width:37px;height:37px;overflow:hidden;flex:0 0 37px;position:relative}
+.site-footer .footer-mark img{position:absolute;top:0;left:-1px;width:111px;height:37px;max-width:none;object-fit:contain}
+.site-footer .footer-wordmark{display:flex;flex-direction:column;gap:5px;font-size:20px;letter-spacing:.075em;font-weight:700;line-height:1.1}
+.site-footer .footer-wordmark small{color:#397382;font:500 10px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.19em}
+.site-footer .footer-about p{margin:16px 0 0;max-width:370px;font-size:16px;line-height:1.65}
+.site-footer .footer-column{display:flex;flex-direction:column;gap:12px}
+.site-footer .footer-column h2{margin:3px 0 13px;font:500 12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.2em;color:#687983}
+.site-footer .footer-column a{font-size:16px;line-height:1.5;text-decoration:none;color:#52616a;width:fit-content}
+.site-footer .footer-column a:hover,.site-footer .footer-column a:focus-visible{color:#087f98;text-decoration:underline}
+.site-footer .footer-disclaimer{font-size:14px;line-height:1.65;color:#71808a;max-width:1080px;margin:28px 0 42px}
+.site-footer .footer-bottom{padding-top:28px;border-top:1px solid #e3e7e9;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;font:400 14px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:#71808a}
+@media(max-width:900px){.site-footer .footer-inner{width:calc(100% - 48px);padding:44px 0 36px}.site-footer .footer-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 20px}.site-footer .footer-about{grid-column:1/-1}.site-footer .footer-disclaimer{margin:32px 0}}
+@media(max-width:520px){.site-footer .footer-inner{width:calc(100% - 36px);padding:36px 0}.site-footer .footer-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 18px}.site-footer .footer-column a{font-size:15px}.site-footer .footer-bottom{flex-direction:column;gap:10px;font-size:12px}}
+</style>
 </head>
 <body>
 <header class="nav">
@@ -100,7 +119,42 @@
     <div id="code" role="tabpanel" aria-labelledby="tab-code" class="code-panel" hidden><div class="code-top"><span>strategy.py</span><button id="copy-code" type="button" aria-live="polite">Copy code</button></div><pre><code id="generated-code"></code></pre></div></div></div>
 </section>
 </main>
-<footer><a href="#top" class="brand"><span class="brand-logo"><img src="/landing/glacial-logo.webp" alt="GLACIAL"><small>INVESTMENT INTELLIGENCE</small></span></a><span>Designed for the depth of markets.</span><span>BLKPVNTHR LLC</span></footer>
+<footer class="site-footer" aria-label="Site footer">
+  <div class="footer-inner">
+    <div class="footer-grid">
+      <div class="footer-about">
+        <a class="footer-brand" href="#top" aria-label="GLACIAL — Investment Intelligence, home">
+          <span class="footer-mark" aria-hidden="true"><img src="/landing/glacial-logo.webp" alt=""></span>
+          <span class="footer-wordmark">GLACIAL<small>INVESTMENT INTELLIGENCE</small></span>
+        </a>
+        <p>The investment intelligence implementation of BLKPVNTHR LLC's decision intelligence architecture.</p>
+      </div>
+      <nav class="footer-column" aria-label="Platform">
+        <h2>PLATFORM</h2>
+        <a href="https://glacial.cool/">glacial.cool ↗</a>
+        <a href="https://investors.glacial.cool/#product">Product</a>
+        <a href="https://investors.glacial.cool/#technology">Technology</a>
+        <a href="https://investors.glacial.cool/#business">Business model</a>
+      </nav>
+      <nav class="footer-column" aria-label="Company">
+        <h2>COMPANY</h2>
+        <a href="https://investors.glacial.cool/#overview">Overview</a>
+        <a href="https://investors.glacial.cool/#vision">Founder &amp; vision</a>
+        <a href="https://investors.glacial.cool/#growth">Growth strategy</a>
+      </nav>
+      <nav class="footer-column" aria-label="Contact">
+        <h2>CONTACT</h2>
+        <a href="mailto:founder@glacial.cool?subject=Investor%20introduction%20%E2%80%94%20GLACIAL">Founder</a>
+        <a href="mailto:investors@glacial.cool?subject=Investor%20inquiry%20%E2%80%94%20GLACIAL">Investor relations</a>
+      </nav>
+    </div>
+    <p class="footer-disclaimer">This page is informational and does not constitute an offer to sell or a solicitation of an offer to buy any security, nor investment advice. Product capabilities are labeled as operational, in research or planned; forward-looking statements describe current intentions and may change. Figures shown are illustrative and are not a market-sizing, traction or performance claim.</p>
+    <div class="footer-bottom">
+      <span>© 2026 BLKPVNTHR LLC. All rights reserved.</span>
+      <span>GLACIAL — Investment Intelligence</span>
+    </div>
+  </div>
+</footer>
 <script src="/landing/main.js"></script>
 </body>
 </html>
