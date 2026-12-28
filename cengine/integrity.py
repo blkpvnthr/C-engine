@@ -33,8 +33,13 @@ LOGGER = logging.getLogger("market_engine")
 # Top-level application-entry modules that are NOT part of a live-redirected wheel
 # package (see pyproject ``wheel.packages``) and have historically been frozen into
 # site-packages by the editable install, plus the ``cengine`` package itself.
+# ``trade``/``trade2`` are the live entry points (account01 paper / account02 live); they
+# superseded the old ``run`` module, which was consolidated into trade.py in Milestone 6
+# (commit 3a2860c) and must NOT be listed here — a non-existent entry fail-closes the strict
+# gate and warns on every startup.
 CRITICAL_MODULES: tuple[str, ...] = (
-    "run",
+    "trade",
+    "trade2",
     "order_manager",
     "strategies",
     "liquidity",

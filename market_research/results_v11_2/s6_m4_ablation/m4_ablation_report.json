@@ -1,0 +1,124 @@
+{
+  "version": "11.2-S6-m4-ablation",
+  "sessions": [
+    335,
+    336,
+    337,
+    338,
+    339,
+    587,
+    588
+  ],
+  "accounts": [
+    500,
+    821,
+    1000,
+    2500,
+    5000,
+    10000,
+    25000,
+    100000
+  ],
+  "note": "Identical frozen policy; PEAO is a tightening-only equity-aware constraint. Correctness is unit-tested; this measures demonstrated contribution per account.",
+  "rows": [
+    {
+      "account": 500,
+      "net_return_without": -0.002267472011022398,
+      "net_return_with": -0.002906925521246939,
+      "delta_return": -0.0006394535102245413,
+      "fees_without": 1.7110541400113242,
+      "fees_with": 1.6945294673236464,
+      "fills_without": 78,
+      "fills_with": 75,
+      "maxdd_without": 0.004550043539037429,
+      "maxdd_with": 0.004549611918912455
+    },
+    {
+      "account": 821,
+      "net_return_without": -0.002096210227079842,
+      "net_return_with": -0.002556614473284591,
+      "delta_return": -0.0004604042462047486,
+      "fees_without": 3.0732386535322394,
+      "fees_with": 2.9391386328662388,
+      "fills_without": 81,
+      "fills_with": 75,
+      "maxdd_without": 0.0036882185416486912,
+      "maxdd_with": 0.003960091071737781
+    },
+    {
+      "account": 1000,
+      "net_return_without": 0.00047990817179965894,
+      "net_return_with": -0.0011531469441505848,
+      "delta_return": -0.0016330551159502438,
+      "fees_without": 3.750022168400267,
+      "fees_with": 3.798622068450266,
+      "fills_without": 81,
+      "fills_with": 78,
+      "maxdd_without": 0.003642082550418979,
+      "maxdd_with": 0.003952120589108765
+    },
+    {
+      "account": 2500,
+      "net_return_without": -0.0020495966469179505,
+      "net_return_with": -0.0018846470972035956,
+      "delta_return": 0.00016494954971435494,
+      "fees_without": 13.465836936593394,
+      "fees_with": 13.335989074006706,
+      "fills_without": 116,
+      "fills_with": 115,
+      "maxdd_without": 0.007268747270709475,
+      "maxdd_with": 0.007104670790092582
+    },
+    {
+      "account": 5000,
+      "net_return_without": -0.0053001741543050596,
+      "net_return_with": -0.0055559911436640075,
+      "delta_return": -0.0002558169893589479,
+      "fees_without": 27.930346847827426,
+      "fees_with": 27.825331399621145,
+      "fills_without": 131,
+      "fills_with": 128,
+      "maxdd_without": 0.009873776153595193,
+      "maxdd_with": 0.010012680125708995
+    },
+    {
+      "account": 10000,
+      "net_return_without": -0.009197403486364109,
+      "net_return_with": -0.007717747269905706,
+      "delta_return": 0.0014796562164584026,
+      "fees_without": 58.016965751446634,
+      "fees_with": 57.071947855252716,
+      "fills_without": 142,
+      "fills_with": 142,
+      "maxdd_without": 0.012146234841891146,
+      "maxdd_with": 0.009796563955684623
+    },
+    {
+      "account": 25000,
+      "net_return_without": -0.005760177471861194,
+      "net_return_with": -0.0025242972200835156,
+      "delta_return": 0.0032358802517776786,
+      "fees_without": 147.0256789553527,
+      "fees_with": 136.88913747019242,
+      "fills_without": 154,
+      "fills_with": 166,
+      "maxdd_without": 0.010520762228780511,
+      "maxdd_with": 0.007358891104073839
+    },
+    {
+      "account": 100000,
+      "net_return_without": -0.00745220976629779,
+      "net_return_with": -0.003282189797963242,
+      "delta_return": 0.0041700199683345485,
+      "fees_without": 661.3665420229526,
+      "fees_with": 449.6524787833888,
+      "fills_without": 163,
+      "fills_with": 184,
+      "maxdd_without": 0.010961089430467363,
+      "maxdd_with": 0.0065171802038762605
+    }
+  ],
+  "mean_delta_return": 0.0007577220155683129,
+  "small_accounts_delta": -0.0009109709574598446,
+  "large_accounts_delta": 0.0037029501100561135
+}

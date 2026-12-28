@@ -1,0 +1,12 @@
+{
+  "version": "12-M35-sac-features",
+  "role": "sizing/stops/targets/trailing/risk-budget/core-tactical",
+  "admitted": [
+    "distance_to_target",
+    "distance_to_stop",
+    "conditional_volatility",
+    "campaign_state(theoretical_avg,downside_exposure)",
+    "risk_budget"
+  ],
+  "note": "SAC sizing gated behind a demonstrated edge; risk-based sizing scales variance/drawdown, not the sign of net expectancy"
+}

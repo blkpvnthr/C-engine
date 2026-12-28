@@ -183,6 +183,63 @@ def test_zero_trade_size_is_malformed_and_counted():
 
 
 # ---------------------------------------------------------------------------
+# Defect C: a downstream-handler error must NOT tear down the whole feed, but
+# must stay observable (logged + counted) rather than silently swallowed.
+# ---------------------------------------------------------------------------
+
+
+def test_handler_exception_is_isolated_and_counted_not_fatal():
+    # A per-symbol gate trip (MissingBarGap, a RuntimeError) raised by the on_bar
+    # consumer must be isolated at the dispatch boundary: _dispatch_message returns
+    # normally (so the connection supervisor never sees it and never reconnects the
+    # whole socket), the bar is still counted as received, and the error is tallied.
+    from cengine.safety import MissingBarGap
+
+    stream = make_stream()
+
+    def on_bar(event):
+        raise MissingBarGap(event.symbol)
+
+    stream._on_bar = on_bar
+    # Must NOT raise out of the dispatch boundary.
+    asyncio.run(stream._dispatch_message(dict(BAR_MSG)))
+    assert stream.health().bars_received == 1
+    assert stream.health().handler_errors == 1
+    # A handler error is distinct from a malformed wire message.
+    assert stream.health().malformed_messages == 0
+
+
+def test_handler_exception_trips_every_time_but_never_tears_down_feed():
+    # The same failing handler on repeated events keeps the feed alive each time —
+    # it is counted per failure and never propagates to the reconnect loop.
+    stream = make_stream()
+
+    def on_quote(event):
+        raise ValueError("downstream consumer bug")
+
+    stream._on_quote = on_quote
+    asyncio.run(stream._dispatch_message(dict(QUOTE_MSG)))
+    asyncio.run(stream._dispatch_message(dict(QUOTE_MSG)))
+    assert stream.health().handler_errors == 2
+    assert stream.health().quotes_received == 2
+    # A handler ValueError is NOT conflated with malformed-wire parsing.
+    assert stream.health().malformed_messages == 0
+
+
+def test_handler_cancellation_still_propagates():
+    # Cooperative cancellation must not be swallowed, or shutdown could hang.
+    stream = make_stream()
+
+    async def on_trade(event):
+        raise asyncio.CancelledError()
+
+    stream._on_trade = on_trade
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(stream._dispatch_message(dict(TRADE_MSG)))
+    assert stream.health().handler_errors == 0
+
+
+# ---------------------------------------------------------------------------
 # Subscription acknowledgement
 # ---------------------------------------------------------------------------
 

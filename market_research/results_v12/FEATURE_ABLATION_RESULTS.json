@@ -1,0 +1,8 @@
+{
+  "version": "12-M39-feature-ablation",
+  "base_statistical": "weak non-robust +1.8/+0.96bps zero-cost selection improvement (rl_pilot)",
+  "trend_features": "delta -0.04/+0.05bps = no RL utility (trend_ablation)",
+  "microstructure": "no directional utility (L1-M4 OOS R\u00b2=-93.7); execution-only",
+  "ibs_vwap_session_breadth": "no net-positive OOS conditioner (auction_setups; IBS +11bps was leakage, causal +2bps)",
+  "conclusion": "no feature group yields a robust cost-surviving edge; none admitted as load-bearing beyond the weak statistical selection"
+}

@@ -23,10 +23,18 @@ def main(argv=None) -> int:
     p.add_argument("--tick-interval", type=float, default=30.0)
     args = p.parse_args(argv)
 
+    import os
+
     from cengine.runtime.service import ContinuousRuntimeConfig, ContinuousRuntimeService
     cfg = ContinuousRuntimeConfig(tick_interval_s=args.tick_interval)
     if args.symbols:
         cfg.symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+    # Graceful memory-recycle ceiling (MB). Set well below the cgroup MemoryMax so the loop exits
+    # cleanly before the OOM-killer SIGKILLs it mid-work. 0 (default) disables the guard.
+    try:
+        cfg.memory_soft_limit_mb = int(os.environ.get("CENGINE_RUNTIME_MEM_SOFT_MB", "0"))
+    except ValueError:
+        cfg.memory_soft_limit_mb = 0
     svc = ContinuousRuntimeService(cfg)
 
     if args.command == "status":
@@ -58,7 +66,9 @@ def main(argv=None) -> int:
 
     result = asyncio.run(_run())
     print(json.dumps(result, indent=2, default=str))
-    return 0
+    # Non-zero exit on a memory recycle so systemd (Restart=on-failure) restarts us; a normal
+    # stop (SIGTERM/SIGINT) exits 0 and stays down.
+    return 42 if result.get("recycle") else 0
 
 
 if __name__ == "__main__":

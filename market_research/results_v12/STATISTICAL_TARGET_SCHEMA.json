@@ -1,0 +1,47 @@
+{
+  "version": "12-M2-target-schema",
+  "target_types": [
+    "overnight_extreme",
+    "premarket_extreme",
+    "opening_range_high",
+    "opening_range_low",
+    "ib_high",
+    "ib_low",
+    "prior_high",
+    "prior_low",
+    "prior_close",
+    "gap_fill",
+    "range_extension",
+    "breakout_target"
+  ],
+  "status_values": [
+    "unavailable",
+    "outstanding",
+    "reached",
+    "failed",
+    "invalidated",
+    "expired"
+  ],
+  "per_target_fields": [
+    "target_price",
+    "target_type",
+    "direction",
+    "distance_bps",
+    "vol_adjusted_distance",
+    "historical_attainment_prob",
+    "conditional_attainment_prob",
+    "posterior_uncertainty",
+    "expected_time_to_attainment",
+    "expected_mfe",
+    "expected_mae",
+    "prob_invalidation",
+    "remaining_opportunity",
+    "available_ts",
+    "status"
+  ],
+  "rules": [
+    "recompute conditional attainment as time decreases / new bars complete",
+    "handle same-bar ordering ambiguity explicitly",
+    "never equate P(reach either extreme) with P(reach one particular extreme)"
+  ]
+}

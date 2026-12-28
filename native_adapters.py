@@ -46,10 +46,25 @@ class RuntimeState:
             self.trades[event.symbol] = event
 
     def price_ticks(self, symbol: str) -> int:
+        """Authoritative mark in ticks for ``symbol``.
+
+        A trustworthy mark requires a TWO-SIDED, non-crossed quote: the mid of such a quote. A
+        one-sided quote (bid<=0 or ask<=0) or a crossed one (ask<bid) is NOT a usable price —
+        ``bid + (ask-bid)//2`` collapses to ~``ask/2`` on a zero bid, a half-price mark that made
+        freshly-filled positions look deeply underwater and triggered protective-exit liquidation
+        (buy->fake loss->sell churn). Fall back to the last trade price, and raise only when no sane
+        price exists, so every consumer (protective-exit, metrics, entries) fails safe rather than
+        acting on a corrupted mark."""
         quote = self.quotes.get(symbol)
-        if quote is None:
-            raise RuntimeError(f"authoritative quote unavailable for {symbol}")
-        return quote.bid_price_ticks + (quote.ask_price_ticks - quote.bid_price_ticks) // 2
+        if quote is not None:
+            bid = quote.bid_price_ticks
+            ask = quote.ask_price_ticks
+            if bid > 0 and ask > 0 and ask >= bid:
+                return bid + (ask - bid) // 2
+        trade = self.trades.get(symbol)
+        if trade is not None and trade.price_ticks > 0:
+            return trade.price_ticks
+        raise RuntimeError(f"authoritative quote unavailable for {symbol}")
 
 
 STATE = RuntimeState()
@@ -58,18 +73,39 @@ STATE = RuntimeState()
 class NativeRiskAdapter:
     policy_version = "cengine-native-v1"
 
-    def __init__(self, state: RuntimeState = STATE) -> None:
+    def __init__(self, state: RuntimeState = STATE, clock=time.time_ns,
+                 long_only: bool = False) -> None:
         self.state = state
         self.engine = native.RiskEngine()
         self._lock = RLock()
+        # Account-configurable strictly-long-only invariant (default OFF = production behavior
+        # unchanged). When ON, a reservation-aware structural check rejects short/oversell orders
+        # BEFORE the native engine — the native engine cannot express that rejection, and C-Engine's
+        # profit-funded strategy is long-only. Shared with the backtester (not simulation-only).
+        self.long_only = long_only
+        # Decision-time source. Default = wall clock (production behavior, unchanged). A backtester
+        # injects a SIMULATION clock so the native staleness check runs against the bar's timestamp,
+        # not wall time, so historical replay reuses the SAME native RiskEngine.
+        self._clock = clock
 
-    def evaluate(self, intent: OrderIntent) -> RiskDecision:
+    def evaluate(self, intent: OrderIntent, *, fractional_quantity=None,
+                 position_nanos: int | None = None) -> RiskDecision:
+        """Evaluate an order through the native RiskEngine.
+
+        ``fractional_quantity`` (a :class:`~cengine.quantity.Quantity`), when given, submits the
+        order through the native FIXED-POINT fractional contract (RiskRequest.quantity_nanos +
+        position_nanos + long_only) — the certified fractional path, not the provisional notional-
+        equivalent device. Whole-share callers (``fractional_quantity is None``) are byte-identical.
+        FAIL-CLOSED: if the installed native extension lacks the fractional contract, a fractional
+        order is REJECTED rather than silently downgraded."""
         with self._lock:
-            return self._evaluate_locked(intent)
+            return self._evaluate_locked(intent, fractional_quantity=fractional_quantity,
+                                         position_nanos=position_nanos)
 
-    def _evaluate_locked(self, intent: OrderIntent) -> RiskDecision:
+    def _evaluate_locked(self, intent: OrderIntent, *, fractional_quantity=None,
+                         position_nanos: int | None = None) -> RiskDecision:
         quote = self.state.quotes.get(intent.symbol)
-        decided_ns = time.time_ns()
+        decided_ns = self._clock()
         if quote is None:
             return RiskDecision(
                 False,
@@ -90,6 +126,13 @@ class NativeRiskAdapter:
         request.symbol = intent.symbol
         request.side = native.Side.BUY if intent.side is Side.BUY else native.Side.SELL
         request.quantity = intent.quantity
+        fractional = fractional_quantity is not None
+        if fractional and not hasattr(request, "quantity_nanos"):
+            # FAIL CLOSED: native extension predates the fractional contract — never downgrade.
+            return RiskDecision(
+                False, self._decision_id(intent), self.policy_version, decided_ns,
+                "native fractional contract unavailable (quantity_nanos) — fractional order "
+                "rejected (fail-closed)")
         request.price_ticks = intent.limit_price_ticks or (
             quote.ask_price_ticks if intent.side is Side.BUY else quote.bid_price_ticks
         )
@@ -103,9 +146,22 @@ class NativeRiskAdapter:
             market.last_ticks = trade.price_ticks
         request.market = market
         native_account = native.RiskAccountState()
-        native_account.position = self.state.reservations.projected_position(
+        projected_whole = self.state.reservations.projected_position(
             intent.symbol, self.state.positions.quantity(intent.symbol)
         )
+        native_account.position = projected_whole
+        if fractional:
+            # Exact fixed-point RESERVATION-AWARE projected position in nano-units: authoritative
+            # held position (+/- caller override) folded with all pending reservations for the
+            # symbol. The native engine then projects and limit-checks in nano-units.
+            held_nanos = (position_nanos if position_nanos is not None
+                          else self.state.positions.quantity_nanos(intent.symbol))
+            native_account.position_nanos = self.state.reservations.projected_position_nanos(
+                intent.symbol, held_nanos)
+            native_account.position = native_account.position_nanos // 1_000_000_000
+            request.quantity = 0
+            request.quantity_nanos = int(fractional_quantity.units)
+            request.long_only = self.long_only
         native_account.cash_ticks = account.cash_ticks
         native_account.buying_power_ticks = account.buying_power_ticks
         native_account.gross_exposure_ticks = self.state.reservations.gross_notional_ticks()
@@ -145,25 +201,49 @@ class NativeRiskAdapter:
         open_state = native.OpenOrderRiskState()
         reservations = self.state.reservations.snapshot()
         open_state.count = len(reservations)
-        open_state.total_remaining_quantity = sum(x.quantity for x in reservations)
+        # nano-aware aggregation (whole-share reservations: nanos == quantity * 1e9, unchanged).
+        open_state.total_remaining_quantity = sum(x.nanos // 1_000_000_000 for x in reservations)
         open_state.total_buy_notional_ticks = sum(
-            x.quantity * x.price_ticks for x in reservations if x.side is Side.BUY
+            x.notional_ticks for x in reservations if x.side is Side.BUY
         )
         open_state.total_sell_notional_ticks = sum(
-            x.quantity * x.price_ticks for x in reservations if x.side is Side.SELL
+            x.notional_ticks for x in reservations if x.side is Side.SELL
         )
         request.open_orders = open_state
         request.now_ns = max(intent.created_ns, quote.received_ns, decided_ns)
+        if self.long_only and not fractional:
+            # whole-share long-only (shared Python invariant). Fractional orders enforce long-only
+            # natively (request.long_only set above) at exact nano-unit granularity.
+            from cengine.long_only import long_only_violation
+            violation = long_only_violation(
+                side_is_buy=intent.side is Side.BUY, quantity=intent.quantity,
+                projected_position=native_account.position)
+            if violation is not None:
+                return RiskDecision(
+                    False, self._decision_id(intent), self.policy_version, decided_ns, violation)
         result = self.engine.evaluate(request)
+        if fractional and result.accepted:
+            # The native fractional contract accepts/rejects at the requested nanos (it never
+            # reduces the size), so the approved amount is exactly the requested nanos. Carry
+            # the exact nanos AND the whole-share floor (for back-compat projections).
+            approved_quantity = fractional_quantity.whole_shares_toward_zero()
+            approved_quantity_nanos = int(fractional_quantity.units)
+        else:
+            approved_quantity = intent.quantity if result.accepted else None
+            approved_quantity_nanos = None
         decision = RiskDecision(
             bool(result.accepted),
             self._decision_id(intent),
             self.policy_version,
             decided_ns,
             result.message,
-            intent.quantity if result.accepted else None,
+            approved_quantity,
+            approved_quantity_nanos=approved_quantity_nanos,
         )
-        if decision.approved:
+        # Reserve the pending order on the shared book — EXACT nano-units for fractional orders,
+        # whole shares otherwise. A truly-empty order (no whole part, no nanos) reserves nothing.
+        reserve_nanos = int(fractional_quantity.units) if fractional else 0
+        if decision.approved and (intent.quantity > 0 or reserve_nanos > 0):
             self.state.reservations.reserve(
                 RiskReservation(
                     intent.client_order_id,
@@ -171,6 +251,7 @@ class NativeRiskAdapter:
                     intent.side,
                     intent.quantity,
                     request.price_ticks,
+                    quantity_nanos=reserve_nanos,
                 )
             )
         return decision

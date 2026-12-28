@@ -1,0 +1,14 @@
+{
+  "version": "12-M24D-volume-profile",
+  "features": [
+    "POC",
+    "VAH",
+    "VAL",
+    "HVN",
+    "LVN",
+    "value_area_migration",
+    "acceptance",
+    "rejection"
+  ],
+  "status": "APPROXIMATION ONLY from minute-bar volume; exact traded-volume-at-price needs tick data; developing profile uses only bars up to the decision timestamp (no full-session leakage)"
+}

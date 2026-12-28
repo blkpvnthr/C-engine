@@ -1,0 +1,6 @@
+{
+  "version": "12-M23-M28-auction-conditioning-summary",
+  "realistic_round_trip_bps": 11.999999999999998,
+  "any_conditioner_net_positive_oos": [],
+  "verdict": "No IBS/VWAP/session-timing/breadth conditioner makes a breakout setup net-positive OOS after the realistic 12 bps cost."
+}

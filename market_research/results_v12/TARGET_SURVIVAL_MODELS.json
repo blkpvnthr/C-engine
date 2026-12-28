@@ -1,0 +1,57 @@
+{
+  "version": "12-target-survival-models",
+  "method": "empirical competing-risk first-passage on minute bars",
+  "competing_risks": [
+    "target(favorable)",
+    "stop(adverse)",
+    "session_close(time)"
+  ],
+  "same_bar_ambiguity": "counted; conservative assignment to stop",
+  "setups": {
+    "OR_breakout_1x": {
+      "n": 8512,
+      "p_target": 0.43609022556390975,
+      "p_stop": 0.41177161654135336,
+      "p_time": 0.15213815789473684,
+      "ambiguous_rate": 0.00011748120300751879,
+      "mean_bars_to_exit": 89.81508458646617,
+      "note": "P(target before stop) = target_rate under conservative same-bar=stop"
+    },
+    "OR_breakout_0.5x_tightstop": {
+      "n": 8351,
+      "p_target": 0.5141899173751646,
+      "p_stop": 0.46174110884923963,
+      "p_time": 0.024068973775595737,
+      "ambiguous_rate": 0.0005987306909352174,
+      "mean_bars_to_exit": 21.257813435516706,
+      "note": "P(target before stop) = target_rate under conservative same-bar=stop"
+    },
+    "IB_breakout_1x": {
+      "n": 5658,
+      "p_target": 0.15553199010250973,
+      "p_stop": 0.14422057264050903,
+      "p_time": 0.7002474372569812,
+      "ambiguous_rate": 0.0,
+      "mean_bars_to_exit": 216.88794627076706,
+      "note": "P(target before stop) = target_rate under conservative same-bar=stop"
+    },
+    "IB_breakout_0.5x": {
+      "n": 5649,
+      "p_target": 0.3676756948132413,
+      "p_stop": 0.3386440077889892,
+      "p_time": 0.2936802973977695,
+      "ambiguous_rate": 0.0,
+      "mean_bars_to_exit": 124.36909187466809,
+      "note": "P(target before stop) = target_rate under conservative same-bar=stop"
+    },
+    "prior_high_breakout": {
+      "n": 4249,
+      "p_target": 0.3228995057660626,
+      "p_stop": 0.4045657801835726,
+      "p_time": 0.2725347140503648,
+      "ambiguous_rate": 0.0007060484819957637,
+      "mean_bars_to_exit": 110.46999293951518,
+      "note": "P(target before stop) = target_rate under conservative same-bar=stop"
+    }
+  }
+}

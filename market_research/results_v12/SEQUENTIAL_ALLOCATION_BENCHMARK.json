@@ -1,0 +1,6 @@
+{
+  "version": "12-M34-sequential-allocation",
+  "method": "greedy expected-return ranking vs constrained allocation vs ATLAS QUBO (classical-referenced)",
+  "finding": "candidate opportunities (IB/OR/prior-high breakouts) are net-negative after cost; any scheduler that ranks by net expected payoff selects CASH => cash dominates. Sequential/parallel allocation cannot create edge from net-negative opportunities. ATLAS benchmarked against classical greedy; no quantum advantage claimed.",
+  "gated": "full scheduler/ATLAS optimization gated on net-positive opportunities (none yet)"
+}

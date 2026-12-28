@@ -1,3 +1,5 @@
 
-## 08:35 | worktree-fronend
-Integrated GLACIAL logo (index.html, GlacialLayout.tsx, favicons, M2.9 committed); restored trading-dash tunnel :8793, confirmed data-persistent; flagged account01/02 engines crashing (23/1370 restarts); LaunchAgent durability pending; surveying 3 repos for push.
+## 08:09 | feature/gateway-multi-issuer
+Fixed WS 404 + logo 403 via nginx routing + perms; hardened deploy configs (nginx-observatory.conf, cutover_oci_pathA.sh); redesigned GlacialLayout.tsx branding (iceberg mark + "GLACIAL" text + subtitle), iterating sizing/spacing.
+## 11:26 | worktree-investor-page
+Built independent investors landing page (apps/investors, React/Vite/Tailwind, 12 secs hero→contact), tested responsive mobile, generated OG preview, committed to feature/investor-landing-page; OCI deployment next.

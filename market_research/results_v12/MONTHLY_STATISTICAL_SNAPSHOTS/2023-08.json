@@ -1,0 +1,54 @@
+{
+  "effective_date": "2023-08-01",
+  "pit_rule": "sessions strictly before effective_date",
+  "events": {
+    "ib_break_any": {
+      "expanding": {
+        "n": 0
+      },
+      "rolling_12m": {
+        "n": 0
+      }
+    },
+    "ib_opposite_after_break": {
+      "expanding": {
+        "n": 0
+      },
+      "rolling_12m": {
+        "n": 0
+      }
+    },
+    "or_break_any": {
+      "expanding": {
+        "n": 0
+      },
+      "rolling_12m": {
+        "n": 0
+      }
+    },
+    "or_breakout_continues": {
+      "expanding": {
+        "n": 0
+      },
+      "rolling_12m": {
+        "n": 0
+      }
+    },
+    "gap_fill": {
+      "expanding": {
+        "n": 0
+      },
+      "rolling_12m": {
+        "n": 0
+      }
+    },
+    "open_inside_prior_ib": {
+      "expanding": {
+        "n": 0
+      },
+      "rolling_12m": {
+        "n": 0
+      }
+    }
+  }
+}

@@ -1,0 +1,167 @@
+{
+  "version": "12-M12-M15-stageC-rl-pilot",
+  "curriculum_stage": "C (discrete selection/abstention)",
+  "reward": "zero-cost realized setup return",
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "params": 26560,
+  "take_all_reference": {
+    "validation": {
+      "mean_bps": 2.064227475223726,
+      "n": 33128
+    },
+    "evaluation": {
+      "mean_bps": 0.3585780295814176,
+      "n": 32419
+    }
+  },
+  "seeds_results": [
+    {
+      "seed": 0,
+      "validation": {
+        "take_all_mean_bps": 2.064227475223726,
+        "risk_neutral": {
+          "take_rate": 0.3251630041052886,
+          "n_taken": 10772,
+          "selected_mean_bps": 5.396803980885866,
+          "improvement_bps": 3.3325765056621397
+        },
+        "risk_averse_cvar": {
+          "take_rate": 0.0,
+          "n_taken": 0,
+          "selected_mean_bps": 0.0,
+          "improvement_bps": -2.064227475223726
+        },
+        "improvement_bps": 3.3325765056621397
+      },
+      "evaluation": {
+        "take_all_mean_bps": 0.3585780295814176,
+        "risk_neutral": {
+          "take_rate": 0.3922391190351337,
+          "n_taken": 12716,
+          "selected_mean_bps": 2.1921314991894736,
+          "improvement_bps": 1.8335534696080558
+        },
+        "risk_averse_cvar": {
+          "take_rate": 0.0,
+          "n_taken": 0,
+          "selected_mean_bps": 0.0,
+          "improvement_bps": -0.3585780295814176
+        },
+        "improvement_bps": 1.8335534696080558
+      }
+    },
+    {
+      "seed": 1,
+      "validation": {
+        "take_all_mean_bps": 2.064227475223726,
+        "risk_neutral": {
+          "take_rate": 1.0,
+          "n_taken": 33128,
+          "selected_mean_bps": 2.064227475223726,
+          "improvement_bps": 0.0
+        },
+        "risk_averse_cvar": {
+          "take_rate": 0.0,
+          "n_taken": 0,
+          "selected_mean_bps": 0.0,
+          "improvement_bps": -2.064227475223726
+        },
+        "improvement_bps": 0.0
+      },
+      "evaluation": {
+        "take_all_mean_bps": 0.3585780295814176,
+        "risk_neutral": {
+          "take_rate": 1.0,
+          "n_taken": 32419,
+          "selected_mean_bps": 0.3585780295814176,
+          "improvement_bps": 0.0
+        },
+        "risk_averse_cvar": {
+          "take_rate": 0.0,
+          "n_taken": 0,
+          "selected_mean_bps": 0.0,
+          "improvement_bps": -0.3585780295814176
+        },
+        "improvement_bps": 0.0
+      }
+    },
+    {
+      "seed": 2,
+      "validation": {
+        "take_all_mean_bps": 2.064227475223726,
+        "risk_neutral": {
+          "take_rate": 0.4931779763342188,
+          "n_taken": 16338,
+          "selected_mean_bps": 4.223044794073811,
+          "improvement_bps": 2.1588173188500845
+        },
+        "risk_averse_cvar": {
+          "take_rate": 0.0,
+          "n_taken": 0,
+          "selected_mean_bps": 0.0,
+          "improvement_bps": -2.064227475223726
+        },
+        "improvement_bps": 2.1588173188500845
+      },
+      "evaluation": {
+        "take_all_mean_bps": 0.3585780295814176,
+        "risk_neutral": {
+          "take_rate": 0.5778093093556248,
+          "n_taken": 18732,
+          "selected_mean_bps": 1.4143251379290367,
+          "improvement_bps": 1.0557471083476189
+        },
+        "risk_averse_cvar": {
+          "take_rate": 0.0,
+          "n_taken": 0,
+          "selected_mean_bps": 0.0,
+          "improvement_bps": -0.3585780295814176
+        },
+        "improvement_bps": 1.0557471083476189
+      }
+    }
+  ],
+  "note": "Stage C only; full distributional DDQN+SAC (M12) + stages D-G GATED on Stage-C beating take-all in zero-cost. Small net by design (no premature scaling).",
+  "cross_seed": {
+    "validation": {
+      "risk_neutral_mean_improvement_bps": 1.8304646081707414,
+      "risk_neutral_std_improvement_bps": 1.3801879506020605,
+      "risk_neutral_mean_selected_bps": 3.8946920833944674,
+      "risk_neutral_mean_take_rate": 0.6061136601465025,
+      "risk_averse_mean_improvement_bps": -2.064227475223726,
+      "risk_averse_mean_take_rate": 0.0,
+      "beats_take_all_all_seeds": false,
+      "mean_improvement_bps": 1.8304646081707414
+    },
+    "evaluation": {
+      "risk_neutral_mean_improvement_bps": 0.9631001926518916,
+      "risk_neutral_std_improvement_bps": 0.7514063125095872,
+      "risk_neutral_mean_selected_bps": 1.3216782222333094,
+      "risk_neutral_mean_take_rate": 0.6566828094635863,
+      "risk_averse_mean_improvement_bps": -0.3585780295814176,
+      "risk_averse_mean_take_rate": 0.0,
+      "beats_take_all_all_seeds": false,
+      "mean_improvement_bps": 0.9631001926518916
+    }
+  },
+  "cost_sweep_validation_selected": {
+    "net_mean_bps_by_round_trip_cost": {
+      "0bps": 5.396803980885866,
+      "0.5bps": 4.396803980885866,
+      "1bps": 3.396803980885866,
+      "2bps": 1.3968039808858654,
+      "4bps": -2.603196019114135,
+      "6bps": -6.603196019114133,
+      "8bps": -10.603196019114137,
+      "12bps": -18.60319601911413,
+      "20bps": -34.60319601911414
+    },
+    "empirical_break_even_round_trip_bps": 5.396803980885866,
+    "realistic_cost_bps": 11.999999999999998
+  },
+  "verdict": "Stage-C selector (26560 params): risk-neutral selection improves mean zero-cost reward over take-all by +1.83 bps (val, std 1.38) / +0.96 bps (eval), abstaining from ~39% of setups \u2014 so features DO carry SOME conditional opportunity information. BUT the improvement is within cross-seed noise (std 1.38 ~ magnitude; all-seeds-positive=False), so it is NOT a robust learned edge. The risk-averse CVaR policy abstains from EVERYTHING (every setup has a negative lower-tail). Selected-subset gross (~1-4 bps) is still << realistic 12 bps cost -> net-negative. CONCLUSION: weak, non-robust Stage-C learning signal; it does NOT justify scaling capacity toward the 5-10M/250M architecture (a larger net cannot manufacture absent signal) nor advancing to stages D-G yet. Do NOT advance stages or scale; honest weak-signal result."
+}

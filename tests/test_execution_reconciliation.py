@@ -190,7 +190,8 @@ async def test_backward_cumulative_quantity_is_rejected() -> None:
         await venue.reconcile_status("venue-6")
 
 
-async def test_fractional_quantity_is_rejected() -> None:
+async def test_fractional_fill_is_accepted_in_exact_nanos() -> None:
+    # M11.4: a fractional broker fill is now supported (exact nano-units), not rejected.
     venue = StubAlpacaVenue(
         [
             {
@@ -203,5 +204,8 @@ async def test_fractional_quantity_is_rejected() -> None:
         ]
     )
 
-    with pytest.raises(RuntimeError, match="fractional Alpaca fill unsupported"):
-        await venue.reconcile_status("venue-7")
+    update = await venue.reconcile_status("venue-7")
+    assert update.cumulative_filled_nanos == 1_500_000_000      # exact 1.5 shares
+    assert update.last_fill_nanos == 1_500_000_000
+    assert update.cumulative_filled_quantity == 1               # whole-share floor
+    assert update.last_fill_price_ticks == 1_000_000            # 100.00 * 10_000

@@ -1,0 +1,17 @@
+{
+  "version": "12-L1-leakage-audit",
+  "enforced_rules": [
+    "backward-looking as-of joins only (as_of_quote_index); verified test_as_of_join_is_causal",
+    "trades never associated with future quotes; verified test_trade_no_future_quote_unclassified",
+    "rolling windows strictly before decision ts (dts exclusive); verified test_aggregation_causal_and_masked",
+    "causal dilated convs left-pad only; verified test_causal_conv_no_future_leakage",
+    "normalization fit on training partition only; verified test_normalization_train_only",
+    "stale/locked/crossed quotes flagged + excluded; verified test_validity_crossed_locked_stale",
+    "predictive skill measured vs FUTURE returns, not contemporaneous (price_impact.forward_return)",
+    "unavailable data represented by explicit validity masks; never fabricated"
+  ],
+  "verified_by": "research_v12/tests/test_microstructure.py (12 tests pass)",
+  "open_items": [
+    "purge/embargo + exchange-vs-receipt timestamps require real tick data to validate"
+  ]
+}

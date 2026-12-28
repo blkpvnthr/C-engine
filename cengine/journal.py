@@ -24,9 +24,21 @@ class AuditJournal:
         self._sequence = self._last_sequence()
         self._lock = RLock()
         self._sinks = sinks
+        # Catch each sink up ONLY for records beyond its durable watermark (queried once up front).
+        # A sink already holding the journal (e.g. the DuckDB journal sink) receives zero writes, so
+        # startup is O(new records), not O(journal size): without this a large journal re-ingested
+        # every record into the DuckDB sink (hash + watermark query + insert per record) on EVERY
+        # boot, spinning the engine for minutes before it could trade. Sinks with no watermark
+        # (in-memory) are treated as 0 and still receive the full catch-up (unchanged behavior).
+        sink_watermarks = []
+        for sink in self._sinks:
+            wm = getattr(sink, "watermark", None)
+            sink_watermarks.append((sink, wm() if callable(wm) else 0))
         for record in self.records() or ():
-            for sink in self._sinks:
-                sink.write(record)
+            seq = int(record["sequence"])
+            for sink, watermark in sink_watermarks:
+                if seq > watermark:
+                    sink.write(record)
 
     def append(self, kind: str, timestamp_ns: int, payload: Any) -> int:
         if timestamp_ns <= 0 or not kind:

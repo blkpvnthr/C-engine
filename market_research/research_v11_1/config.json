@@ -1,0 +1,162 @@
+{
+  "v9_1_run": "20261212T114532Z_d32723",
+  "v6_run": "20261212T065600Z_b3b5c6",
+  "accounts": [
+    500,
+    821,
+    1000,
+    2500,
+    5000,
+    10000,
+    25000,
+    50000,
+    100000,
+    250000,
+    1000000
+  ],
+  "representations": [
+    "refit_qubo_8",
+    "balanced_16",
+    "qubo_16",
+    "mi_64",
+    "raw"
+  ],
+  "partitions": [
+    "train",
+    "validation",
+    "evaluation"
+  ],
+  "strategies": [
+    "cash",
+    "spy_intraday",
+    "equal_weight",
+    "momentum",
+    "mean_reversion",
+    "inverse_volatility",
+    "feature_activity",
+    "ridge_5m"
+  ],
+  "seed": 42,
+  "memory_gib": 24,
+  "fractional": true,
+  "min_order_dollars": 1.0,
+  "commission_bps": 0.0,
+  "half_spread_bps": 2.0,
+  "slippage_bps": 3.0,
+  "impact_bps": 10.0,
+  "participation": 0.01,
+  "max_weight": 0.2,
+  "max_exposure": 0.95,
+  "drawdown_limit": 0.15,
+  "drawdown_penalty": 0.05,
+  "turnover_penalty": 0.0,
+  "execution_delay_minutes": 1,
+  "cost_multipliers": [
+    1,
+    2
+  ],
+  "max_sessions_per_partition": null,
+  "fresh_evaluation": false,
+  "compare_whole_shares": true,
+  "reuse_sale_proceeds": false,
+  "ridge_warmup_sessions": 20,
+  "ridge_refit_sessions": 20,
+  "ridge_penalty": 0.05,
+  "regimes_enabled": true,
+  "use_prior_features": true,
+  "opening_anchor": true,
+  "ib_anchor": true,
+  "forecast_train_fraction": 0.4,
+  "forecast_epochs": 8,
+  "forecast_width": 128,
+  "width": 256,
+  "lr": 0.0001,
+  "episodes": 300,
+  "replay_capacity": 200000,
+  "warmup": 2000,
+  "batch": 64,
+  "update_every": 8,
+  "epsilon_steps": 80000,
+  "gamma": 1.0,
+  "entropy_alpha": 0.001,
+  "tau": 0.005,
+  "target_interval": 500,
+  "deadband": 0.0005,
+  "atlas_command": null,
+  "checkpoint_every": 10,
+  "eval_accounts": [
+    500,
+    821,
+    1000,
+    2500,
+    5000,
+    10000,
+    25000,
+    50000,
+    100000,
+    250000,
+    1000000
+  ],
+  "eval_fractional": [
+    true,
+    false
+  ],
+  "max_sessions": null,
+  "lightgbm_enabled": true,
+  "lightgbm_horizons": [
+    1,
+    5,
+    15,
+    30,
+    60,
+    120,
+    0
+  ],
+  "lightgbm_rows_per_block": 2048,
+  "lightgbm_max_rows": 100000,
+  "lightgbm_rounds": 150,
+  "shap_rows": 2048,
+  "factor_horizons": [
+    1,
+    5,
+    15,
+    30,
+    60,
+    120,
+    180,
+    240,
+    0
+  ],
+  "factor_stride": 5,
+  "factor_min_assets": 10,
+  "factor_min_sessions": 30,
+  "factor_quantiles": 5,
+  "factor_top_per_scope": 2,
+  "factor_economic_horizons": [
+    5,
+    15,
+    30,
+    60,
+    120,
+    0
+  ],
+  "factor_accounts": [
+    821,
+    10000,
+    100000
+  ],
+  "factor_costs": [
+    1,
+    2
+  ],
+  "factor_fractional": [
+    true,
+    false
+  ],
+  "factor_groups": null,
+  "trade_audit_accounts": [
+    821,
+    10000
+  ],
+  "bayesian_draws": 4000
+}

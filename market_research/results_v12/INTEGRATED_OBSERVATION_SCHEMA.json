@@ -1,0 +1,17 @@
+{
+  "version": "12-M35-integrated-observation-schema",
+  "branches": [
+    "market_structure (OR/IB/prior/targets/conditional-probs)",
+    "trend_intelligence (SMA60/260 multiscale)",
+    "auction_intelligence (VWAP approx/dev-volume-profile approx/POC-VAH-VAL)",
+    "candle_intelligence (IBS/geometry)",
+    "market_breadth (sampled pct-above-open/vwap/trend)",
+    "temporal_intelligence (time-of-day/remaining/since-event/time-to-target)",
+    "campaign_intelligence (tester/core/tactical/theoretical-avg/MFE-MAE/giveback)",
+    "bayesian_distributional (quantiles/CVaR/survival/MFE-MAE/uncertainty)",
+    "portfolio (equity/cash/buying-power/weights/covariance/drawdown/risk-budget/capital-committed)"
+  ],
+  "availability_masks": true,
+  "causal": "all features entry-time/completed-bar only; no look-ahead (IBS leakage caught+fixed)",
+  "admission": "load-bearing: market_structure + temporal + campaign + portfolio; OPTIONAL context (no robust edge): trend, microstructure, breadth, VWAP, IBS, volume-profile"
+}

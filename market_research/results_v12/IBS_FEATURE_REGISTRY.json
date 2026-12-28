@@ -1,0 +1,14 @@
+{
+  "version": "12-M23-ibs-feature-registry",
+  "scales": [
+    "1m",
+    "5m",
+    "15m",
+    "30m",
+    "60m",
+    "daily"
+  ],
+  "definition": "(close-low)/(high-low)",
+  "masking": "zero-range candles + unavailable observations masked",
+  "status": "conditioning tested at entry-bar 1m IBS; multiscale available"
+}

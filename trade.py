@@ -119,6 +119,7 @@ from cengine.safety import (
     MarketGateConfig,
     MarketSafetyGate,
     MarketSessionGate,
+    MissingBarGap,
     SessionConfig,
 )
 from cengine.strategy_state import StrategyStateBook
@@ -504,12 +505,21 @@ class CandidateRouter:
         exposure_authorizer: Optional[Callable[[str], tuple[bool, str]]] = None,
         eligibility: Optional[ExecutionEligibility] = None,
         on_ineligible: Optional[Callable[[str], None]] = None,
+        long_only: bool = True,
     ) -> None:
         self._orders = order_manager
         self._entry_quantity = entry_quantity_policy
         self._exit_quantity = exit_quantity_provider
         self._execution_policy = execution_policy
         self._strategy_state = strategy_state
+        # Long-only policy (§8): elective SHORT ENTRIES (opening/adding to a short) are dropped
+        # before any gate — the engine takes NO new short exposure. This is the enforced DEFAULT
+        # (``long_only=True``): the engine must never trade short. EXIT_SHORT (BUYING to COVER an
+        # existing short) and all other exits are NEVER affected, so an externally/previously
+        # established short can always be flattened and risk reduction is never blocked. Pass
+        # ``long_only=False`` ONLY for non-production analysis (e.g. a research harness studying
+        # short behavior); no production/engine path ever does.
+        self._long_only = bool(long_only)
         # Exposure gate (§8/§10): blocks elective ENTRIES into geared/inverse or
         # unclassified products that are not execution-authorized. Exits are never
         # gated. None -> no gating (conventional-equity-only deployments).
@@ -549,6 +559,21 @@ class CandidateRouter:
         # contains an exit are withheld; exits are never blocked by entries.
         if exits:
             candidates = exits
+
+        # Long-only policy: drop SHORT entries (opening/adding short exposure). Applied
+        # only to non-exit batches — EXIT_SHORT (buying to cover) and EXIT_LONG remain
+        # untouched above, so existing shorts can always be flattened. Never blocks risk
+        # reduction. No-op when long_only is False (prior long/short behavior).
+        if self._long_only and not exits:
+            kept = tuple(c for c in candidates if c.side is not SignalSide.SHORT)
+            for c in candidates:
+                if c.side is SignalSide.SHORT:
+                    LOGGER.info(
+                        "long-only policy blocked SHORT entry symbol=%s strategy=%s",
+                        c.symbol, c.strategy.value)
+            candidates = kept
+            if not candidates:
+                return 0, False
 
         # Exposure authorization gate (§8/§10): block elective ENTRIES into
         # geared/inverse or unclassified instruments that are not execution-
@@ -615,6 +640,9 @@ class CandidateRouter:
         # aggregate exposure constraints.
         for candidate in candidates:
             intent = await self._to_order_intent(candidate)
+            if intent is None:
+                # Sized to zero (e.g. unaffordable whole share): skip without aborting the batch.
+                continue
             await self._orders.submit(intent)
             submitted += 1
 
@@ -623,17 +651,52 @@ class CandidateRouter:
     async def _to_order_intent(
         self,
         candidate: TradeCandidate,
-    ) -> OrderIntent:
+    ) -> Optional[OrderIntent]:
+        """Translate a candidate into an OrderIntent, or return ``None`` when the sizing policy
+        sizes it to zero (a legitimate "cannot size this now" outcome — e.g. a whole-share size
+        floored to 0 because the account cannot afford a single share; the whole-share-exclusion
+        case fractional sizing fixes). A ``None`` return is skipped by :meth:`route`; it is NOT a
+        configuration error and must never abort the rest of the batch. Only a genuinely malformed
+        provider result (``None`` or a negative size) raises EngineConfigurationError (fail-closed).
+        """
         if candidate.side in {SignalSide.LONG, SignalSide.SHORT}:
-            quantity = int(await _maybe_await(self._entry_quantity.quantity_for(candidate)))
+            raw_quantity = await _maybe_await(self._entry_quantity.quantity_for(candidate))
         else:
-            quantity = int(await _maybe_await(self._exit_quantity.quantity_to_close(candidate)))
+            raw_quantity = await _maybe_await(self._exit_quantity.quantity_to_close(candidate))
 
-        if quantity <= 0:
+        # A policy may return an exact fractional Quantity (fractional sizing) or an int
+        # (whole-share). Carry the Quantity authoritatively; the whole-share part (toward
+        # zero, possibly 0 for a sub-share order) goes in OrderIntent.quantity for projections.
+        from cengine.quantity import Quantity  # local: avoid top-level import cycle
+        if raw_quantity is None:
             raise EngineConfigurationError(
-                f"quantity provider returned {quantity} for "
+                f"quantity provider returned None for "
                 f"{candidate.strategy.value}/{candidate.symbol}"
             )
+        if isinstance(raw_quantity, Quantity):
+            fractional_quantity = raw_quantity
+            quantity = raw_quantity.whole_shares_toward_zero()
+            signed = raw_quantity.units
+        else:
+            fractional_quantity = None
+            quantity = int(raw_quantity)
+            signed = quantity
+
+        if signed < 0:
+            # A negative size is nonsensical -> a real misconfiguration; fail-closed.
+            raise EngineConfigurationError(
+                f"quantity provider returned negative size {raw_quantity} for "
+                f"{candidate.strategy.value}/{candidate.symbol}"
+            )
+        if signed == 0:
+            # Sized to nothing (unaffordable whole share, etc.): skip this candidate cleanly. Do NOT
+            # raise — a raise here aborts routing of the other, affordable candidates in the batch.
+            LOGGER.info(
+                "candidate sized to zero; skipping (unaffordable whole share?) "
+                "symbol=%s strategy=%s raw=%s",
+                candidate.symbol, candidate.strategy.value, raw_quantity,
+            )
+            return None
 
         if candidate.side in {
             SignalSide.LONG,
@@ -652,6 +715,7 @@ class CandidateRouter:
             symbol=candidate.symbol,
             side=side,
             quantity=quantity,
+            fractional_quantity=fractional_quantity,
             order_type=instruction.order_type,
             time_in_force=instruction.time_in_force,
             limit_price_ticks=instruction.limit_price_ticks,
@@ -750,9 +814,6 @@ class MarketEngine:
                     "DuckDB persistence unavailable (%s); JSONL+Parquet journal only", exc)
                 self._trading_db = None
         self.journal = AuditJournal(config.journal_path, sinks=tuple(_journal_sinks))
-        self.market_gate = MarketSafetyGate(
-            MarketGateConfig(config.max_feed_age_ns, config.max_bar_gap_ns)
-        )
         # Overlay the authoritative NYSE holiday / early-close calendar onto the
         # session gate so order routing is skipped on full closures and after the
         # 13:00 ET half-day close. A naive weekday 09:30-16:00 window otherwise
@@ -787,6 +848,13 @@ class MarketEngine:
                     config.session_weekdays,
                 )
             )
+        # Session-aware missing-bar gate: an overnight/weekend/holiday bar gap is an EXPECTED
+        # session boundary, not a missing bar — the root cause of the recurring SIP disconnects.
+        # Built here (after the session gate) so the gap check can consult the exchange calendar.
+        self.market_gate = MarketSafetyGate(
+            MarketGateConfig(config.max_feed_age_ns, config.max_bar_gap_ns),
+            session_gate=self.session_gate,
+        )
         self.strategy_state = StrategyStateBook()
         # M11.3 / M11.3-B: the authoritative execution-acceptance ledger. Account-scoped so
         # identical order/execution identifiers in PAPER vs LIVE never collide; it enforces
@@ -818,6 +886,11 @@ class MarketEngine:
         # exposure until authoritative reconciliation clears it (enforced via execution
         # eligibility, below). Seeded from the durable store on startup recovery.
         self._quarantined_symbols: set[str] = set()
+        # Market-data FEED quarantine — SEPARATE from the §9 accounting quarantine above. A symbol
+        # whose bar stream gaps in-session is feed-quarantined (blocked from NEW entries, existing
+        # positions still managed) and AUTO-RECOVERS when contiguous bars resume. Kept distinct so
+        # a feed recovery can never lift an accounting quarantine, and vice-versa.
+        self._feed_quarantined_symbols: set[str] = set()
 
         # M10 §2: inject the account's credentials + endpoint EXPLICITLY into the
         # execution venue (no silent ALPACA_API_KEY env fallback). None -> legacy env.
@@ -1052,7 +1125,13 @@ class MarketEngine:
             # (a quarantined position can still be reduced/closed); only entries reach here.
             # Narrowest safe scope: one symbol; independent accounts/other symbols unaffected.
             key = symbol.strip().upper() if isinstance(symbol, str) else symbol
-            return "symbol_quarantined" if key in self._quarantined_symbols else ""
+            if key in self._quarantined_symbols:
+                return "symbol_quarantined"
+            # Market-data feed quarantine blocks NEW entries while a symbol's bar continuity is
+            # unresolved (infrastructure-induced, auto-recoverable), distinct from §9 accounting.
+            if key in self._feed_quarantined_symbols:
+                return "symbol_feed_quarantined"
+            return ""
 
         self._session_aware_feed = bool(getattr(config, "session_aware_feed", False))
         self._feed_orchestrator: Any = None
@@ -1118,6 +1197,16 @@ class MarketEngine:
             equity_session_open_fn=self.session_gate.is_open,
             extra_checks=_extra_eligibility_checks,
         )
+        # Long-only policy (§8): the engine NEVER opens short exposure. New SHORT entries are
+        # blocked across every elective path (primary, portfolio, bridge) at the one routing
+        # chokepoint — UNCONDITIONALLY. It is NOT env-gated: no CENGINE_LONG_ONLY flag or
+        # misconfiguration can leave the engine able to short. Covering existing shorts
+        # (EXIT_SHORT) and every exit stay enabled, so an externally/previously established short
+        # can always be flattened; risk reduction is never blocked. Adds a constraint upstream of
+        # the native RiskEngine (sole final authority); it does not weaken any limit.
+        self._long_only_policy = True
+        LOGGER.info("long-only policy ENFORCED: the engine never opens short exposure "
+                    "(new SHORT entries blocked; covers + exits unaffected)")
         self.router = CandidateRouter(
             order_manager=self.order_manager,
             entry_quantity_policy=quantity_policy,
@@ -1127,6 +1216,7 @@ class MarketEngine:
             exposure_authorizer=exposure_authorizer,
             eligibility=self.execution_eligibility,
             on_ineligible=self._note_ineligible_entry,
+            long_only=self._long_only_policy,
         )
 
         # Independent, authoritative protective-exit coordinator (mandatory
@@ -1574,7 +1664,11 @@ class MarketEngine:
                     except Exception:  # noqa: BLE001
                         runtime = None
                     analytics = PortfolioAnalytics(runtime=runtime, ridge=1e-8)
-                    pf_qpol = PortfolioQuantityPolicy()
+                    # Fractional sizing gate (default-OFF): the optimizer sizes exact fractional
+                    # shares and the policy proposes them; the native RiskEngine + positions are
+                    # already nanos-aware. Whole-share behavior is unchanged when unset.
+                    _frac = os.environ.get("CENGINE_FRACTIONAL", "0") != "0"
+                    pf_qpol = PortfolioQuantityPolicy(fractional=_frac)
                     # Intelligent execution (M4): the portfolio router's execution
                     # policy is a PlannedExecutionPolicy populated by the ExecutionPlanner
                     # with fresh-quote limit prices from the L1 microstructure engine.
@@ -1597,11 +1691,13 @@ class MarketEngine:
                         # Same canonical eligibility contract as the primary/regime
                         # router — portfolio routing is gated identically (§2).
                         eligibility=self.execution_eligibility,
-                        on_ineligible=self._note_ineligible_entry)
+                        on_ineligible=self._note_ineligible_entry,
+                        long_only=self._long_only_policy)
                     ledger = CapitalReservationLedger(risk_reservations=rstate.reservations)
                     self._portfolio_pipeline = PortfolioPipeline(
                         router=pf_router, quantity_policy=pf_qpol,
-                        optimizer=PortfolioOptimizer(OptimizerConfig(), analytics=analytics),
+                        optimizer=PortfolioOptimizer(
+                            OptimizerConfig(allow_fractional=_frac), analytics=analytics),
                         analytics=analytics, reservation_ledger=ledger,
                         sink=self._regime_pipeline.sink, authorization=pf_auth,
                         execution_planner=pf_planner, microstructure=self._microstructure,
@@ -1738,6 +1834,40 @@ class MarketEngine:
                 LOGGER.warning("portfolio tick failed: %s", exc)
         return out
 
+    def _maybe_seed_portfolio_returns(
+        self, candidates: list[str], now_ns: int, window: int
+    ) -> None:
+        """One-time seed of observed returns from the already-warmed native 1m bars so
+        the optimizer reaches covariance readiness immediately after warm-up instead of
+        after ~min_obs live ticks (the return map starts empty every restart). Real
+        closes only (no fabrication); best-effort; never blocks the tick. P0.5 / M5.
+
+        The latch is set only once the seed actually produces data. If the native bar
+        window is not yet warm on an early tick, ``export_returns`` yields nothing; we
+        must NOT latch an empty seed for the whole run (the original defect — the
+        optimizer then stayed ``warming_up`` until ~min_obs live ticks accrued). We
+        leave the latch unset and retry on a later tick once bars have warmed. A
+        provider error is likewise non-latching and best-effort: the optimizer still
+        reaches readiness from live ticks regardless, so a retry is pure upside.
+        """
+        if self._portfolio_seeded or self._gpu_discovery is None:
+            return
+        try:
+            seeded = self._gpu_discovery.provider.export_returns(
+                candidates, ref_ns=now_ns, window=window)
+        except Exception:  # noqa: BLE001 — seeding is best-effort; never block the tick
+            return
+        if not seeded:
+            # Native bars not warm yet → retry on a later tick, do not latch empty.
+            return
+        for sym, series in seeded.items():
+            self._portfolio_returns.setdefault(sym, {}).update(series)
+        self._portfolio_seeded = True
+        LOGGER.info(
+            "portfolio returns seeded from warmed native bars: symbols=%d "
+            "(optimizer readiness no longer waits on live-tick warmup)",
+            len(seeded))
+
     async def _portfolio_tick(self, rows: dict, now_ns: int) -> None:
         """Update observed returns, build + emit portfolio state, and (when
         authorized with sufficient history) run the portfolio optimizer -> reservation
@@ -1772,23 +1902,8 @@ class MarketEngine:
         self._last_portfolio_state = state
 
         # One-time seed of observed returns from the already-warmed native 1m bars so
-        # the optimizer reaches covariance readiness immediately after warm-up instead
-        # of after ~min_obs live ticks (the return map starts empty every restart).
-        # Real closes only (no fabrication); best-effort; never blocks the tick. P0.5.
-        if not self._portfolio_seeded and self._gpu_discovery is not None:
-            self._portfolio_seeded = True
-            try:
-                seeded = self._gpu_discovery.provider.export_returns(
-                    candidates, ref_ns=now_ns, window=window)
-                for sym, series in seeded.items():
-                    self._portfolio_returns.setdefault(sym, {}).update(series)
-                if seeded:
-                    LOGGER.info(
-                        "portfolio returns seeded from warmed native bars: symbols=%d "
-                        "(optimizer readiness no longer waits on live-tick warmup)",
-                        len(seeded))
-            except Exception:  # noqa: BLE001 — seeding is best-effort; never block
-                pass
+        # the optimizer reaches covariance readiness immediately after warm-up.
+        self._maybe_seed_portfolio_returns(candidates, now_ns, window)
 
         symbols = tuple(s for s in candidates
                         if len(self._portfolio_returns.get(s, {})) >= min_obs)
@@ -1934,12 +2049,17 @@ class MarketEngine:
                 "reconciliation": "ok"}
 
     def _warmup_priority_inputs(self) -> dict:
-        """Priority groups for the warm-up scheduler: positions and pending orders
-        FIRST (so protected instruments always have history), then references,
-        actionable (canonical), and preliminary (scanner) candidates. The scheduler
-        appends the remaining master universe after these."""
+        """Priority groups for the warm-up scheduler: feed-quarantined (gapped) symbols
+        and positions/pending orders FIRST (so protected instruments always have
+        history and a mid-session gap is refilled promptly), then references, actionable
+        (canonical), and preliminary (scanner) candidates. The scheduler appends the
+        remaining master universe after these (all deduplicated by ``prioritize``)."""
         positions = list(getattr(self.portfolio, "symbols", lambda: [])() or []) \
             if self.portfolio is not None else []
+        # M3: a symbol feed-quarantined by a live SIP gap has a hole in its recent
+        # history; put it at the very front so the next bounded warm-up batch refills it.
+        gapped = sorted(self._feed_quarantined_symbols)
+        positions = gapped + positions
         try:
             pending = list(self.order_manager.open_orders() or [])
         except Exception:  # noqa: BLE001
@@ -2469,11 +2589,16 @@ class MarketEngine:
         self.journal.append("execution_recovery", time.time_ns(), {
             "reattributed": list(result.reattributed_symbols),
             "quarantined": list(result.quarantined_symbols),
+            "reconciled_flat": list(result.reconciled_flat_symbols),
+            "released_quarantines": list(result.released_quarantines),
             "fills_replayed": result.fills_replayed,
         })
         LOGGER.info(
-            "execution-acceptance recovery: %d fills replayed, reattributed=%s, quarantined=%s",
-            result.fills_replayed, result.reattributed_symbols, result.quarantined_symbols)
+            "execution-acceptance recovery: %d fills replayed, reattributed=%s, "
+            "reconciled_flat=%s, released_quarantines=%s, quarantined=%s",
+            result.fills_replayed, result.reattributed_symbols,
+            result.reconciled_flat_symbols, result.released_quarantines,
+            result.quarantined_symbols)
 
     async def reconcile_execution(
         self,
@@ -2501,13 +2626,20 @@ class MarketEngine:
         if self._acceptance_store is not None:
             prior_cum = max(
                 prior_cum, self._acceptance_store.accepted_cumulative(update.client_order_id))
+        # Exact prior accepted cumulative in nano-units for the fractional economic-delta decision.
+        prior_cum_nanos = (
+            prior.cumulative_filled_nanos
+            if (prior is not None and prior.is_fractional())
+            else prior_cum * 1_000_000_000
+        )
 
         try:
             order = await self.order_manager.reconcile(update)
         except ReconciliationError as exc:
             acceptance = classify_acceptance(
                 account_key=account_key, update=update, prior_cumulative=prior_cum,
-                order_after=None, prior_status=prior_status, error=exc)
+                order_after=None, prior_status=prior_status, error=exc,
+                prior_cumulative_nanos=prior_cum_nanos)
             self._acceptance_ledger.register(acceptance)
             self.journal.append("execution_acceptance", update.event_ns, acceptance.as_record())
             LOGGER.warning("execution update REJECTED + quarantined: coid=%s reason=%s",
@@ -2516,7 +2648,8 @@ class MarketEngine:
 
         acceptance = classify_acceptance(
             account_key=account_key, update=update, prior_cumulative=prior_cum,
-            order_after=order, prior_status=prior_status, error=None)
+            order_after=order, prior_status=prior_status, error=None,
+            prior_cumulative_nanos=prior_cum_nanos)
         self._acceptance_ledger.register(acceptance)
 
         if acceptance.is_economic_fill:
@@ -2527,8 +2660,15 @@ class MarketEngine:
             if self.portfolio is not None:
                 self.portfolio.apply_accepted_fill(
                     order, acceptance.incremental_quantity, acceptance.fill_price_ticks,
-                    acceptance.event_ns)
+                    acceptance.event_ns, incremental_nanos=acceptance.incremental_nanos)
                 self._mark_projection_applied("position_book", acceptance)
+                # PF profit-funded PositionLedger shadow projection (§3): default-off, shadow-only,
+                # inert — never affects decisions or authoritative state, never raises into the engine.
+                try:
+                    from cengine.profit_funded.shadow_sink import record_shadow_fill
+                    record_shadow_fill(account_key, order, acceptance)
+                except Exception:
+                    pass
             self.strategy_state.reconcile_accepted(order, acceptance.incremental_quantity)
             self._mark_projection_applied("strategy_state", acceptance)
             # Notify the owning legacy strategy of its new position. A routing identity that is not
@@ -2656,7 +2796,45 @@ class MarketEngine:
         # construction test harnesses are unaffected.
         if getattr(self, "_session_aware_feed", False):
             self._last_provenance = self.current_provenance(event, channel=channel)
-        self.market_gate.observe(event.symbol, event.timestamp_ns, channel=channel)
+        try:
+            self.market_gate.observe(event.symbol, event.timestamp_ns, channel=channel)
+        except MissingBarGap as gap:
+            # Graceful degradation: one symbol's IN-SESSION bar gap must NOT tear down the whole
+            # feed (the old behavior raised into the stream's reconnect loop, disconnecting every
+            # symbol). Feed-quarantine just that symbol — the eligibility gate blocks its NEW
+            # entries while existing positions are still managed — and keep consuming for all
+            # others. This is the auto-recoverable FEED set, separate from the §9 accounting set.
+            qkey = gap.symbol.strip().upper()
+            if qkey not in self._feed_quarantined_symbols:
+                self._feed_quarantined_symbols.add(qkey)
+                LOGGER.warning(
+                    "market-data gap: feed-quarantined %s (in-session bar gap > max_bar_gap); "
+                    "feed stays up for other symbols",
+                    qkey,
+                )
+                # M3: schedule a bounded, off-hot-path SIP REST backfill of the gap by
+                # invalidating the symbol in the already-running continuous warm-up
+                # scheduler (reuses the proven REST ingest + native-window path; no new
+                # fetch mechanism, no extra endpoint load beyond one bounded batch slot).
+                # In-memory, never blocks the WebSocket loop, never raises into ingestion.
+                if self._warmup_scheduler is not None:
+                    try:
+                        self._warmup_scheduler.invalidate(qkey)
+                    except Exception:  # noqa: BLE001 — backfill scheduling is best-effort
+                        pass
+            return
+        else:
+            # Auto-recovery (explicit + auditable, per M2): a contiguous bar for a feed-quarantined
+            # symbol demonstrates its stream has resumed — lift the feed quarantine so it is
+            # eligible for new entries again on forward data. The §9 accounting set is untouched.
+            if channel == "bar" and self._feed_quarantined_symbols:
+                rkey = event.symbol.strip().upper()
+                if rkey in self._feed_quarantined_symbols:
+                    self._feed_quarantined_symbols.discard(rkey)
+                    LOGGER.info(
+                        "market-data recovery: %s resumed contiguous bars; feed quarantine lifted",
+                        rkey,
+                    )
         # High-frequency quote/trade ticks persist to HDF5 (the archive) and
         # drive the gate/strategies, but are NOT written to the audit journal:
         # journaling every tick performs a synchronous fsync + majority-write
@@ -3423,6 +3601,7 @@ class VolatilityScaledQuantityPolicy:
         atr: ATRTracker,
         risk_fraction: float,
         fallback_shares: int,
+        fractional: bool = False,
     ) -> None:
         if not 0.0 < risk_fraction < 1.0:
             raise ValueError("risk_fraction must be in (0, 1)")
@@ -3448,8 +3627,13 @@ class VolatilityScaledQuantityPolicy:
             raise ValueError("CENGINE_MAX_ORDER_NOTIONAL_FRACTION must be in (0, 1]")
         if self._max_notional_ceiling_ticks < 1:
             raise ValueError("CENGINE_MAX_ORDER_NOTIONAL_CEILING_TICKS must be >= 1")
+        # Fractional sizing (CENGINE_FRACTIONAL): propose an EXACT fractional Quantity
+        # (truncated to Alpaca's 9 dp) instead of flooring to whole shares, so a small
+        # account can take a position a whole share would price out of. The same risk /
+        # notional / affordability caps apply; the native RiskEngine remains authoritative.
+        self._fractional = bool(fractional)
 
-    def quantity_for(self, candidate: TradeCandidate) -> int:
+    def quantity_for(self, candidate: TradeCandidate):
         atr_ticks = self._atr.atr_ticks(candidate.symbol)
         try:
             account = self._account.snapshot()
@@ -3466,6 +3650,9 @@ class VolatilityScaledQuantityPolicy:
                 self._fallback,
             )
             return self._fallback
+
+        if self._fractional:
+            return self._fractional_quantity(candidate, account, atr_ticks)
 
         risk_budget_ticks = int(account.equity_ticks * self._risk_fraction)
         atr_quantity = max(1, risk_budget_ticks // atr_ticks)
@@ -3489,6 +3676,40 @@ class VolatilityScaledQuantityPolicy:
         # proposal; we still never propose a non-positive quantity.
         return atr_quantity
 
+    def _fractional_quantity(self, candidate: TradeCandidate, account, atr_ticks: int):
+        """Exact fractional share proposal (truncated to 9 dp — never over-sizes). The same
+        ATR-risk / notional-cap / affordability caps as the whole-share path, but each is an
+        exact Decimal shares = cap_ticks / per_share_ticks rather than an integer floor. The
+        native RiskEngine still independently approves/reduces/rejects."""
+        from decimal import ROUND_DOWN, Decimal
+        from cengine.quantity import Quantity
+
+        _NINE_DP = Decimal("1e-9")
+
+        def frac(cap_ticks: int, per_share_ticks: int):
+            if per_share_ticks <= 0 or cap_ticks <= 0:
+                return None
+            return Quantity.parse(
+                (Decimal(cap_ticks) / Decimal(per_share_ticks)).quantize(_NINE_DP, ROUND_DOWN))
+
+        risk_budget_ticks = int(account.equity_ticks * self._risk_fraction)
+        caps = [frac(risk_budget_ticks, atr_ticks)]  # ATR-risk target (fractional shares)
+        price_ticks = candidate.reference_price_ticks
+        if price_ticks > 0:
+            notional_cap_ticks = min(
+                int(account.equity_ticks * self._max_notional_fraction),
+                self._max_notional_ceiling_ticks,
+            )
+            caps.append(frac(notional_cap_ticks, price_ticks))
+            if account.buying_power_ticks > 0:
+                caps.append(frac(account.buying_power_ticks, price_ticks))
+        positive = [c for c in caps if c is not None and c.units > 0]
+        if not positive:
+            # No affordable positive fraction (no ATR/price/buying power) — fall back to the
+            # explicit whole-share floor rather than proposing zero (which aborts the batch).
+            return self._fallback
+        return min(positive)
+
 
 class StrategyOwnedExitProvider:
     """Closes exactly the quantity the exiting strategy currently owns.
@@ -3501,9 +3722,16 @@ class StrategyOwnedExitProvider:
     def __init__(self, positions: PositionBook) -> None:
         self._positions = positions
 
-    def quantity_to_close(self, candidate: TradeCandidate) -> int:
-        owned = self._positions.quantity(candidate.symbol, candidate.strategy.value)
-        return abs(owned)
+    def quantity_to_close(self, candidate: TradeCandidate):
+        # Close EXACTLY what the strategy owns. Read the exact nano ledger so a fractional
+        # position is fully flattened (no stranded remainder): whole holdings return an int
+        # (byte-identical), a fractional holding returns an exact Quantity.
+        owned_nanos = self._positions.quantity_nanos(candidate.symbol, candidate.strategy.value)
+        magnitude = abs(owned_nanos)
+        if magnitude % 1_000_000_000 == 0:
+            return magnitude // 1_000_000_000
+        from cengine.quantity import Quantity  # local: avoid import cycle
+        return Quantity.from_units(magnitude)
 
 
 def _fmt_usd(ticks: int) -> str:
@@ -4105,6 +4333,67 @@ def _build_database_identity(
     )
 
 
+def _maybe_wrap_peao_shadow(policy: Any, state: Any, instance: Any) -> Any:
+    """Wrap the sizing policy with the PEAO shadow recorder iff ``CENGINE_PEAO_MODE=shadow``.
+
+    DEFAULT-OFF: returns ``policy`` unchanged (byte-identical behavior) unless the account's PEAO
+    mode is explicitly ``shadow``. In shadow mode the wrapper records what the equity-conditioned
+    policy *would* recommend and returns the engine's quantity verbatim — it never changes order
+    flow and ``active`` is not env-selectable (M7 operator gate only). Best-effort: any failure
+    (import, attribute) is swallowed and the original policy returned, so PEAO can never break the
+    engine. See ``docs/peao/m8_runtime_integration.md``.
+    """
+    try:
+        from cengine.peao.runtime_shadow import (
+            PeaoMode,
+            ShadowQuantityPolicy,
+            resolve_peao_mode,
+        )
+
+        account_id = getattr(instance, "account_id", None) or os.environ.get(
+            "CENGINE_ACCOUNT", "account01"
+        )
+        mode = resolve_peao_mode(os.environ, account_id)
+        if mode is PeaoMode.OFF:
+            return policy
+
+        from cengine.peao.policy import (
+            EquityConditionedPolicy,
+            MandatoryConstraints,
+            PolicyCoefficients,
+        )
+
+        peao_policy = EquityConditionedPolicy(
+            account_id=account_id, version=0, created_ns=0,
+            coefficients=PolicyCoefficients(), constraints=MandatoryConstraints(),
+        )
+
+        def equity_fn() -> float:
+            return state.account.snapshot().equity_ticks / 10_000.0
+
+        def typical_price_fn(candidate: Any) -> float:
+            for attr in ("price", "reference_price", "last_price", "entry_price"):
+                v = getattr(candidate, attr, None)
+                if v:
+                    return float(v)
+            return 0.0
+
+        def sink(record: dict) -> None:
+            LOGGER.info("peao_shadow %s", record)
+
+        LOGGER.info(
+            "PEAO shadow mode ENABLED for %s (recommendations logged; engine quantity unchanged)",
+            account_id,
+        )
+        return ShadowQuantityPolicy(
+            inner=policy, peao_policy=peao_policy, account_id=account_id, mode=mode,
+            equity_fn=equity_fn, typical_price_fn=typical_price_fn, sink=sink,
+        )
+    except Exception as exc:  # noqa: BLE001 - PEAO must never break the engine
+        LOGGER.warning("PEAO shadow wrap skipped (ignored): %s", exc)
+        return policy
+
+
 def _engine_composition_root() -> None:
     """Engine composition root: run the paper engine and stream live.
 
@@ -4174,12 +4463,22 @@ def _engine_composition_root() -> None:
         quantity_policy: Any = ConfiguredQuantityPolicy(int(entry_qty))
         LOGGER.info("sizing=fixed-quantity qty=%s", entry_qty)
     else:
+        # Fractional sizing gate (default-OFF): propose exact fractional Quantities so a small
+        # account is not priced out by whole-share rounding. The native RiskEngine + reservations
+        # are already fractional-aware; whole-share behavior is unchanged when unset.
+        fractional_sizing = os.environ.get("CENGINE_FRACTIONAL", "0") != "0"
+        if fractional_sizing:
+            LOGGER.info("sizing=fractional (CENGINE_FRACTIONAL=1) — exact fractional quantities")
         quantity_policy = VolatilityScaledQuantityPolicy(
             account=state.account,
             atr=atr,
             risk_fraction=risk_fraction,
             fallback_shares=fallback_shares,
+            fractional=fractional_sizing,
         )
+    # PEAO-M8: optionally wrap the sizing policy in the shadow recorder (default-OFF; returns the
+    # policy unchanged unless CENGINE_PEAO_MODE=shadow). Never alters order flow; best-effort.
+    quantity_policy = _maybe_wrap_peao_shadow(quantity_policy, state, instance)
     exit_provider = StrategyOwnedExitProvider(state.positions)
     execution_policy = ConfiguredExecutionPolicy(OrderType.MARKET, TimeInForce.DAY)
 

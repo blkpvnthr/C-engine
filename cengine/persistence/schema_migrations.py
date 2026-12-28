@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass
 
 from cengine.persistence.schema import (
+    EXECUTION_ACCEPTANCE_NANOS_MIGRATION,
     EXECUTION_DURABILITY_TABLES,
     SCHEMA_META_DDL,
     TABLES,
@@ -78,7 +79,17 @@ _V3 = Migration(
     statements=tuple(EXECUTION_DURABILITY_TABLES.values()),
 )
 
-MIGRATIONS: tuple[Migration, ...] = (_V1, _V2, _V3)
+# v4 == M11.4 additive fractional nano-unit columns on execution_acceptances. Forward-only
+# ALTER ... ADD COLUMN IF NOT EXISTS (idempotent); defined from the SEPARATE migration constant so
+# v3 (which renders EXECUTION_DURABILITY_TABLES) keeps a stable checksum. An existing database at v3
+# migrates incrementally to v4; a fresh database applies v1..v4.
+_V4 = Migration(
+    version=4,
+    name="execution_acceptance_fractional_nanos_v4",
+    statements=EXECUTION_ACCEPTANCE_NANOS_MIGRATION,
+)
+
+MIGRATIONS: tuple[Migration, ...] = (_V1, _V2, _V3, _V4)
 
 
 class SchemaMigrationRegistry:

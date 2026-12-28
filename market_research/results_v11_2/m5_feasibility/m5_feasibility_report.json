@@ -1,0 +1,68 @@
+{
+  "version": "11.2-M5-feasibility",
+  "hardware": {
+    "unified_gib": 48.0,
+    "metal_budget_gib": 24.0,
+    "device": "M5 Max (Mac17,6), 18 cores"
+  },
+  "proposed_config": {
+    "hidden": 768,
+    "layers": 20,
+    "heads": 16,
+    "seq": 1280,
+    "micro_batch": 6,
+    "grad_accum": 32,
+    "effective_batch": 192
+  },
+  "note": "FP32 is the numerical reference; full 250M training is GATED (not launched). Prior CDIA-250M foundation already qualified a 250M fwd+bwd+opt on this hardware with per-layer activation checkpointing.",
+  "param_counts": {
+    "proposed_768x20": {
+      "hidden": 768,
+      "layers": 20,
+      "total_params": 142939392,
+      "total_millions": 142.9
+    },
+    "hidden1024x20_to_hit_250M": {
+      "hidden": 1024,
+      "layers": 20,
+      "total_params": 253500416,
+      "total_millions": 253.5
+    },
+    "hidden768x35_to_hit_250M": {
+      "hidden": 768,
+      "layers": 35,
+      "total_params": 249257472,
+      "total_millions": 249.3
+    }
+  },
+  "memory_fp32": {
+    "proposed_768x20": {
+      "weights_gib": 0.5324907302856445,
+      "grads_gib": 0.5324907302856445,
+      "optimizer_gib": 1.064981460571289,
+      "activations_gib": 1.1572265625,
+      "total_gib": 3.287189483642578,
+      "checkpoint": true,
+      "fits_unified": true
+    },
+    "hidden1024x20_to_hit_250M": {
+      "weights_gib": 0.9443626403808594,
+      "grads_gib": 0.9443626403808594,
+      "optimizer_gib": 1.8887252807617188,
+      "activations_gib": 1.34765625,
+      "total_gib": 5.1251068115234375,
+      "checkpoint": true,
+      "fits_unified": true
+    },
+    "hidden768x35_to_hit_250M": {
+      "weights_gib": 0.9285564422607422,
+      "grads_gib": 0.9285564422607422,
+      "optimizer_gib": 1.8571128845214844,
+      "activations_gib": 1.48681640625,
+      "total_gib": 5.201042175292969,
+      "checkpoint": true,
+      "fits_unified": true
+    }
+  },
+  "finding": "The proposed hidden=768/layers=20 config yields ~142.9M parameters, which UNDERSHOOTS the 250M target by ~1.7x. To actually reach ~250M, use hidden=1024 at 20 layers or hidden=768 at ~35 layers (both computed here). All three fit the 48 GiB unified budget under FP32 + per-layer activation checkpointing at micro_batch=6, seq=1280. Throughput, not memory, is the binding constraint; qualify it with the smaller controlled experiments before any full run."
+}

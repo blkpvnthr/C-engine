@@ -103,17 +103,25 @@ class BrokerReader:
         Returns {symbol: {"price": float|None, "change_pct": float|None, "stale": bool}}.
         Never raises — a missing/unavailable symbol yields nulls (honest, not fabricated).
         """
-        syms = [s.upper().strip() for s in symbols if s.strip()][:50]
+        syms = [s.upper().strip() for s in symbols if s.strip()][:200]
         if not syms:
             return {}
-        try:
-            data = self._get(
-                f"{self._data_base}/v2/stocks/snapshots?symbols={','.join(syms)}&feed=iex"
-            )
-        except SourceUnavailable:
-            return {s: {"price": None, "change_pct": None, "stale": True} for s in syms}
+        # Alpaca's multi-symbol snapshots endpoint accepts only a limited number of symbols per
+        # request (~30), so chunk and merge — one oversized request would fail and blank every
+        # symbol. A chunk that fails yields nulls only for its own symbols (honest, not fabricated).
+        CHUNK = 30
+        snaps: dict[str, Any] = {}
+        for i in range(0, len(syms), CHUNK):
+            batch = syms[i:i + CHUNK]
+            try:
+                data = self._get(
+                    f"{self._data_base}/v2/stocks/snapshots?symbols={','.join(batch)}&feed=iex"
+                )
+                if isinstance(data, dict):
+                    snaps.update(data)
+            except SourceUnavailable:
+                continue  # this batch's symbols fall through to null snapshots below
         out: dict[str, dict[str, Any]] = {}
-        snaps = data if isinstance(data, dict) else {}
         for sym in syms:
             snap = snaps.get(sym) or {}
             last = (snap.get("latestTrade") or {}).get("p")

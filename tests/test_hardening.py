@@ -10,6 +10,7 @@ from cengine.safety import (
     MarketGateConfig,
     MarketSafetyGate,
     MarketSessionGate,
+    MissingBarGap,
     SessionConfig,
 )
 from order_manager import Side
@@ -52,6 +53,57 @@ def test_reordered_and_missing_bars_trip_gates():
         gate.observe("AAPL", 9, channel="bar")
     with pytest.raises(RuntimeError, match="missing-bar"):
         gate.observe("AAPL", 20, channel="bar")
+
+
+def test_missing_bar_gap_is_typed_and_carries_symbol():
+    # The gap raises the typed MissingBarGap (a RuntimeError subclass, so fail-closed callers
+    # still catch it) carrying the offending symbol, so ingestion can quarantine JUST that symbol
+    # instead of tearing down the whole feed.
+    gate = MarketSafetyGate(MarketGateConfig(max_feed_age_ns=10, max_bar_gap_ns=5))
+    gate.observe("XLI", 10, channel="bar")
+    with pytest.raises(MissingBarGap) as ei:
+        gate.observe("XLI", 20, channel="bar")  # gap 10 > 5
+    assert ei.value.symbol == "XLI"
+    assert isinstance(ei.value, RuntimeError)  # backward-compatible fail-closed
+
+
+def test_missing_bar_gap_trips_once_not_every_subsequent_bar():
+    # After a gap trips, the last-bar mark advances to the gapped bar, so a NEXT bar at normal
+    # spacing does NOT re-trip — the symbol is quarantined once, not on every bar.
+    gate = MarketSafetyGate(MarketGateConfig(max_feed_age_ns=1_000, max_bar_gap_ns=5))
+    gate.observe("XLI", 10, channel="bar")
+    with pytest.raises(MissingBarGap):
+        gate.observe("XLI", 20, channel="bar")  # gap 10 > 5 → trips
+    gate.observe("XLI", 23, channel="bar")       # gap 3 <= 5 from 20 → must NOT raise
+    gate.observe("XLI", 25, channel="bar")       # gap 2 <= 5 → must NOT raise
+
+
+def test_missing_bar_gate_is_session_aware():
+    # ROOT-CAUSE fix: an overnight/weekend/holiday gap is a SESSION BOUNDARY, not a missing bar,
+    # so it must NOT trip; a genuine over-threshold gap INSIDE one open session still trips.
+    import datetime as _dt
+    from zoneinfo import ZoneInfo as _ZI
+    session = MarketSessionGate(SessionConfig("America/New_York", 9 * 60 + 30, 16 * 60, (0, 1, 2, 3, 4)))
+    gate = MarketSafetyGate(
+        MarketGateConfig(max_feed_age_ns=10_000_000_000_000, max_bar_gap_ns=900_000_000_000),  # 900s
+        session_gate=session,
+    )
+
+    def ns(y, m, d, hh, mm):
+        return int(_dt.datetime(y, m, d, hh, mm, tzinfo=_ZI("America/New_York")).timestamp() * 1_000_000_000)
+
+    gate.observe("XLI", ns(2026, 12, 11, 15, 59), channel="bar")  # Friday close-ish
+    gate.observe("XLI", ns(2026, 12, 14, 9, 30), channel="bar")   # Monday open — boundary, NO raise
+    with pytest.raises(MissingBarGap):
+        gate.observe("XLI", ns(2026, 12, 14, 9, 50), channel="bar")  # 20min same-session gap > 900s
+
+
+def test_missing_bar_gate_without_session_still_trips_on_any_gap():
+    # Backward-compat: no session calendar → any over-threshold gap trips (pure continuity).
+    gate = MarketSafetyGate(MarketGateConfig(max_feed_age_ns=1_000, max_bar_gap_ns=5))
+    gate.observe("AAPL", 10, channel="bar")
+    with pytest.raises(MissingBarGap):
+        gate.observe("AAPL", 100, channel="bar")
 
 
 def test_interleaved_channels_do_not_trip_ordering_gate():

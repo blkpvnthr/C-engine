@@ -1,0 +1,11 @@
+{
+  "version": "12-L1-cross_instrument_flow_registry",
+  "status": "BLOCKED",
+  "blocker": "BLOCKED on Level 1 tick data: no Alpaca credentials and no local quote/trade archive. Not fabricated.",
+  "pairs": [
+    "SPY/SPXU",
+    "QQQ/SQQQ",
+    "IWM/TZA",
+    "SOXX/SOXS"
+  ]
+}

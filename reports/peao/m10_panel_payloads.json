@@ -1,0 +1,99 @@
+{
+  "description": "PEAO-M10 genuine dashboard panel payloads (missing data honestly flagged).",
+  "panels": {
+    "account01": {
+      "contract_version": "peao-panel-1.0.0",
+      "account_id": "account01",
+      "current_equity": {
+        "status": "ok",
+        "value": 10059.3
+      },
+      "time_weighted_return": {
+        "status": "ok",
+        "value": 0.005929999999999325
+      },
+      "capital_utilization": {
+        "status": "ok",
+        "value": 0.07287750253321401
+      },
+      "max_drawdown": {
+        "status": "ok",
+        "value": -0.0026829999999999927
+      },
+      "execution_fill_rate": {
+        "status": "ok",
+        "value": 0.0010107816711590297
+      },
+      "observations": {
+        "status": "ok",
+        "value": 11276
+      },
+      "active_policy_version": {
+        "status": "ok",
+        "value": 1
+      },
+      "resolved_policy": {
+        "status": "ok",
+        "value": {
+          "max_position_weight": 0.09987161198147265,
+          "max_concurrent_positions": 7,
+          "target_capital_utilization": 1.0
+        }
+      },
+      "lifecycle_stage": {
+        "status": "ok",
+        "value": "candidate"
+      },
+      "optimization_status": {
+        "status": "pending",
+        "value": null
+      },
+      "data_label": "genuine_backend_telemetry_only"
+    },
+    "account02": {
+      "contract_version": "peao-panel-1.0.0",
+      "account_id": "account02",
+      "current_equity": {
+        "status": "insufficient_evidence",
+        "value": null
+      },
+      "time_weighted_return": {
+        "status": "insufficient_evidence",
+        "value": null
+      },
+      "capital_utilization": {
+        "status": "insufficient_evidence",
+        "value": null
+      },
+      "max_drawdown": {
+        "status": "insufficient_evidence",
+        "value": null
+      },
+      "execution_fill_rate": {
+        "status": "insufficient_evidence",
+        "value": null
+      },
+      "observations": {
+        "status": "ok",
+        "value": 0
+      },
+      "active_policy_version": {
+        "status": "unavailable",
+        "value": null
+      },
+      "resolved_policy": {
+        "status": "unavailable",
+        "value": null
+      },
+      "lifecycle_stage": {
+        "status": "unavailable",
+        "value": null
+      },
+      "optimization_status": {
+        "status": "pending",
+        "value": null
+      },
+      "data_label": "genuine_backend_telemetry_only"
+    }
+  }
+}

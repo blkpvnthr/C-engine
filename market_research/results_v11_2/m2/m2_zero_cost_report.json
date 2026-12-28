@@ -1,0 +1,1580 @@
+{
+  "version": "11.2-M2-zero-cost",
+  "label": "zero_cost is an EXPERIMENTAL UPPER BOUND, not a realistic performance estimate",
+  "sessions": [
+    335,
+    336,
+    337,
+    338,
+    339,
+    340,
+    587,
+    588,
+    589,
+    590
+  ],
+  "n_configs": 44,
+  "cost_assumptions": {
+    "realistic": {
+      "half_spread_bps": 2.0,
+      "slippage_bps": 3.0,
+      "impact_bps": 10.0,
+      "commission_bps": 0.0
+    },
+    "zero_cost": {
+      "half_spread_bps": 0.0,
+      "slippage_bps": 0.0,
+      "impact_bps": 0.0,
+      "commission_bps": 0.0
+    }
+  },
+  "results": {
+    "realistic": [
+      {
+        "account": 500,
+        "cost": 1,
+        "fractional": true,
+        "initial": 500.0,
+        "final_equity": 494.7760795027967,
+        "cumulative_return": -0.010447840994406654,
+        "mean_daily_return": -0.001047831247851923,
+        "sessions": 10,
+        "total_fees": 3.1116632020033643,
+        "max_drawdown": 0.012808383275193624
+      },
+      {
+        "account": 500,
+        "cost": 1,
+        "fractional": false,
+        "initial": 500.0,
+        "final_equity": 500.5854176067838,
+        "cumulative_return": 0.0011708352135675337,
+        "mean_daily_return": 0.00011719994565921574,
+        "sessions": 10,
+        "total_fees": 0.09458239321615025,
+        "max_drawdown": 0.001003283481500139
+      },
+      {
+        "account": 500,
+        "cost": 2,
+        "fractional": true,
+        "initial": 500.0,
+        "final_equity": 490.6398997318114,
+        "cumulative_return": -0.01872020053637724,
+        "mean_daily_return": -0.0018861753889036093,
+        "sessions": 10,
+        "total_fees": 4.8190833162887525,
+        "max_drawdown": 0.019209574736763102
+      },
+      {
+        "account": 500,
+        "cost": 2,
+        "fractional": false,
+        "initial": 500.0,
+        "final_equity": 499.63697608527343,
+        "cumulative_return": -0.0007260478294531802,
+        "mean_daily_return": -7.260478294531367e-05,
+        "sessions": 10,
+        "total_fees": 0.08302391472654591,
+        "max_drawdown": 0.0010232960124255674
+      },
+      {
+        "account": 821,
+        "cost": 1,
+        "fractional": true,
+        "initial": 821.0,
+        "final_equity": 812.355549300033,
+        "cumulative_return": -0.010529172594356928,
+        "mean_daily_return": -0.0010559758965705888,
+        "sessions": 10,
+        "total_fees": 5.425408561367339,
+        "max_drawdown": 0.012279945965945616
+      },
+      {
+        "account": 821,
+        "cost": 1,
+        "fractional": false,
+        "initial": 821.0,
+        "final_equity": 821.826188658717,
+        "cumulative_return": 0.0010063199253556032,
+        "mean_daily_return": 0.00010067484810381933,
+        "sessions": 10,
+        "total_fees": 0.2486113412829809,
+        "max_drawdown": 0.0008860447309353425
+      },
+      {
+        "account": 821,
+        "cost": 2,
+        "fractional": true,
+        "initial": 821.0,
+        "final_equity": 807.2984901214814,
+        "cumulative_return": -0.016688806185771732,
+        "mean_daily_return": -0.0016793455409884234,
+        "sessions": 10,
+        "total_fees": 7.972136081218241,
+        "max_drawdown": 0.017664907716295475
+      },
+      {
+        "account": 821,
+        "cost": 2,
+        "fractional": false,
+        "initial": 821.0,
+        "final_equity": 820.2272410486465,
+        "cumulative_return": -0.0009412411100528928,
+        "mean_daily_return": -9.414618946747696e-05,
+        "sessions": 10,
+        "total_fees": 0.18475895135362919,
+        "max_drawdown": 0.0011222692361020359
+      },
+      {
+        "account": 1000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 1000.0,
+        "final_equity": 992.222234036968,
+        "cumulative_return": -0.007777765963032035,
+        "mean_daily_return": -0.0007784414236714158,
+        "sessions": 10,
+        "total_fees": 6.630457073731842,
+        "max_drawdown": 0.012033334361950754
+      },
+      {
+        "account": 1000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 1000.0,
+        "final_equity": 1001.8438286809866,
+        "cumulative_return": 0.0018438286809865367,
+        "mean_daily_return": 0.0001843977760270737,
+        "sessions": 10,
+        "total_fees": 0.44597131901335985,
+        "max_drawdown": 0.0007387916567678232
+      },
+      {
+        "account": 1000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 1000.0,
+        "final_equity": 986.6442384703455,
+        "cumulative_return": -0.013355761529654453,
+        "mean_daily_return": -0.0013407031727968514,
+        "sessions": 10,
+        "total_fees": 9.862213696554763,
+        "max_drawdown": 0.014580646645109274
+      },
+      {
+        "account": 1000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 1000.0,
+        "final_equity": 997.936328995708,
+        "cumulative_return": -0.002063671004292056,
+        "mean_daily_return": -0.0002064908406369269,
+        "sessions": 10,
+        "total_fees": 0.723771004292054,
+        "max_drawdown": 0.002360798312693979
+      },
+      {
+        "account": 2500,
+        "cost": 1,
+        "fractional": true,
+        "initial": 2500.0,
+        "final_equity": 2472.143561511183,
+        "cumulative_return": -0.011142575395526766,
+        "mean_daily_return": -0.001117642502903853,
+        "sessions": 10,
+        "total_fees": 20.676168327214555,
+        "max_drawdown": 0.014146576391890542
+      },
+      {
+        "account": 2500,
+        "cost": 1,
+        "fractional": false,
+        "initial": 2500.0,
+        "final_equity": 2488.7155252706,
+        "cumulative_return": -0.0045137898917598784,
+        "mean_daily_return": -0.00045133455821280585,
+        "sessions": 10,
+        "total_fees": 5.484674729401107,
+        "max_drawdown": 0.007200355843388739
+      },
+      {
+        "account": 2500,
+        "cost": 2,
+        "fractional": true,
+        "initial": 2500.0,
+        "final_equity": 2449.755370111419,
+        "cumulative_return": -0.020097851955432455,
+        "mean_daily_return": -0.0020257467921193746,
+        "sessions": 10,
+        "total_fees": 29.77555794108061,
+        "max_drawdown": 0.021705269991403098
+      },
+      {
+        "account": 2500,
+        "cost": 2,
+        "fractional": false,
+        "initial": 2500.0,
+        "final_equity": 2491.738240548016,
+        "cumulative_return": -0.0033047037807935054,
+        "mean_daily_return": -0.000330478553135432,
+        "sessions": 10,
+        "total_fees": 7.024459451983844,
+        "max_drawdown": 0.0056732526640492775
+      },
+      {
+        "account": 5000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 5000.0,
+        "final_equity": 4928.24533833251,
+        "cumulative_return": -0.014350932333497934,
+        "mean_daily_return": -0.001442012835423595,
+        "sessions": 10,
+        "total_fees": 42.341691411792375,
+        "max_drawdown": 0.017222279789751438
+      },
+      {
+        "account": 5000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 5000.0,
+        "final_equity": 4973.980954193258,
+        "cumulative_return": -0.005203809161348327,
+        "mean_daily_return": -0.0005199690812151295,
+        "sessions": 10,
+        "total_fees": 17.65994580673727,
+        "max_drawdown": 0.007786767907581482
+      },
+      {
+        "account": 5000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 5000.0,
+        "final_equity": 4891.502540466787,
+        "cumulative_return": -0.021699491906642665,
+        "mean_daily_return": -0.002189322721161264,
+        "sessions": 10,
+        "total_fees": 67.19582360631117,
+        "max_drawdown": 0.023025136674033386
+      },
+      {
+        "account": 5000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 5000.0,
+        "final_equity": 4967.709934780362,
+        "cumulative_return": -0.0064580130439275685,
+        "mean_daily_return": -0.0006474243277811093,
+        "sessions": 10,
+        "total_fees": 22.10546521963621,
+        "max_drawdown": 0.009245676108348033
+      },
+      {
+        "account": 10000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 10000.0,
+        "final_equity": 9826.890955566463,
+        "cumulative_return": -0.017310904443353703,
+        "mean_daily_return": -0.0017420963333352,
+        "sessions": 10,
+        "total_fees": 86.89257360303834,
+        "max_drawdown": 0.018148184369756182
+      },
+      {
+        "account": 10000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 10000.0,
+        "final_equity": 9908.72315157215,
+        "cumulative_return": -0.009127684842784922,
+        "mean_daily_return": -0.0009154807612372001,
+        "sessions": 10,
+        "total_fees": 50.99914842785208,
+        "max_drawdown": 0.009375889634930967
+      },
+      {
+        "account": 10000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 10000.0,
+        "final_equity": 9751.94614603916,
+        "cumulative_return": -0.024805385396084012,
+        "mean_daily_return": -0.002505819746560306,
+        "sessions": 10,
+        "total_fees": 153.64751678604492,
+        "max_drawdown": 0.026108119904317384
+      },
+      {
+        "account": 10000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 10000.0,
+        "final_equity": 9914.66539871118,
+        "cumulative_return": -0.008533460128882009,
+        "mean_daily_return": -0.0008560303856021874,
+        "sessions": 10,
+        "total_fees": 63.99580128882802,
+        "max_drawdown": 0.01128486898960257
+      },
+      {
+        "account": 25000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 25000.0,
+        "final_equity": 24730.508954888603,
+        "cumulative_return": -0.010779641804455897,
+        "mean_daily_return": -0.0010800637812235067,
+        "sessions": 10,
+        "total_fees": 220.63898068962285,
+        "max_drawdown": 0.012531079011606883
+      },
+      {
+        "account": 25000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 25000.0,
+        "final_equity": 24735.909924869487,
+        "cumulative_return": -0.010563603005220523,
+        "mean_daily_return": -0.0010606110291418026,
+        "sessions": 10,
+        "total_fees": 139.18407513051204,
+        "max_drawdown": 0.01185742362477582
+      },
+      {
+        "account": 25000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 25000.0,
+        "final_equity": 24217.68932007974,
+        "cumulative_return": -0.03129242719681047,
+        "mean_daily_return": -0.0031715995996999314,
+        "sessions": 10,
+        "total_fees": 406.27887549406506,
+        "max_drawdown": 0.03129242719681047
+      },
+      {
+        "account": 25000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 25000.0,
+        "final_equity": 24774.659803158338,
+        "cumulative_return": -0.009013607873666452,
+        "mean_daily_return": -0.0009033398695152637,
+        "sessions": 10,
+        "total_fees": 236.547296841668,
+        "max_drawdown": 0.011263105615475832
+      },
+      {
+        "account": 50000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 50000.0,
+        "final_equity": 49307.44931830187,
+        "cumulative_return": -0.013851013633962572,
+        "mean_daily_return": -0.0013922202076331628,
+        "sessions": 10,
+        "total_fees": 444.3864131056288,
+        "max_drawdown": 0.014147147556027528
+      },
+      {
+        "account": 50000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 50000.0,
+        "final_equity": 49443.52742408721,
+        "cumulative_return": -0.01112945151825584,
+        "mean_daily_return": -0.0011164024337095963,
+        "sessions": 10,
+        "total_fees": 406.4348759128297,
+        "max_drawdown": 0.011576933333911965
+      },
+      {
+        "account": 50000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 50000.0,
+        "final_equity": 48585.63183283271,
+        "cumulative_return": -0.028287363343345806,
+        "mean_daily_return": -0.0028639293452506825,
+        "sessions": 10,
+        "total_fees": 880.7513690745573,
+        "max_drawdown": 0.028287363343345806
+      },
+      {
+        "account": 50000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 50000.0,
+        "final_equity": 48959.45995352777,
+        "cumulative_return": -0.02081080092944465,
+        "mean_daily_return": -0.0020959383727573062,
+        "sessions": 10,
+        "total_fees": 823.6995464722817,
+        "max_drawdown": 0.02138678427993035
+      },
+      {
+        "account": 100000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 100000.0,
+        "final_equity": 98852.57041857351,
+        "cumulative_return": -0.011474295814264956,
+        "mean_daily_return": -0.001152530439914014,
+        "sessions": 10,
+        "total_fees": 954.8358421410006,
+        "max_drawdown": 0.01386544674626089
+      },
+      {
+        "account": 100000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 100000.0,
+        "final_equity": 98385.0742061052,
+        "cumulative_return": -0.016149257938947947,
+        "mean_daily_return": -0.0016257185345615519,
+        "sessions": 10,
+        "total_fees": 841.682393894894,
+        "max_drawdown": 0.016598730939056394
+      },
+      {
+        "account": 100000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 100000.0,
+        "final_equity": 97605.6632014409,
+        "cumulative_return": -0.023943367985591046,
+        "mean_daily_return": -0.0024188969386878534,
+        "sessions": 10,
+        "total_fees": 1672.6630928770194,
+        "max_drawdown": 0.023943367985591046
+      },
+      {
+        "account": 100000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 100000.0,
+        "final_equity": 97685.77804519192,
+        "cumulative_return": -0.02314221954808071,
+        "mean_daily_return": -0.0023350151009170475,
+        "sessions": 10,
+        "total_fees": 1753.206854808138,
+        "max_drawdown": 0.02459125804132989
+      },
+      {
+        "account": 250000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 250000.0,
+        "final_equity": 246923.26157650046,
+        "cumulative_return": -0.012306953693998146,
+        "mean_daily_return": -0.0012354976936757326,
+        "sessions": 10,
+        "total_fees": 2172.2638466811004,
+        "max_drawdown": 0.015026000270279227
+      },
+      {
+        "account": 250000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 250000.0,
+        "final_equity": 245511.841414534,
+        "cumulative_return": -0.017952634341864004,
+        "mean_daily_return": -0.001808927663753657,
+        "sessions": 10,
+        "total_fees": 2155.224285466145,
+        "max_drawdown": 0.018396030337479385
+      },
+      {
+        "account": 250000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 250000.0,
+        "final_equity": 243060.86544432212,
+        "cumulative_return": -0.027756538222711513,
+        "mean_daily_return": -0.0028087777587687372,
+        "sessions": 10,
+        "total_fees": 4291.708420914155,
+        "max_drawdown": 0.028150619217747086
+      },
+      {
+        "account": 250000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 250000.0,
+        "final_equity": 245708.59371734713,
+        "cumulative_return": -0.017165625130611484,
+        "mean_daily_return": -0.0017275735847938182,
+        "sessions": 10,
+        "total_fees": 3906.758882652956,
+        "max_drawdown": 0.01754890050110991
+      },
+      {
+        "account": 1000000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 1000000.0,
+        "final_equity": 990791.9852690839,
+        "cumulative_return": -0.009208014730916148,
+        "mean_daily_return": -0.000923292446099825,
+        "sessions": 10,
+        "total_fees": 6713.933945543615,
+        "max_drawdown": 0.009972850858202764
+      },
+      {
+        "account": 1000000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 1000000.0,
+        "final_equity": 991925.3223382491,
+        "cumulative_return": -0.008074677661750962,
+        "mean_daily_return": -0.0008093357170800586,
+        "sessions": 10,
+        "total_fees": 6159.189061750681,
+        "max_drawdown": 0.008542721846634183
+      },
+      {
+        "account": 1000000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 1000000.0,
+        "final_equity": 986210.333394091,
+        "cumulative_return": -0.013789666605908968,
+        "mean_daily_return": -0.0013860259656307058,
+        "sessions": 10,
+        "total_fees": 11586.360210301236,
+        "max_drawdown": 0.0147166418049397
+      },
+      {
+        "account": 1000000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 1000000.0,
+        "final_equity": 984820.9541601059,
+        "cumulative_return": -0.015179045839894045,
+        "mean_daily_return": -0.0015271085563482963,
+        "sessions": 10,
+        "total_fees": 12135.530439895252,
+        "max_drawdown": 0.015560241034942135
+      }
+    ],
+    "zero_cost": [
+      {
+        "account": 500,
+        "cost": 1,
+        "fractional": true,
+        "initial": 500.0,
+        "final_equity": 497.2660851850999,
+        "cumulative_return": -0.005467829629800192,
+        "mean_daily_return": -0.0005466594391822439,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.009425006368882882
+      },
+      {
+        "account": 500,
+        "cost": 1,
+        "fractional": false,
+        "initial": 500.0,
+        "final_equity": 500.68000000000006,
+        "cumulative_return": 0.0013600000000000279,
+        "mean_daily_return": 0.0001361073139572149,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.0009381986585754731
+      },
+      {
+        "account": 500,
+        "cost": 2,
+        "fractional": true,
+        "initial": 500.0,
+        "final_equity": 496.0564493029997,
+        "cumulative_return": -0.007887101394000617,
+        "mean_daily_return": -0.000790049899324444,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.010875093135794156
+      },
+      {
+        "account": 500,
+        "cost": 2,
+        "fractional": false,
+        "initial": 500.0,
+        "final_equity": 499.72,
+        "cumulative_return": -0.0005599999999998939,
+        "mean_daily_return": -5.5999999999994544e-05,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.0009399999999999409
+      },
+      {
+        "account": 821,
+        "cost": 1,
+        "fractional": true,
+        "initial": 821.0,
+        "final_equity": 818.0154831105001,
+        "cumulative_return": -0.003635221546284928,
+        "mean_daily_return": -0.00036218778261106323,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.008108709485585286
+      },
+      {
+        "account": 821,
+        "cost": 1,
+        "fractional": false,
+        "initial": 821.0,
+        "final_equity": 821.9648,
+        "cumulative_return": 0.0011751522533496317,
+        "mean_daily_return": 0.0001175428050801174,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.0007788700180058061
+      },
+      {
+        "account": 821,
+        "cost": 2,
+        "fractional": true,
+        "initial": 821.0,
+        "final_equity": 813.3855268599997,
+        "cumulative_return": -0.009274632326431553,
+        "mean_daily_return": -0.0009300618920123025,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.01175074348955818
+      },
+      {
+        "account": 821,
+        "cost": 2,
+        "fractional": false,
+        "initial": 821.0,
+        "final_equity": 820.4998,
+        "cumulative_return": -0.0006092570036539957,
+        "mean_daily_return": -6.093485003747847e-05,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.0008406820950060956
+      },
+      {
+        "account": 1000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 1000.0,
+        "final_equity": 1001.5640937043004,
+        "cumulative_return": 0.00156409370430044,
+        "mean_daily_return": 0.00015948792910653987,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.007899282435413268
+      },
+      {
+        "account": 1000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 1000.0,
+        "final_equity": 1002.1798,
+        "cumulative_return": 0.002179799999999954,
+        "mean_daily_return": 0.0002179444576005103,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.0006389731715107372
+      },
+      {
+        "account": 1000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 1000.0,
+        "final_equity": 994.4735079502,
+        "cumulative_return": -0.005526492049800047,
+        "mean_daily_return": -0.0005518947862753081,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.01052587688577622
+      },
+      {
+        "account": 1000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 1000.0,
+        "final_equity": 998.6601000000002,
+        "cumulative_return": -0.0013398999999998384,
+        "mean_daily_return": -0.00013403454054174675,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.0017198999999997744
+      },
+      {
+        "account": 2500,
+        "cost": 1,
+        "fractional": true,
+        "initial": 2500.0,
+        "final_equity": 2491.3481433716984,
+        "cumulative_return": -0.0034607426513206807,
+        "mean_daily_return": -0.0003448404606053139,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.008573193852064898
+      },
+      {
+        "account": 2500,
+        "cost": 1,
+        "fractional": false,
+        "initial": 2500.0,
+        "final_equity": 2490.5031000000013,
+        "cumulative_return": -0.003798759999999457,
+        "mean_daily_return": -0.0003796088986919732,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.006825689329172935
+      },
+      {
+        "account": 2500,
+        "cost": 2,
+        "fractional": true,
+        "initial": 2500.0,
+        "final_equity": 2474.217953532301,
+        "cumulative_return": -0.010312818587079553,
+        "mean_daily_return": -0.0010345826694187253,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.01377037180002394
+      },
+      {
+        "account": 2500,
+        "cost": 2,
+        "fractional": false,
+        "initial": 2500.0,
+        "final_equity": 2496.5773000000013,
+        "cumulative_return": -0.0013690799999994674,
+        "mean_daily_return": -0.00013643230369449604,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.004601811576167236
+      },
+      {
+        "account": 5000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 5000.0,
+        "final_equity": 4967.073111933809,
+        "cumulative_return": -0.006585377613238186,
+        "mean_daily_return": -0.0006584179911948115,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.010475123353983373
+      },
+      {
+        "account": 5000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 5000.0,
+        "final_equity": 4980.112299999998,
+        "cumulative_return": -0.00397754000000039,
+        "mean_daily_return": -0.00039695220776648734,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.007201361971061249
+      },
+      {
+        "account": 5000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 5000.0,
+        "final_equity": 4956.553255287099,
+        "cumulative_return": -0.008689348942580222,
+        "mean_daily_return": -0.0008707258973511461,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.012099150898653876
+      },
+      {
+        "account": 5000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 5000.0,
+        "final_equity": 4977.5646,
+        "cumulative_return": -0.004487080000000088,
+        "mean_daily_return": -0.00044935734428807364,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.0075395662214650105
+      },
+      {
+        "account": 10000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 10000.0,
+        "final_equity": 9902.102132535296,
+        "cumulative_return": -0.009789786746470464,
+        "mean_daily_return": -0.0009810957709546534,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.011656011192606064
+      },
+      {
+        "account": 10000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 10000.0,
+        "final_equity": 9954.841100000005,
+        "cumulative_return": -0.004515889999999523,
+        "mean_daily_return": -0.00045155904034770356,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.006577087848458563
+      },
+      {
+        "account": 10000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 10000.0,
+        "final_equity": 9868.822990020313,
+        "cumulative_return": -0.013117700997968718,
+        "mean_daily_return": -0.0013176664856966304,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.016531825174408987
+      },
+      {
+        "account": 10000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 10000.0,
+        "final_equity": 9958.820500000005,
+        "cumulative_return": -0.004117949999999482,
+        "mean_daily_return": -0.00041197160518044305,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.007213978832955936
+      },
+      {
+        "account": 25000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 25000.0,
+        "final_equity": 24833.1131643381,
+        "cumulative_return": -0.0066754734264758975,
+        "mean_daily_return": -0.0006679582865035387,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.011068040745337626
+      },
+      {
+        "account": 25000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 25000.0,
+        "final_equity": 24848.454400000002,
+        "cumulative_return": -0.006061823999999882,
+        "mean_daily_return": -0.0006069142975272585,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.007868524257607312
+      },
+      {
+        "account": 25000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 25000.0,
+        "final_equity": 24613.180778560367,
+        "cumulative_return": -0.015472768857585306,
+        "mean_daily_return": -0.0015562344749449905,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.016991253990366717
+      },
+      {
+        "account": 25000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 25000.0,
+        "final_equity": 24966.474299999994,
+        "cumulative_return": -0.001341028000000244,
+        "mean_daily_return": -0.000132416083526909,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.00637657376524392
+      },
+      {
+        "account": 50000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 50000.0,
+        "final_equity": 49631.480550104774,
+        "cumulative_return": -0.007370388997904542,
+        "mean_daily_return": -0.0007386306825973704,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.009112434877206366
+      },
+      {
+        "account": 50000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 50000.0,
+        "final_equity": 49766.23119999998,
+        "cumulative_return": -0.004675376000000342,
+        "mean_daily_return": -0.0004662830983423546,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.0061198400565452005
+      },
+      {
+        "account": 50000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 50000.0,
+        "final_equity": 49512.103865875324,
+        "cumulative_return": -0.009757922682493536,
+        "mean_daily_return": -0.0009792958685980228,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.010036650121092894
+      },
+      {
+        "account": 50000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 50000.0,
+        "final_equity": 49649.862999999954,
+        "cumulative_return": -0.0070027400000008955,
+        "mean_daily_return": -0.0006990212514003185,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.00783660565511024
+      },
+      {
+        "account": 100000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 100000.0,
+        "final_equity": 99652.88510344285,
+        "cumulative_return": -0.0034711489655714356,
+        "mean_daily_return": -0.00034702870367359204,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.007679229070339244
+      },
+      {
+        "account": 100000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 100000.0,
+        "final_equity": 99795.6281,
+        "cumulative_return": -0.0020437189999999994,
+        "mean_daily_return": -0.0002014682612835878,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.005420895522459057
+      },
+      {
+        "account": 100000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 100000.0,
+        "final_equity": 98850.3242888223,
+        "cumulative_return": -0.011496757111777,
+        "mean_daily_return": -0.0011546794170279834,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.012581458563126313
+      },
+      {
+        "account": 100000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 100000.0,
+        "final_equity": 99273.51149999992,
+        "cumulative_return": -0.007264885000000776,
+        "mean_daily_return": -0.0007256355685395721,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.011893778533899058
+      },
+      {
+        "account": 250000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 250000.0,
+        "final_equity": 248913.6478763638,
+        "cumulative_return": -0.004345408494544789,
+        "mean_daily_return": -0.0004329701423366174,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.010504389828303373
+      },
+      {
+        "account": 250000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 250000.0,
+        "final_equity": 248067.6938999999,
+        "cumulative_return": -0.007729224400000456,
+        "mean_daily_return": -0.0007751989644853337,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.008293782915262393
+      },
+      {
+        "account": 250000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 250000.0,
+        "final_equity": 246807.2375283816,
+        "cumulative_return": -0.012771049886473596,
+        "mean_daily_return": -0.0012829934783026573,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.013908352434015558
+      },
+      {
+        "account": 250000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 250000.0,
+        "final_equity": 249089.45359999992,
+        "cumulative_return": -0.0036421856000002917,
+        "mean_daily_return": -0.00036228861132814473,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.010293004769855507
+      },
+      {
+        "account": 1000000,
+        "cost": 1,
+        "fractional": true,
+        "initial": 1000000.0,
+        "final_equity": 998381.2095993435,
+        "cumulative_return": -0.001618790400656489,
+        "mean_daily_return": -0.00016136963219917088,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.0040373979930763415
+      },
+      {
+        "account": 1000000,
+        "cost": 1,
+        "fractional": false,
+        "initial": 1000000.0,
+        "final_equity": 996293.2689999997,
+        "cumulative_return": -0.003706731000000296,
+        "mean_daily_return": -0.00036991679489139476,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.005571127744496307
+      },
+      {
+        "account": 1000000,
+        "cost": 2,
+        "fractional": true,
+        "initial": 1000000.0,
+        "final_equity": 995880.0481110205,
+        "cumulative_return": -0.004119951888979512,
+        "mean_daily_return": -0.00041179912021507386,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.006744792735633998
+      },
+      {
+        "account": 1000000,
+        "cost": 2,
+        "fractional": false,
+        "initial": 1000000.0,
+        "final_equity": 998721.1647999993,
+        "cumulative_return": -0.0012788352000007164,
+        "mean_daily_return": -0.00012664185529176329,
+        "sessions": 10,
+        "total_fees": 0.0,
+        "max_drawdown": 0.007564622330660908
+      }
+    ]
+  },
+  "gross_vs_net": [
+    {
+      "config": [
+        500,
+        1,
+        true
+      ],
+      "gross_return": -0.005467829629800192,
+      "net_return": -0.010447840994406654,
+      "cost_drag": 0.0049800113646064625,
+      "total_fees_realistic": 3.1116632020033643
+    },
+    {
+      "config": [
+        500,
+        1,
+        false
+      ],
+      "gross_return": 0.0013600000000000279,
+      "net_return": 0.0011708352135675337,
+      "cost_drag": 0.00018916478643249413,
+      "total_fees_realistic": 0.09458239321615025
+    },
+    {
+      "config": [
+        500,
+        2,
+        true
+      ],
+      "gross_return": -0.007887101394000617,
+      "net_return": -0.01872020053637724,
+      "cost_drag": 0.010833099142376623,
+      "total_fees_realistic": 4.8190833162887525
+    },
+    {
+      "config": [
+        500,
+        2,
+        false
+      ],
+      "gross_return": -0.0005599999999998939,
+      "net_return": -0.0007260478294531802,
+      "cost_drag": 0.00016604782945328633,
+      "total_fees_realistic": 0.08302391472654591
+    },
+    {
+      "config": [
+        821,
+        1,
+        true
+      ],
+      "gross_return": -0.003635221546284928,
+      "net_return": -0.010529172594356928,
+      "cost_drag": 0.006893951048072,
+      "total_fees_realistic": 5.425408561367339
+    },
+    {
+      "config": [
+        821,
+        1,
+        false
+      ],
+      "gross_return": 0.0011751522533496317,
+      "net_return": 0.0010063199253556032,
+      "cost_drag": 0.00016883232799402847,
+      "total_fees_realistic": 0.2486113412829809
+    },
+    {
+      "config": [
+        821,
+        2,
+        true
+      ],
+      "gross_return": -0.009274632326431553,
+      "net_return": -0.016688806185771732,
+      "cost_drag": 0.0074141738593401785,
+      "total_fees_realistic": 7.972136081218241
+    },
+    {
+      "config": [
+        821,
+        2,
+        false
+      ],
+      "gross_return": -0.0006092570036539957,
+      "net_return": -0.0009412411100528928,
+      "cost_drag": 0.0003319841063988971,
+      "total_fees_realistic": 0.18475895135362919
+    },
+    {
+      "config": [
+        1000,
+        1,
+        true
+      ],
+      "gross_return": 0.00156409370430044,
+      "net_return": -0.007777765963032035,
+      "cost_drag": 0.009341859667332475,
+      "total_fees_realistic": 6.630457073731842
+    },
+    {
+      "config": [
+        1000,
+        1,
+        false
+      ],
+      "gross_return": 0.002179799999999954,
+      "net_return": 0.0018438286809865367,
+      "cost_drag": 0.00033597131901341726,
+      "total_fees_realistic": 0.44597131901335985
+    },
+    {
+      "config": [
+        1000,
+        2,
+        true
+      ],
+      "gross_return": -0.005526492049800047,
+      "net_return": -0.013355761529654453,
+      "cost_drag": 0.007829269479854406,
+      "total_fees_realistic": 9.862213696554763
+    },
+    {
+      "config": [
+        1000,
+        2,
+        false
+      ],
+      "gross_return": -0.0013398999999998384,
+      "net_return": -0.002063671004292056,
+      "cost_drag": 0.0007237710042922174,
+      "total_fees_realistic": 0.723771004292054
+    },
+    {
+      "config": [
+        2500,
+        1,
+        true
+      ],
+      "gross_return": -0.0034607426513206807,
+      "net_return": -0.011142575395526766,
+      "cost_drag": 0.007681832744206085,
+      "total_fees_realistic": 20.676168327214555
+    },
+    {
+      "config": [
+        2500,
+        1,
+        false
+      ],
+      "gross_return": -0.003798759999999457,
+      "net_return": -0.0045137898917598784,
+      "cost_drag": 0.0007150298917604214,
+      "total_fees_realistic": 5.484674729401107
+    },
+    {
+      "config": [
+        2500,
+        2,
+        true
+      ],
+      "gross_return": -0.010312818587079553,
+      "net_return": -0.020097851955432455,
+      "cost_drag": 0.009785033368352902,
+      "total_fees_realistic": 29.77555794108061
+    },
+    {
+      "config": [
+        2500,
+        2,
+        false
+      ],
+      "gross_return": -0.0013690799999994674,
+      "net_return": -0.0033047037807935054,
+      "cost_drag": 0.001935623780794038,
+      "total_fees_realistic": 7.024459451983844
+    },
+    {
+      "config": [
+        5000,
+        1,
+        true
+      ],
+      "gross_return": -0.006585377613238186,
+      "net_return": -0.014350932333497934,
+      "cost_drag": 0.007765554720259749,
+      "total_fees_realistic": 42.341691411792375
+    },
+    {
+      "config": [
+        5000,
+        1,
+        false
+      ],
+      "gross_return": -0.00397754000000039,
+      "net_return": -0.005203809161348327,
+      "cost_drag": 0.001226269161347937,
+      "total_fees_realistic": 17.65994580673727
+    },
+    {
+      "config": [
+        5000,
+        2,
+        true
+      ],
+      "gross_return": -0.008689348942580222,
+      "net_return": -0.021699491906642665,
+      "cost_drag": 0.013010142964062443,
+      "total_fees_realistic": 67.19582360631117
+    },
+    {
+      "config": [
+        5000,
+        2,
+        false
+      ],
+      "gross_return": -0.004487080000000088,
+      "net_return": -0.0064580130439275685,
+      "cost_drag": 0.001970933043927481,
+      "total_fees_realistic": 22.10546521963621
+    },
+    {
+      "config": [
+        10000,
+        1,
+        true
+      ],
+      "gross_return": -0.009789786746470464,
+      "net_return": -0.017310904443353703,
+      "cost_drag": 0.007521117696883239,
+      "total_fees_realistic": 86.89257360303834
+    },
+    {
+      "config": [
+        10000,
+        1,
+        false
+      ],
+      "gross_return": -0.004515889999999523,
+      "net_return": -0.009127684842784922,
+      "cost_drag": 0.004611794842785399,
+      "total_fees_realistic": 50.99914842785208
+    },
+    {
+      "config": [
+        10000,
+        2,
+        true
+      ],
+      "gross_return": -0.013117700997968718,
+      "net_return": -0.024805385396084012,
+      "cost_drag": 0.011687684398115294,
+      "total_fees_realistic": 153.64751678604492
+    },
+    {
+      "config": [
+        10000,
+        2,
+        false
+      ],
+      "gross_return": -0.004117949999999482,
+      "net_return": -0.008533460128882009,
+      "cost_drag": 0.004415510128882527,
+      "total_fees_realistic": 63.99580128882802
+    },
+    {
+      "config": [
+        25000,
+        1,
+        true
+      ],
+      "gross_return": -0.0066754734264758975,
+      "net_return": -0.010779641804455897,
+      "cost_drag": 0.00410416837798,
+      "total_fees_realistic": 220.63898068962285
+    },
+    {
+      "config": [
+        25000,
+        1,
+        false
+      ],
+      "gross_return": -0.006061823999999882,
+      "net_return": -0.010563603005220523,
+      "cost_drag": 0.004501779005220641,
+      "total_fees_realistic": 139.18407513051204
+    },
+    {
+      "config": [
+        25000,
+        2,
+        true
+      ],
+      "gross_return": -0.015472768857585306,
+      "net_return": -0.03129242719681047,
+      "cost_drag": 0.015819658339225162,
+      "total_fees_realistic": 406.27887549406506
+    },
+    {
+      "config": [
+        25000,
+        2,
+        false
+      ],
+      "gross_return": -0.001341028000000244,
+      "net_return": -0.009013607873666452,
+      "cost_drag": 0.007672579873666208,
+      "total_fees_realistic": 236.547296841668
+    },
+    {
+      "config": [
+        50000,
+        1,
+        true
+      ],
+      "gross_return": -0.007370388997904542,
+      "net_return": -0.013851013633962572,
+      "cost_drag": 0.00648062463605803,
+      "total_fees_realistic": 444.3864131056288
+    },
+    {
+      "config": [
+        50000,
+        1,
+        false
+      ],
+      "gross_return": -0.004675376000000342,
+      "net_return": -0.01112945151825584,
+      "cost_drag": 0.006454075518255498,
+      "total_fees_realistic": 406.4348759128297
+    },
+    {
+      "config": [
+        50000,
+        2,
+        true
+      ],
+      "gross_return": -0.009757922682493536,
+      "net_return": -0.028287363343345806,
+      "cost_drag": 0.01852944066085227,
+      "total_fees_realistic": 880.7513690745573
+    },
+    {
+      "config": [
+        50000,
+        2,
+        false
+      ],
+      "gross_return": -0.0070027400000008955,
+      "net_return": -0.02081080092944465,
+      "cost_drag": 0.013808060929443755,
+      "total_fees_realistic": 823.6995464722817
+    },
+    {
+      "config": [
+        100000,
+        1,
+        true
+      ],
+      "gross_return": -0.0034711489655714356,
+      "net_return": -0.011474295814264956,
+      "cost_drag": 0.008003146848693521,
+      "total_fees_realistic": 954.8358421410006
+    },
+    {
+      "config": [
+        100000,
+        1,
+        false
+      ],
+      "gross_return": -0.0020437189999999994,
+      "net_return": -0.016149257938947947,
+      "cost_drag": 0.014105538938947948,
+      "total_fees_realistic": 841.682393894894
+    },
+    {
+      "config": [
+        100000,
+        2,
+        true
+      ],
+      "gross_return": -0.011496757111777,
+      "net_return": -0.023943367985591046,
+      "cost_drag": 0.012446610873814046,
+      "total_fees_realistic": 1672.6630928770194
+    },
+    {
+      "config": [
+        100000,
+        2,
+        false
+      ],
+      "gross_return": -0.007264885000000776,
+      "net_return": -0.02314221954808071,
+      "cost_drag": 0.015877334548079935,
+      "total_fees_realistic": 1753.206854808138
+    },
+    {
+      "config": [
+        250000,
+        1,
+        true
+      ],
+      "gross_return": -0.004345408494544789,
+      "net_return": -0.012306953693998146,
+      "cost_drag": 0.007961545199453357,
+      "total_fees_realistic": 2172.2638466811004
+    },
+    {
+      "config": [
+        250000,
+        1,
+        false
+      ],
+      "gross_return": -0.007729224400000456,
+      "net_return": -0.017952634341864004,
+      "cost_drag": 0.010223409941863548,
+      "total_fees_realistic": 2155.224285466145
+    },
+    {
+      "config": [
+        250000,
+        2,
+        true
+      ],
+      "gross_return": -0.012771049886473596,
+      "net_return": -0.027756538222711513,
+      "cost_drag": 0.014985488336237918,
+      "total_fees_realistic": 4291.708420914155
+    },
+    {
+      "config": [
+        250000,
+        2,
+        false
+      ],
+      "gross_return": -0.0036421856000002917,
+      "net_return": -0.017165625130611484,
+      "cost_drag": 0.013523439530611192,
+      "total_fees_realistic": 3906.758882652956
+    },
+    {
+      "config": [
+        1000000,
+        1,
+        true
+      ],
+      "gross_return": -0.001618790400656489,
+      "net_return": -0.009208014730916148,
+      "cost_drag": 0.0075892243302596585,
+      "total_fees_realistic": 6713.933945543615
+    },
+    {
+      "config": [
+        1000000,
+        1,
+        false
+      ],
+      "gross_return": -0.003706731000000296,
+      "net_return": -0.008074677661750962,
+      "cost_drag": 0.004367946661750666,
+      "total_fees_realistic": 6159.189061750681
+    },
+    {
+      "config": [
+        1000000,
+        2,
+        true
+      ],
+      "gross_return": -0.004119951888979512,
+      "net_return": -0.013789666605908968,
+      "cost_drag": 0.009669714716929456,
+      "total_fees_realistic": 11586.360210301236
+    },
+    {
+      "config": [
+        1000000,
+        2,
+        false
+      ],
+      "gross_return": -0.0012788352000007164,
+      "net_return": -0.015179045839894045,
+      "cost_drag": 0.013900210639893329,
+      "total_fees_realistic": 12135.530439895252
+    }
+  ],
+  "mean_cost_drag": 0.0075354241041768215
+}

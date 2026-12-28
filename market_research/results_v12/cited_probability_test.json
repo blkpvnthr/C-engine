@@ -1,0 +1,60 @@
+{
+  "version": "12-M2-cited-probability-test",
+  "disclaimer": "The trader's figures are FUTURES-market hypotheses. Tested here on equities/ETFs; not hardcoded, not assumed to transfer.",
+  "tests": [
+    {
+      "claim": "~98.2% probability of IB breakout (either extreme) after completion",
+      "cited": 0.982,
+      "measured": {
+        "n": 35697,
+        "k": 32533,
+        "empirical": 0.911365100708743,
+        "posterior_mean": 0.9113420543992828,
+        "posterior_sd": 0.0015044072907396916,
+        "ci95": [
+          0.9083717215399145,
+          0.9142687336097803
+        ],
+        "prior": "Beta(1.0,1.0)"
+      },
+      "note": "measured on RTH equity/ETF IB; same-bar-both counted as ambiguous (excluded)",
+      "cited_within_ci95": false,
+      "verdict": "REJECTED (measured 0.911, 95% CI [0.908,0.914])"
+    },
+    {
+      "claim": "~28% probability of reaching the OPPOSITE IB extreme after first break",
+      "cited": 0.28,
+      "measured": {
+        "n": 32533,
+        "k": 5085,
+        "empirical": 0.1563028309716288,
+        "posterior_mean": 0.15632395881358538,
+        "posterior_sd": 0.002013346623738315,
+        "ci95": [
+          0.15239794552148386,
+          0.16028999199600316
+        ],
+        "prior": "Beta(1.0,1.0)"
+      },
+      "cited_within_ci95": false,
+      "verdict": "REJECTED (measured 0.156, 95% CI [0.152,0.160])"
+    },
+    {
+      "claim": "~98.2%/97.6% overnight extreme attainment (S&P/Nasdaq)",
+      "cited": [
+        0.982,
+        0.976
+      ],
+      "measured": null,
+      "note": "UNAVAILABLE: RTH session bars contain no overnight/Globex data. Not fabricated.",
+      "verdict": "UNTESTABLE (data unavailable)"
+    },
+    {
+      "claim": "~2% opposite-side overnight break",
+      "cited": 0.02,
+      "measured": null,
+      "note": "UNAVAILABLE (no overnight data)",
+      "verdict": "UNTESTABLE (data unavailable)"
+    }
+  ]
+}

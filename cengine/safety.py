@@ -15,6 +15,17 @@ class MarketClosedError(RuntimeError):
     market-data path can treat an ordinary closed session as nonfatal."""
 
 
+class MissingBarGap(RuntimeError):
+    """Raised by MarketSafetyGate.observe when a symbol's bar stream gaps beyond the configured
+    tolerance. A subclass of RuntimeError so existing fail-closed callers still catch it, but
+    typed and carrying ``symbol`` so the ingestion layer can quarantine JUST that symbol
+    (excluding it from new entries) instead of tearing down the whole market-data connection."""
+
+    def __init__(self, symbol: str) -> None:
+        super().__init__(f"missing-bar gate tripped for {symbol}")
+        self.symbol = symbol
+
+
 @dataclass(frozen=True, slots=True)
 class MarketGateConfig:
     max_feed_age_ns: int
@@ -37,8 +48,13 @@ class MarketSafetyGate:
     channels for the symbol; the missing-bar gap gate applies to bars only.
     """
 
-    def __init__(self, config: MarketGateConfig) -> None:
+    def __init__(self, config: MarketGateConfig, session_gate: "MarketSessionGate | None" = None) -> None:
         self.config = config
+        # Optional session calendar: when provided, a bar gap that spans a session boundary
+        # (overnight/weekend/holiday/early-close) is EXPECTED and does NOT trip the missing-bar
+        # gate — only a genuine gap INSIDE a continuous open session does. Decoupled (None) keeps
+        # the pure per-symbol continuity semantics used by the gate unit tests.
+        self._session = session_gate
         self._last_event_ns: dict[tuple[str, str], int] = {}
         self._last_bar_ns: dict[str, int] = {}
         self._freshest_ns: dict[str, int] = {}
@@ -56,9 +72,18 @@ class MarketSafetyGate:
             self._freshest_ns[symbol] = timestamp_ns
         if channel == BAR_CHANNEL:
             prior_bar = self._last_bar_ns.get(symbol)
-            if prior_bar is not None and timestamp_ns - prior_bar > self.config.max_bar_gap_ns:
-                raise RuntimeError(f"missing-bar gate tripped for {symbol}")
+            # Advance the last-bar mark BEFORE raising so a quarantined symbol is measured from
+            # THIS bar — it trips once per gap, not on every subsequent bar.
             self._last_bar_ns[symbol] = timestamp_ns
+            if (
+                prior_bar is not None
+                and timestamp_ns - prior_bar > self.config.max_bar_gap_ns
+                # A gap that spans a session boundary (overnight/weekend/holiday/early close) is
+                # EXPECTED — not a missing bar. Only a genuine gap inside a continuous open
+                # session trips. With no session calendar injected, any over-threshold gap trips.
+                and (self._session is None or not self._session.spans_session_boundary(prior_bar, timestamp_ns))
+            ):
+                raise MissingBarGap(symbol)
 
     def require_fresh(self, symbol: str, now_ns: int) -> None:
         observed = self._freshest_ns.get(symbol)
@@ -125,6 +150,20 @@ class MarketSessionGate:
     def is_open(self, timestamp_ns: int) -> bool:
         """Nonfatal session check for the elective order-authorization boundary."""
         return self.session_reason(timestamp_ns) == ""
+
+    def spans_session_boundary(self, prior_ns: int, now_ns: int) -> bool:
+        """True if a session CLOSE lies between ``prior_ns`` and ``now_ns`` — so a bar gap across
+        it (overnight, weekend, exchange holiday, or early close) is EXPECTED rather than a missing
+        bar. Conservative: different local trading dates always count as a boundary; within one
+        date a boundary exists iff either endpoint is outside the open session. US equities have no
+        intraday halt in the regular window, so same-date in-session endpoints are continuous."""
+        if prior_ns >= now_ns:
+            return False
+        p = datetime.fromtimestamp(prior_ns / 1_000_000_000, tz=timezone.utc).astimezone(self._zone).date()
+        n = datetime.fromtimestamp(now_ns / 1_000_000_000, tz=timezone.utc).astimezone(self._zone).date()
+        if p != n:
+            return True
+        return not (self.is_open(prior_ns) and self.is_open(now_ns))
 
     def require_open(self, timestamp_ns: int) -> None:
         """Fatal session gate (retained for callers that must fail closed). Raises the

@@ -1,0 +1,804 @@
+{
+  "version": "13-core",
+  "cost_bps_per_side": 5.0,
+  "panel": {
+    "days": 2752,
+    "symbols": 54,
+    "span": [
+      "2016-01-04",
+      "2026-12-11"
+    ]
+  },
+  "clean_universe": [
+    "AAPL",
+    "AMD",
+    "AMZN",
+    "AVGO",
+    "CAT",
+    "CVX",
+    "DIA",
+    "GE",
+    "GLD",
+    "GOOGL",
+    "GS",
+    "HYG",
+    "IEF",
+    "IWM",
+    "JPM",
+    "LLY",
+    "LQD",
+    "META",
+    "MSFT",
+    "NVDA",
+    "QQQ",
+    "RSP",
+    "SLV",
+    "SOXX",
+    "SPY",
+    "TLT",
+    "TSLA",
+    "UNH",
+    "USO",
+    "UUP",
+    "VTI",
+    "XLB",
+    "XLC",
+    "XLE",
+    "XLF",
+    "XLI",
+    "XLK",
+    "XLP",
+    "XLRE",
+    "XLU",
+    "XLV",
+    "XLY",
+    "XOM"
+  ],
+  "excluded_leveraged": [
+    "TQQQ",
+    "SQQQ",
+    "UPRO",
+    "SPXU",
+    "SOXL",
+    "SOXS",
+    "TNA",
+    "TZA",
+    "RWM",
+    "TECL",
+    "TECS"
+  ],
+  "results": {
+    "buyhold_SPY": {
+      "train": {
+        "n": 1259,
+        "ann_return": 0.1522377648577633,
+        "ann_vol": 0.18347577614793958,
+        "sharpe": 0.8648966080605097,
+        "sortino": 0.9471173815297499,
+        "max_drawdown": -0.33793888166449937,
+        "total_return": 1.0298610557768928,
+        "cum_equity": 2.029861055776893,
+        "avg_exposure": 0.9992057188244639,
+        "ann_turnover": 0.20015885623510724,
+        "total_cost_drag": 0.0005,
+        "gross_sharpe": 0.8654443377908398
+      },
+      "validation": {
+        "n": 503,
+        "ann_return": 0.02585640389548627,
+        "ann_vol": 0.194531704761265,
+        "sharpe": 0.22841163834504163,
+        "sortino": 0.33072993690139485,
+        "max_drawdown": -0.24496487119437915,
+        "total_return": 0.05227475983036545,
+        "cum_equity": 1.0522747598303654,
+        "avg_exposure": 1.0,
+        "ann_turnover": 0.0,
+        "total_cost_drag": 0.0,
+        "gross_sharpe": 0.22841163834504163
+      },
+      "evaluation": {
+        "n": 990,
+        "ann_return": 0.1827550179405264,
+        "ann_vol": 0.1541332587771652,
+        "sharpe": 1.1660192640412157,
+        "sortino": 1.571605091431629,
+        "max_drawdown": -0.18754263088722145,
+        "total_return": 0.9336257710760703,
+        "cum_equity": 1.9336257710760703,
+        "avg_exposure": 1.0,
+        "ann_turnover": 0.0,
+        "total_cost_drag": 0.0,
+        "gross_sharpe": 1.1660192640412157
+      }
+    },
+    "equal_weight_clean_M": {
+      "train": {
+        "n": 1259,
+        "ann_return": 0.13959248169821792,
+        "ann_vol": 0.12322637658767659,
+        "sharpe": 1.1227318957195707,
+        "sortino": 1.2010681483345305,
+        "max_drawdown": -0.2685000542600171,
+        "total_return": 0.9209792784818656,
+        "cum_equity": 1.9209792784818656,
+        "avg_exposure": 0.9849086576648134,
+        "ann_turnover": 0.8822243211656973,
+        "total_cost_drag": 0.0022038103578325644,
+        "gross_sharpe": 1.126339209546847
+      },
+      "validation": {
+        "n": 503,
+        "ann_return": 0.03415957205078812,
+        "ann_vol": 0.13530697108404688,
+        "sharpe": 0.3158497954937364,
+        "sortino": 0.450441589461514,
+        "max_drawdown": -0.17742696453565487,
+        "total_return": 0.06934347813358843,
+        "cum_equity": 1.0693434781335884,
+        "avg_exposure": 1.0,
+        "ann_turnover": 0.8306485912058336,
+        "total_cost_drag": 0.0008290004789216949,
+        "gross_sharpe": 0.3189339296206752
+      },
+      "evaluation": {
+        "n": 990,
+        "ann_return": 0.18016899535263442,
+        "ann_vol": 0.10307032572089324,
+        "sharpe": 1.6593447240300856,
+        "sortino": 2.1643917435974847,
+        "max_drawdown": -0.13254815685497112,
+        "total_return": 0.9170698290114223,
+        "cum_equity": 1.9170698290114223,
+        "avg_exposure": 1.0,
+        "ann_turnover": 0.8121823741205112,
+        "total_cost_drag": 0.0015953582348795755,
+        "gross_sharpe": 1.66322575602183
+      }
+    },
+    "equal_weight_cleanuniv_M": {
+      "train": {
+        "n": 1259,
+        "ann_return": 0.20645133114239456,
+        "ann_vol": 0.17270520022906183,
+        "sharpe": 1.174166857221634,
+        "sortino": 1.2623452050654391,
+        "max_drawdown": -0.31961882871534153,
+        "total_return": 1.5540275820060887,
+        "cum_equity": 2.5540275820060887,
+        "avg_exposure": 0.9849086576648134,
+        "ann_turnover": 0.6778484116171398,
+        "total_cost_drag": 0.0016932760917182125,
+        "gross_sharpe": 1.176142800472946
+      },
+      "validation": {
+        "n": 503,
+        "ann_return": 0.06413991361835625,
+        "ann_vol": 0.17954918532322242,
+        "sharpe": 0.4359518723684332,
+        "sortino": 0.6343216113284761,
+        "max_drawdown": -0.21244159204369895,
+        "total_return": 0.13211443550101531,
+        "cum_equity": 1.1321144355010153,
+        "avg_exposure": 1.0,
+        "ann_turnover": 0.5377456491666865,
+        "total_cost_drag": 0.0005366786935135782,
+        "gross_sharpe": 0.43746140575956843
+      },
+      "evaluation": {
+        "n": 990,
+        "ann_return": 0.24284674343587054,
+        "ann_vol": 0.14026896402033676,
+        "sharpe": 1.6205105649452363,
+        "sortino": 2.170259146696233,
+        "max_drawdown": -0.16850477473264336,
+        "total_return": 1.3492335907395008,
+        "cum_equity": 2.3492335907395008,
+        "avg_exposure": 1.0,
+        "ann_turnover": 0.5767613524096032,
+        "total_cost_drag": 0.0011329240850902922,
+        "gross_sharpe": 1.6225505969158893
+      }
+    },
+    "sixty_forty": {
+      "train": {
+        "n": 1259,
+        "ann_return": 0.11382411738061715,
+        "ann_vol": 0.09916138774944389,
+        "sharpe": 1.1370862079229267,
+        "sortino": 1.2277697103206675,
+        "max_drawdown": -0.18938848888741355,
+        "total_return": 0.7135520719804267,
+        "cum_equity": 1.7135520719804267,
+        "avg_exposure": 0.9849086576648134,
+        "ann_turnover": 0.4163979806917729,
+        "total_cost_drag": 0.0010401687652598058,
+        "gross_sharpe": 1.1392009040891393
+      },
+      "validation": {
+        "n": 503,
+        "ann_return": -0.021145154814688927,
+        "ann_vol": 0.12525034542356647,
+        "sharpe": -0.10810502222245813,
+        "sortino": -0.15574725809528392,
+        "max_drawdown": -0.21288572623903712,
+        "total_return": -0.04176192810848667,
+        "cum_equity": 0.9582380718915133,
+        "avg_exposure": 1.0,
+        "ann_turnover": 0.22071314599399178,
+        "total_cost_drag": 0.0002202752230852735,
+        "gross_sharpe": -0.10722582815214132
+      },
+      "evaluation": {
+        "n": 990,
+        "ann_return": 0.1187131891012898,
+        "ann_vol": 0.09658424831283607,
+        "sharpe": 1.2098691300150588,
+        "sortino": 1.733925602295428,
+        "max_drawdown": -0.10565218763696349,
+        "total_return": 0.553800016238915,
+        "cum_equity": 1.553800016238915,
+        "avg_exposure": 1.0,
+        "ann_turnover": 0.1593453050785908,
+        "total_cost_drag": 0.0003129997064043748,
+        "gross_sharpe": 1.2106731775937856
+      }
+    },
+    "risk_parity_clean": {
+      "train": {
+        "n": 1259,
+        "ann_return": 0.14470162383737062,
+        "ann_vol": 0.12466465694587994,
+        "sharpe": 1.1470964740577914,
+        "sortino": 1.191676109776877,
+        "max_drawdown": -0.2545622898794543,
+        "total_return": 0.9643939528216094,
+        "cum_equity": 1.9643939528216094,
+        "avg_exposure": 0.9849086576648134,
+        "ann_turnover": 1.3950365526262076,
+        "total_cost_drag": 0.0034848234518976102,
+        "gross_sharpe": 1.152727571708503
+      },
+      "validation": {
+        "n": 503,
+        "ann_return": 0.0421297675894059,
+        "ann_vol": 0.13579052899487232,
+        "sharpe": 0.3717087885101441,
+        "sortino": 0.5271529094220798,
+        "max_drawdown": -0.17288440725528886,
+        "total_return": 0.08585662256864168,
+        "cum_equity": 1.0858566225686417,
+        "avg_exposure": 1.0,
+        "ann_turnover": 0.9433337033947414,
+        "total_cost_drag": 0.0009414620095387996,
+        "gross_sharpe": 0.3752126340600397
+      },
+      "evaluation": {
+        "n": 990,
+        "ann_return": 0.16680515171854848,
+        "ann_vol": 0.10093493459961615,
+        "sharpe": 1.579227308251021,
+        "sortino": 2.1299696658438547,
+        "max_drawdown": -0.12381551072214525,
+        "total_return": 0.8331911683094073,
+        "cum_equity": 1.8331911683094073,
+        "avg_exposure": 1.0,
+        "ann_turnover": 1.130676134803645,
+        "total_cost_drag": 0.0022209709790785882,
+        "gross_sharpe": 1.5847743611616742
+      }
+    },
+    "ts_momentum": {
+      "winner": {
+        "lookback": 126
+      },
+      "by_validation_sharpe": 0.980994382876666,
+      "splits": {
+        "train": {
+          "n": 1259,
+          "ann_return": 0.189391536551625,
+          "ann_vol": 0.16747935420556784,
+          "sharpe": 1.1202423521939984,
+          "sortino": 1.156268389725172,
+          "max_drawdown": -0.28816462002294674,
+          "total_return": 1.3786213409155055,
+          "cum_equity": 2.3786213409155055,
+          "avg_exposure": 0.8848292295472597,
+          "ann_turnover": 3.598457165701876,
+          "total_cost_drag": 0.008989003118290996,
+          "gross_sharpe": 1.1309393029431214
+        },
+        "validation": {
+          "n": 503,
+          "ann_return": 0.15889489853574612,
+          "ann_vol": 0.16409216263484683,
+          "sharpe": 0.980994382876666,
+          "sortino": 1.3880110291394836,
+          "max_drawdown": -0.15158111856044498,
+          "total_return": 0.342251689059744,
+          "cum_equity": 1.342251689059744,
+          "avg_exposure": 1.0,
+          "ann_turnover": 6.272252406809535,
+          "total_cost_drag": 0.006259807461557928,
+          "gross_sharpe": 1.0006285922918643
+        },
+        "evaluation": {
+          "n": 990,
+          "ann_return": 0.20947995584819168,
+          "ann_vol": 0.1443811250532885,
+          "sharpe": 1.3899638447535583,
+          "sortino": 1.8304780519897401,
+          "max_drawdown": -0.1858917271946805,
+          "total_return": 1.1110319008596847,
+          "cum_equity": 2.1110319008596847,
+          "avg_exposure": 1.0,
+          "ann_turnover": 4.684723279435602,
+          "total_cost_drag": 0.009202135013177076,
+          "gross_sharpe": 1.4060021081591605
+        }
+      },
+      "grid_trace": [
+        {
+          "cfg": {
+            "lookback": 21
+          },
+          "val_sharpe": 0.4848753152569839,
+          "eval_sharpe": 1.6011862786773818
+        },
+        {
+          "cfg": {
+            "lookback": 63
+          },
+          "val_sharpe": 0.709468488184509,
+          "eval_sharpe": 1.1980400333808636
+        },
+        {
+          "cfg": {
+            "lookback": 126
+          },
+          "val_sharpe": 0.980994382876666,
+          "eval_sharpe": 1.3899638447535583
+        },
+        {
+          "cfg": {
+            "lookback": 189
+          },
+          "val_sharpe": 0.8357337006970792,
+          "eval_sharpe": 1.3555043578555597
+        },
+        {
+          "cfg": {
+            "lookback": 252
+          },
+          "val_sharpe": 0.5414149418555344,
+          "eval_sharpe": 1.3146925303753996
+        }
+      ]
+    },
+    "xs_momentum": {
+      "winner": {
+        "lookback": 126,
+        "skip": 0,
+        "k": 5
+      },
+      "by_validation_sharpe": 0.9473176115830589,
+      "splits": {
+        "train": {
+          "n": 1259,
+          "ann_return": 0.4223328350124911,
+          "ann_vol": 0.28941732637475837,
+          "sharpe": 1.3638218582961057,
+          "sortino": 1.5646706370202121,
+          "max_drawdown": -0.40395637945283425,
+          "total_return": 4.812982722692437,
+          "cum_equity": 5.812982722692437,
+          "avg_exposure": 0.8848292295472597,
+          "ann_turnover": 6.14217806151646,
+          "total_cost_drag": 0.015343258292557983,
+          "gross_sharpe": 1.374565247606075
+        },
+        "validation": {
+          "n": 503,
+          "ann_return": 0.24656517850388826,
+          "ann_vol": 0.27169270551337676,
+          "sharpe": 0.9473176115830589,
+          "sortino": 1.4359223264460839,
+          "max_drawdown": -0.24990844142051616,
+          "total_return": 0.5525663207242104,
+          "cum_equity": 1.5525663207242104,
+          "avg_exposure": 1.0,
+          "ann_turnover": 7.915073745665448,
+          "total_cost_drag": 0.007899369234265317,
+          "gross_sharpe": 0.9617880858332307
+        },
+        "evaluation": {
+          "n": 990,
+          "ann_return": 0.3440674933533505,
+          "ann_vol": 0.29432385203337624,
+          "sharpe": 1.1525264374448818,
+          "sortino": 1.609745016160944,
+          "max_drawdown": -0.3348347733341617,
+          "total_return": 2.1952980666385726,
+          "cum_equity": 3.1952980666385726,
+          "avg_exposure": 1.0,
+          "ann_turnover": 7.899269852890697,
+          "total_cost_drag": 0.015516422925321013,
+          "gross_sharpe": 1.1660032463908285
+        }
+      },
+      "grid_trace": [
+        {
+          "cfg": {
+            "lookback": 126,
+            "skip": 0,
+            "k": 5
+          },
+          "val_sharpe": 0.9473176115830589,
+          "eval_sharpe": 1.1525264374448818
+        },
+        {
+          "cfg": {
+            "lookback": 126,
+            "skip": 0,
+            "k": 10
+          },
+          "val_sharpe": 0.7361458760108962,
+          "eval_sharpe": 1.3238492278850371
+        },
+        {
+          "cfg": {
+            "lookback": 126,
+            "skip": 0,
+            "k": 15
+          },
+          "val_sharpe": 0.6908358838961527,
+          "eval_sharpe": 1.3669637923813078
+        },
+        {
+          "cfg": {
+            "lookback": 126,
+            "skip": 21,
+            "k": 5
+          },
+          "val_sharpe": 0.49885220088791754,
+          "eval_sharpe": 1.0467115626237533
+        },
+        {
+          "cfg": {
+            "lookback": 126,
+            "skip": 21,
+            "k": 10
+          },
+          "val_sharpe": 0.738591293623559,
+          "eval_sharpe": 1.1844549652196505
+        },
+        {
+          "cfg": {
+            "lookback": 126,
+            "skip": 21,
+            "k": 15
+          },
+          "val_sharpe": 0.6913507812279772,
+          "eval_sharpe": 1.1738825642146984
+        },
+        {
+          "cfg": {
+            "lookback": 252,
+            "skip": 0,
+            "k": 5
+          },
+          "val_sharpe": 0.6119718523155615,
+          "eval_sharpe": 1.2847355843498574
+        },
+        {
+          "cfg": {
+            "lookback": 252,
+            "skip": 0,
+            "k": 10
+          },
+          "val_sharpe": 0.47065407767005574,
+          "eval_sharpe": 1.3565413005118214
+        },
+        {
+          "cfg": {
+            "lookback": 252,
+            "skip": 0,
+            "k": 15
+          },
+          "val_sharpe": 0.722655554253707,
+          "eval_sharpe": 1.2316616242403826
+        },
+        {
+          "cfg": {
+            "lookback": 252,
+            "skip": 21,
+            "k": 5
+          },
+          "val_sharpe": 0.5050586855330856,
+          "eval_sharpe": 1.0438063610558437
+        },
+        {
+          "cfg": {
+            "lookback": 252,
+            "skip": 21,
+            "k": 10
+          },
+          "val_sharpe": 0.45411898404008594,
+          "eval_sharpe": 1.2784386826287049
+        },
+        {
+          "cfg": {
+            "lookback": 252,
+            "skip": 21,
+            "k": 15
+          },
+          "val_sharpe": 0.6659602305517938,
+          "eval_sharpe": 1.1978700898186232
+        }
+      ]
+    },
+    "st_reversal": {
+      "winner": {
+        "lookback": 10,
+        "k": 10
+      },
+      "by_validation_sharpe": 0.5864916724314275,
+      "splits": {
+        "train": {
+          "n": 1259,
+          "ann_return": 0.23460902137272166,
+          "ann_vol": 0.21842272090181755,
+          "sharpe": 1.0757928404046375,
+          "sortino": 1.1703044284866446,
+          "max_drawdown": -0.41982860129878397,
+          "total_return": 1.8660516865406973,
+          "cum_equity": 2.8660516865406973,
+          "avg_exposure": 0.9849086576648134,
+          "ann_turnover": 17.921203396883286,
+          "total_cost_drag": 0.044767450548960426,
+          "gross_sharpe": 1.1169753630754953
+        },
+        "validation": {
+          "n": 503,
+          "ann_return": 0.1153184977729036,
+          "ann_vol": 0.23195305429698226,
+          "sharpe": 0.5864916724314275,
+          "sortino": 0.8524785044218247,
+          "max_drawdown": -0.21345821295485234,
+          "total_return": 0.24339672558281245,
+          "cum_equity": 1.2433967255828124,
+          "avg_exposure": 1.0,
+          "ann_turnover": 18.506837973792504,
+          "total_cost_drag": 0.018470118057177833,
+          "gross_sharpe": 0.626660722724964
+        },
+        "evaluation": {
+          "n": 990,
+          "ann_return": 0.25727460973243477,
+          "ann_vol": 0.2093823229120512,
+          "sharpe": 1.1979609283364714,
+          "sortino": 1.6049583221991763,
+          "max_drawdown": -0.23916503781912057,
+          "total_return": 1.458206867196254,
+          "cum_equity": 2.458206867196254,
+          "avg_exposure": 1.0,
+          "ann_turnover": 16.98774111929211,
+          "total_cost_drag": 0.03336877719860951,
+          "gross_sharpe": 1.2380690987885496
+        }
+      },
+      "grid_trace": [
+        {
+          "cfg": {
+            "lookback": 5,
+            "k": 5
+          },
+          "val_sharpe": 0.298340256239649,
+          "eval_sharpe": 1.1163628224207196
+        },
+        {
+          "cfg": {
+            "lookback": 5,
+            "k": 10
+          },
+          "val_sharpe": 0.5104937646703571,
+          "eval_sharpe": 1.3215614396504352
+        },
+        {
+          "cfg": {
+            "lookback": 5,
+            "k": 15
+          },
+          "val_sharpe": 0.40041210508658565,
+          "eval_sharpe": 1.3956405697395844
+        },
+        {
+          "cfg": {
+            "lookback": 10,
+            "k": 5
+          },
+          "val_sharpe": 0.40219298540183135,
+          "eval_sharpe": 1.4966388817949887
+        },
+        {
+          "cfg": {
+            "lookback": 10,
+            "k": 10
+          },
+          "val_sharpe": 0.5864916724314275,
+          "eval_sharpe": 1.1979609283364714
+        },
+        {
+          "cfg": {
+            "lookback": 10,
+            "k": 15
+          },
+          "val_sharpe": 0.35113944886120435,
+          "eval_sharpe": 1.2720905299495637
+        },
+        {
+          "cfg": {
+            "lookback": 21,
+            "k": 5
+          },
+          "val_sharpe": -0.035881509422874346,
+          "eval_sharpe": 0.8158130750666934
+        },
+        {
+          "cfg": {
+            "lookback": 21,
+            "k": 10
+          },
+          "val_sharpe": 0.1390189626080893,
+          "eval_sharpe": 1.0752397597575731
+        },
+        {
+          "cfg": {
+            "lookback": 21,
+            "k": 15
+          },
+          "val_sharpe": 0.27286106872955856,
+          "eval_sharpe": 1.1241851777201897
+        }
+      ]
+    },
+    "voltarget_SPY_monthly": {
+      "train": {
+        "n": 1259,
+        "ann_return": 0.10959247607624722,
+        "ann_vol": 0.12144640157665806,
+        "sharpe": 0.9175260698812775,
+        "sortino": 0.9932019308004577,
+        "max_drawdown": -0.23095461727500666,
+        "total_return": 0.6812732215273811,
+        "cum_equity": 1.6812732215273811,
+        "avg_exposure": 0.8337596796299431,
+        "ann_turnover": 1.7285093218210783,
+        "total_cost_drag": 0.004317843722564955,
+        "gross_sharpe": 0.9246341521995446
+      },
+      "validation": {
+        "n": 503,
+        "ann_return": 0.04685029515954997,
+        "ann_vol": 0.12400439138409185,
+        "sharpe": 0.43121698935210684,
+        "sortino": 0.638429958740668,
+        "max_drawdown": -0.15970409202301672,
+        "total_return": 0.09569644505396901,
+        "cum_equity": 1.095696445053969,
+        "avg_exposure": 0.7324043062883692,
+        "ann_turnover": 1.061310708461043,
+        "total_cost_drag": 0.0010592049332458424,
+        "gross_sharpe": 0.43554741279656695
+      },
+      "evaluation": {
+        "n": 990,
+        "ann_return": 0.14670441443324345,
+        "ann_vol": 0.12860590404179326,
+        "sharpe": 1.1289539650384146,
+        "sortino": 1.5253251017471356,
+        "max_drawdown": -0.1412188582423114,
+        "total_return": 0.7122193588652044,
+        "cum_equity": 1.7122193588652044,
+        "avg_exposure": 0.8922622537047084,
+        "ann_turnover": 1.4437274690617876,
+        "total_cost_drag": 0.00283589324279994,
+        "gross_sharpe": 1.1343623696908673
+      }
+    },
+    "voltarget_risk_parity_clean": {
+      "train": {
+        "n": 1259,
+        "ann_return": 0.11560345991014143,
+        "ann_vol": 0.09328865370622622,
+        "sharpe": 1.2197562233021284,
+        "sortino": 1.3074438110328395,
+        "max_drawdown": -0.19386413608459008,
+        "total_return": 0.7272719938230248,
+        "cum_equity": 1.7272719938230248,
+        "avg_exposure": 0.897672263773993,
+        "ann_turnover": 1.9990968248093226,
+        "total_cost_drag": 0.0049937756000693195,
+        "gross_sharpe": 1.2305101901598934
+      },
+      "validation": {
+        "n": 503,
+        "ann_return": 0.04480980989831673,
+        "ann_vol": 0.09875442760872387,
+        "sharpe": 0.49325258776089315,
+        "sortino": 0.7051112762002744,
+        "max_drawdown": -0.1377680087728258,
+        "total_return": 0.09143766906485085,
+        "cum_equity": 1.0914376690648508,
+        "avg_exposure": 0.8262647351204497,
+        "ann_turnover": 1.2466056709802826,
+        "total_cost_drag": 0.0012441322470299252,
+        "gross_sharpe": 0.49965064076545823
+      },
+      "evaluation": {
+        "n": 990,
+        "ann_return": 0.1533450110160557,
+        "ann_vol": 0.09412342979100217,
+        "sharpe": 1.5631524246323558,
+        "sortino": 2.1210024374338494,
+        "max_drawdown": -0.11202418760558808,
+        "total_return": 0.7515046930007225,
+        "cum_equity": 1.7515046930007225,
+        "avg_exposure": 0.9572626326557558,
+        "ann_turnover": 1.5498353905640145,
+        "total_cost_drag": 0.0030443195171793143,
+        "gross_sharpe": 1.5713125562565564
+      }
+    },
+    "voltarget_ts_momentum": {
+      "base_cfg": {
+        "lookback": 126
+      },
+      "splits": {
+        "train": {
+          "n": 1259,
+          "ann_return": 0.12958163206108875,
+          "ann_vol": 0.13148440734228314,
+          "sharpe": 0.9930757269959848,
+          "sortino": 1.040723220329376,
+          "max_drawdown": -0.221309264459848,
+          "total_return": 0.8381380209784226,
+          "cum_equity": 1.8381380209784226,
+          "avg_exposure": 0.7304796301401123,
+          "ann_turnover": 3.7211069960500907,
+          "total_cost_drag": 0.009295384341323543,
+          "gross_sharpe": 1.007225433357017
+        },
+        "validation": {
+          "n": 503,
+          "ann_return": 0.0644242018415595,
+          "ann_vol": 0.13223172849444698,
+          "sharpe": 0.5383580646758601,
+          "sortino": 0.7551073081099069,
+          "max_drawdown": -0.11815202759860155,
+          "total_return": 0.132718211278801,
+          "cum_equity": 1.132718211278801,
+          "avg_exposure": 0.7116299487802591,
+          "ann_turnover": 5.348070947913083,
+          "total_cost_drag": 0.005337459696032303,
+          "gross_sharpe": 0.5590916485085782
+        },
+        "evaluation": {
+          "n": 990,
+          "ann_return": 0.1691834196644202,
+          "ann_vol": 0.13968819619083273,
+          "sharpe": 1.1894115566421413,
+          "sortino": 1.5191260153853559,
+          "max_drawdown": -0.15261582060407308,
+          "total_return": 0.847914321134061,
+          "cum_equity": 1.847914321134061,
+          "avg_exposure": 0.8147729539622393,
+          "ann_turnover": 5.062465853452753,
+          "total_cost_drag": 0.00994412935499648,
+          "gross_sharpe": 1.2073214754782051
+        }
+      }
+    }
+  },
+  "benchmark_eval_sharpe_SPY": 1.1660192640412157
+}

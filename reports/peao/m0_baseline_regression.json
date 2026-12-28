@@ -1,0 +1,17 @@
+{
+  "milestone": "PEAO-M0",
+  "artifact": "baseline_regression",
+  "description": "Full pytest regression captured BEFORE any PEAO modification, per the directive's requirement to establish baseline regression status before modifying the engine.",
+  "branch": "main",
+  "head_commit": "3274bca",
+  "command": "python -m pytest -q -x -p no:cacheprovider --no-header",
+  "collected": 1909,
+  "passed": 1908,
+  "skipped": 1,
+  "failed": 0,
+  "errors": 0,
+  "exit_code": 0,
+  "wall_time_s": 100.05,
+  "interpreter": "pyenv Python 3.11.8",
+  "note": "This is the invariant PEAO must preserve (acceptance criterion 12: existing regression tests remain green). All PEAO milestones re-run the full suite at milestone boundaries and must not regress these 1908."
+}

@@ -1,0 +1,14 @@
+{
+  "version": "12-M28-breadth-features",
+  "features": [
+    "pct_above_open",
+    "pct_above_vwap",
+    "pct_above_prior_close",
+    "pct_bullish_trend",
+    "pct_above_or_high",
+    "pct_above_ib_high",
+    "cross_sectional_dispersion",
+    "breadth_acceleration"
+  ],
+  "caveat": "SAMPLED-universe breadth, not exchange-wide; leveraged/inverse duplicates down-weighted"
+}

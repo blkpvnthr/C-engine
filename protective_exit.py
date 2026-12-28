@@ -35,6 +35,7 @@ import logging
 import time
 from typing import Any, Callable, Optional
 
+from cengine.quantity import QUANTITY_SCALE, Quantity
 from order_manager import OrderIntent, OrderType, Side, TimeInForce
 
 logger = logging.getLogger("protective_exit")
@@ -82,15 +83,22 @@ class ProtectiveExitCoordinator:
         is negative. Returns ``None`` when it cannot be computed (zero quantity
         or zero cost basis).
         """
-        qty = getattr(position, "quantity", 0)
+        # Use the EXACT nano ledger so a sub-share position (whole-share floor 0) is still evaluated
+        # for a breach — flooring to the int quantity left fractional positions with no protective
+        # exit at all. Whole-share positions are byte-identical (nanos == quantity * 1e9).
+        nanos = int(getattr(position, "quantity_nanos", 0) or 0)
+        if not nanos:
+            qty = getattr(position, "quantity", 0)
+            if not qty:
+                return None
+            nanos = int(qty) * QUANTITY_SCALE
         cost_ticks = getattr(position, "cost_ticks", 0)
-        if not qty:
-            return None
-        avg = cost_ticks / qty
+        shares = nanos / QUANTITY_SCALE
+        avg = cost_ticks / shares
         if avg == 0:
             return None
         raw = (price_ticks - avg) / avg
-        return raw if qty > 0 else -raw
+        return raw if nanos > 0 else -raw
 
     # --------------------------------------------------------------- one pass
     async def scan_and_exit(self) -> list[str]:
@@ -118,7 +126,9 @@ class ProtectiveExitCoordinator:
             try:
                 sym = str(getattr(pos, "symbol", "") or "").upper()
                 qty = getattr(pos, "quantity", 0)
-                if not sym or not qty:
+                nanos = int(getattr(pos, "quantity_nanos", 0) or 0)
+                # Evaluate sub-share positions too (whole floor 0 but nanos > 0).
+                if not sym or not (qty or nanos):
                     continue
                 # Single-pending guard: never stack a second close.
                 if not self._strategy_state.can_submit(self.strategy_id, sym):
@@ -130,37 +140,50 @@ class ProtectiveExitCoordinator:
                 ret = self.unrealized_return(pos, price)
                 if ret is None or ret > self.threshold:
                     continue
-                # Size the close off the projected position (held minus pending
-                # exits) so we never oversell; native risk re-checks this.
+                # Size the close off the projected position (held minus pending exits) so we never
+                # oversell — in EXACT nanos so a fractional position is fully flattened (no stranded
+                # sub-share remainder that would compound across cycles). Native risk re-checks this.
+                auth_nanos = nanos if nanos else int(qty) * QUANTITY_SCALE
                 try:
-                    projected = self._reservations.projected_position(sym, qty)
-                except Exception:  # noqa: BLE001
-                    projected = qty
-                close_qty = abs(int(projected))
-                if close_qty <= 0:
+                    projected_nanos = int(
+                        self._reservations.projected_position_nanos(sym, auth_nanos))
+                except Exception:  # noqa: BLE001 - fall back to whole-share projection, then raw
+                    try:
+                        projected_nanos = int(
+                            self._reservations.projected_position(sym, qty)) * QUANTITY_SCALE
+                    except Exception:  # noqa: BLE001
+                        projected_nanos = auth_nanos
+                close_nanos = abs(projected_nanos)
+                if close_nanos <= 0:
                     continue
-                side = Side.SELL if qty > 0 else Side.BUY
+                side = Side.SELL if auth_nanos > 0 else Side.BUY
+                whole = close_nanos // QUANTITY_SCALE
+                # Fractional close only when the exact size is a sub-share amount; a whole position
+                # keeps fractional_quantity=None (byte-identical to the legacy whole-share close).
+                frac = Quantity.from_units(close_nanos) if close_nanos % QUANTITY_SCALE else None
                 ns = self._now_fn()
                 intent = OrderIntent(
                     symbol=sym,
                     side=side,
-                    quantity=close_qty,
+                    quantity=int(whole),
+                    fractional_quantity=frac,
                     order_type=OrderType.MARKET,
                     time_in_force=TimeInForce.DAY,
                     strategy_id=self.strategy_id,
                     correlation_id=f"protective:{sym}:{ns}",
                     created_ns=ns,
                 )
+                shown = frac.to_string() if frac is not None else str(int(whole))
                 try:
                     await self._orders.submit(intent)
                 except Exception as exc:  # noqa: BLE001 - isolate per symbol
                     self._log(
-                        f"[protective-exit] submit FAILED {sym} qty={close_qty}: {exc}"
+                        f"[protective-exit] submit FAILED {sym} qty={shown}: {exc}"
                     )
                     continue
                 submitted.append(sym)
                 self._log(
-                    f"[protective-exit] CLOSE {sym} qty={close_qty} "
+                    f"[protective-exit] CLOSE {sym} qty={shown} "
                     f"(unrealised {ret * 100:.3f}% <= {self.threshold * 100:.3f}%)"
                 )
             except Exception as exc:  # noqa: BLE001 - per-position belt-and-braces

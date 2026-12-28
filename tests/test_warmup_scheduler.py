@@ -99,6 +99,40 @@ def test_bounded_retry_then_terminal_failure(tmp_path):
     assert sch.is_complete()
 
 
+def test_invalidate_reschedules_a_warmed_symbol_for_immediate_backfill(tmp_path):
+    # M3: a live SIP gap feed-quarantines a symbol; invalidate() must make its recent
+    # history eligible again NOW (gap backfill) without waiting for refresh_after_s,
+    # reusing the same bounded REST ingest path.
+    syms = ["AAA", "BBB"]
+    sch, _ = _scheduler(tmp_path, syms, batch_size=10)
+    sch.run_once(now=0.0)
+    assert sch.is_complete() and sch.next_batch(now=0.0) == []  # both warmed, nothing due
+
+    assert sch.invalidate("aaa") is True            # case-insensitive, record cleared
+    assert sch.next_batch(now=0.0) == ["AAA"]        # eligible again for immediate re-warm
+    sch.run_once(now=0.0)
+    assert sch.is_complete()                         # refilled, loop reconverges
+
+
+def test_invalidate_unknown_symbol_is_a_safe_noop(tmp_path):
+    syms = ["AAA"]
+    sch, _ = _scheduler(tmp_path, syms, batch_size=10)
+    sch.run_once(now=0.0)
+    assert sch.invalidate("ZZZ") is False  # no record to clear
+    assert sch.invalidate("") is False
+    assert sch.is_complete()  # untouched
+
+
+def test_invalidate_persists_so_a_restart_still_refetches(tmp_path):
+    syms = ["AAA", "BBB"]
+    sch, _ = _scheduler(tmp_path, syms, batch_size=10)
+    sch.run_once(now=0.0)
+    assert sch.invalidate("AAA") is True
+    # A fresh scheduler (process restart) loads progress and still sees AAA as due.
+    sch2, _ = _scheduler(tmp_path, syms, batch_size=10)
+    assert sch2.next_batch(now=0.0) == ["AAA"]
+
+
 def test_membership_growth_schedules_new_symbols(tmp_path):
     syms = ["AAA", "BBB"]
     prov = GpuDiscoveryProvider(bar_capacity=128, window=64)

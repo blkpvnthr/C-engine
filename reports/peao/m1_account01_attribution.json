@@ -1,0 +1,34 @@
+{
+  "account_id": "account01",
+  "status": "partial",
+  "data_available": true,
+  "observations": 11276,
+  "time_span_ns": [
+    1790018889853195000,
+    1796329610810927000
+  ],
+  "begin_equity": 10.0,
+  "end_equity": 10059.3,
+  "peak_equity": 10072.3,
+  "simple_return": 1004.93,
+  "time_weighted_return": null,
+  "max_drawdown": -0.0026829999999999927,
+  "capital_utilization_mean": 0.07287750253321401,
+  "turnover": null,
+  "order_count": 5936,
+  "fill_count": 6,
+  "rejection_count": 0,
+  "fill_rate": 0.0010107816711590297,
+  "closed_trade_count": 0,
+  "net_expectancy_per_trade": null,
+  "flows_available": false,
+  "suspected_unrecorded_flows": 1,
+  "trustworthy_window_observations": 8588,
+  "trustworthy_window_return": 0.005929999999999325,
+  "trustworthy_window_begin_equity": 10000.0,
+  "trustworthy_window_end_equity": 10059.3,
+  "notes": [
+    "1 suspected unrecorded capital flow(s) detected (single-step equity change > 50%); overall time-weighted return withheld across the discontinuity rather than booking a flow as performance. Trustworthy metrics are reported over the largest flow-free sub-window (8588 obs). Supply an external-flow record series for a full-window TWR.",
+    "No genuine closed round-trips observed (cumulative realized P&L never changed); net expectancy per trade withheld rather than reported as zero."
+  ]
+}

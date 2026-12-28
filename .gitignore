@@ -70,3 +70,6 @@ data/model_registry/
 # checkpoints — is account-namespaced here and never committed. account01 keeps its
 # existing top-level state/ paths (ignored above) unchanged.
 /state/account*/
+
+# PF10 generated backtest artifacts (regenerable from code)
+results/backtests/

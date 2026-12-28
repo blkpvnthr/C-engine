@@ -119,6 +119,11 @@ struct RiskMarketState {
 struct RiskAccountState {
     std::int64_t position{0};
 
+    // M11.4 / fractional contract: fixed-point position in nano-units (scale 1e9). When non-zero it
+    // is authoritative and `position` is ignored; when zero the whole-share `position` is used. This
+    // keeps every existing whole-share caller byte-identical (the field defaults to 0).
+    std::int64_t position_nanos{0};
+
     std::int64_t cash_ticks{0};
     std::int64_t buying_power_ticks{0};
 
@@ -226,6 +231,15 @@ struct RiskRequest {
 
     std::uint64_t quantity{0};
 
+    // Fractional contract: fixed-point order quantity in nano-units (scale 1e9). Non-zero makes it
+    // authoritative and `quantity` is ignored; zero uses the whole-share `quantity`. Defaults to 0
+    // so existing whole-share callers are unaffected.
+    std::int64_t quantity_nanos{0};
+
+    // Optional native long-only enforcement (defense in depth; the shared Python invariant remains).
+    // When true, any order whose projected position is negative is rejected.
+    bool long_only{false};
+
     std::int64_t price_ticks{0};
 
     RiskMarketState market;
@@ -285,6 +299,10 @@ struct RiskResult {
     std::uint64_t calculated_notional_ticks{0};
 
     std::int64_t projected_position{0};
+
+    // Exact projected position in nano-units (populated on the fractional path; equals
+    // projected_position * 1e9 on the whole-share path).
+    std::int64_t projected_position_nanos{0};
 
     std::uint64_t projected_gross_exposure_ticks{0};
 
@@ -541,6 +559,18 @@ private:
         const RiskRequest& request,
         std::uint64_t notional_ticks,
         std::int64_t projected_position
+    ) const;
+
+    // Fractional (nano-unit) path: computes notional + projected position in nano-units with
+    // 128-bit intermediates (no floating point) and applies the quantity / position / long-only
+    // limits in nano-units. Only invoked when a request carries fractional fields; the whole-share
+    // path is left completely untouched. Fixed-point, exact.
+    [[nodiscard]]
+    RiskResult validate_fractional(
+        const RiskRequest& request,
+        std::uint64_t& notional_ticks_out,
+        std::int64_t& projected_position_out,
+        std::int64_t& projected_position_nanos_out
     ) const;
 
     [[nodiscard]]

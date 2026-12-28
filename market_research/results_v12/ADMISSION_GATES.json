@@ -1,0 +1,41 @@
+{
+  "version": "12-M8-admission-gates",
+  "gates": [
+    {
+      "name": "software_and_accounting_readiness",
+      "passed": true,
+      "evidence": "V11.2 ledger + V12 campaign + microstructure tests: OK; integer ledger reconciles to V11.1 float ledger (<=3e-5); M7 cert fp64 batched==scalar",
+      "authorizes": [
+        "bounded theoretical training (with gate 2)"
+      ]
+    },
+    {
+      "name": "zero_cost_theoretical_research_readiness",
+      "passed": true,
+      "evidence": "conditional setups positive GROSS OOS both phases (IB/prior-high breakouts); BH-FDR significant; this is a THEORETICAL-research signal, not a deployable edge",
+      "authorizes": [
+        "bounded zero-cost RL pilot to test if RL improves the statistical references"
+      ]
+    },
+    {
+      "name": "realistic_cost_economic_readiness",
+      "passed": false,
+      "evidence": "NO setup survives the realistic ~11.999999999999998 bps round-trip OOS (net -8..-13 bps); cash dominates net",
+      "blocks": [
+        "live execution",
+        "deployable-profitability claims"
+      ]
+    },
+    {
+      "name": "independent_oos_certification",
+      "passed": false,
+      "evidence": "evaluation window (2024-12..2026-12) has been repeatedly inspected => EXPLORATORY, not a genuine untouched holdout; no forward paper window established",
+      "blocks": [
+        "any production-readiness claim"
+      ]
+    }
+  ],
+  "theoretical_training_authorized": true,
+  "economic_deployment_authorized": false,
+  "interpretation": "Gates 1-2 PASS -> bounded ZERO-COST theoretical RL pilot is authorized to test whether RL can improve the statistical reference strategies. Gates 3-4 FAIL -> NO live execution and NO deployable-profit claim. The earlier gate wrongly conflated these; they are now independent."
+}

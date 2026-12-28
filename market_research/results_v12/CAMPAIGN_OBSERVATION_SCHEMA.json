@@ -1,0 +1,34 @@
+{
+  "version": "12-campaign-observation-schema",
+  "source": "research_v12/campaign.py Campaign.observation()",
+  "fields": {
+    "qty": "remaining position quantity Q (shares)",
+    "avg": "ordinary weighted-average cost A (null when closed — undefined)",
+    "theoretical_break_even": "B = A - (R - C)/Q (null when closed)",
+    "realized": "cumulative realized net campaign P&L R",
+    "unrealized": "Q*(price - A)",
+    "total_pnl": "R + Q(price - A) - C",
+    "realized_per_remaining_share": "R/Q (null when closed)",
+    "distance_from_break_even": "price - B",
+    "tester": "first-entry (tester) inventory (observation only)",
+    "core": "retained share of tester entry",
+    "tactical": "inventory beyond core (added/reduced opportunistically)",
+    "additions": "count of buy fills",
+    "reductions": "count of sell fills",
+    "campaign_mfe": "peak total campaign P&L",
+    "campaign_mae": "trough total campaign P&L",
+    "profit_giveback": "peak_total - current total",
+    "downside_exposure_value": "qty*price — a profit-funded position is NOT risk-free",
+    "downside_exposure_frac_equity": "downside_exposure_value / equity",
+    "closed": "campaign closed (Q reached 0)"
+  },
+  "invariants": [
+    "realized accumulated at average cost on sells; no double counting of profit/cost/basis",
+    "theoretical average undefined when Q=0",
+    "liquidating entire Q at B yields zero total campaign P&L under C=0",
+    "full liquidation reconciles closed_realized to the pre-liquidation campaign_pnl(price)",
+    "uses actual executed fills, never proposed orders",
+    "break-even distinct from loss relative to current portfolio equity"
+  ],
+  "reward_policy": "campaign observations inform the policy but a declining theoretical average is NEVER rewarded directly (would reward turnover / accounting exploitation)"
+}

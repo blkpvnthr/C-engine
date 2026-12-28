@@ -1,0 +1,462 @@
+{
+  "description": "PEAO-M1 execution-constraint impact grid: whole-share rounding penalty by equity x price (gaps G5/G6).",
+  "params": {
+    "target_weight": 0.2,
+    "min_notional_dollars": 0.1,
+    "note": "min_trade_notional_ticks=1000 at price_scale=10000 = $0.10 (negligible); the binding small-account constraint is WHOLE-SHARE ROUNDING, not min-notional."
+  },
+  "whole_share": [
+    {
+      "equity": 100,
+      "price": 50.0,
+      "intended": 20.0,
+      "shares": 0.0,
+      "deployed": 0.0,
+      "cash_drag": 1.0,
+      "excluded": true
+    },
+    {
+      "equity": 100,
+      "price": 200.0,
+      "intended": 20.0,
+      "shares": 0.0,
+      "deployed": 0.0,
+      "cash_drag": 1.0,
+      "excluded": true
+    },
+    {
+      "equity": 100,
+      "price": 500.0,
+      "intended": 20.0,
+      "shares": 0.0,
+      "deployed": 0.0,
+      "cash_drag": 1.0,
+      "excluded": true
+    },
+    {
+      "equity": 250,
+      "price": 50.0,
+      "intended": 50.0,
+      "shares": 1.0,
+      "deployed": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 250,
+      "price": 200.0,
+      "intended": 50.0,
+      "shares": 0.0,
+      "deployed": 0.0,
+      "cash_drag": 1.0,
+      "excluded": true
+    },
+    {
+      "equity": 250,
+      "price": 500.0,
+      "intended": 50.0,
+      "shares": 0.0,
+      "deployed": 0.0,
+      "cash_drag": 1.0,
+      "excluded": true
+    },
+    {
+      "equity": 500,
+      "price": 50.0,
+      "intended": 100.0,
+      "shares": 2.0,
+      "deployed": 100.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 500,
+      "price": 200.0,
+      "intended": 100.0,
+      "shares": 0.0,
+      "deployed": 0.0,
+      "cash_drag": 1.0,
+      "excluded": true
+    },
+    {
+      "equity": 500,
+      "price": 500.0,
+      "intended": 100.0,
+      "shares": 0.0,
+      "deployed": 0.0,
+      "cash_drag": 1.0,
+      "excluded": true
+    },
+    {
+      "equity": 821,
+      "price": 50.0,
+      "intended": 164.20000000000002,
+      "shares": 3.0,
+      "deployed": 150.0,
+      "cash_drag": 0.08647990255785637,
+      "excluded": false
+    },
+    {
+      "equity": 821,
+      "price": 200.0,
+      "intended": 164.20000000000002,
+      "shares": 0.0,
+      "deployed": 0.0,
+      "cash_drag": 1.0,
+      "excluded": true
+    },
+    {
+      "equity": 821,
+      "price": 500.0,
+      "intended": 164.20000000000002,
+      "shares": 0.0,
+      "deployed": 0.0,
+      "cash_drag": 1.0,
+      "excluded": true
+    },
+    {
+      "equity": 1000,
+      "price": 50.0,
+      "intended": 200.0,
+      "shares": 4.0,
+      "deployed": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 1000,
+      "price": 200.0,
+      "intended": 200.0,
+      "shares": 1.0,
+      "deployed": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 1000,
+      "price": 500.0,
+      "intended": 200.0,
+      "shares": 0.0,
+      "deployed": 0.0,
+      "cash_drag": 1.0,
+      "excluded": true
+    },
+    {
+      "equity": 2500,
+      "price": 50.0,
+      "intended": 500.0,
+      "shares": 10.0,
+      "deployed": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 2500,
+      "price": 200.0,
+      "intended": 500.0,
+      "shares": 2.0,
+      "deployed": 400.0,
+      "cash_drag": 0.2,
+      "excluded": false
+    },
+    {
+      "equity": 2500,
+      "price": 500.0,
+      "intended": 500.0,
+      "shares": 1.0,
+      "deployed": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 5000,
+      "price": 50.0,
+      "intended": 1000.0,
+      "shares": 20.0,
+      "deployed": 1000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 5000,
+      "price": 200.0,
+      "intended": 1000.0,
+      "shares": 5.0,
+      "deployed": 1000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 5000,
+      "price": 500.0,
+      "intended": 1000.0,
+      "shares": 2.0,
+      "deployed": 1000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 10000,
+      "price": 50.0,
+      "intended": 2000.0,
+      "shares": 40.0,
+      "deployed": 2000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 10000,
+      "price": 200.0,
+      "intended": 2000.0,
+      "shares": 10.0,
+      "deployed": 2000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 10000,
+      "price": 500.0,
+      "intended": 2000.0,
+      "shares": 4.0,
+      "deployed": 2000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 25000,
+      "price": 50.0,
+      "intended": 5000.0,
+      "shares": 100.0,
+      "deployed": 5000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 25000,
+      "price": 200.0,
+      "intended": 5000.0,
+      "shares": 25.0,
+      "deployed": 5000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 25000,
+      "price": 500.0,
+      "intended": 5000.0,
+      "shares": 10.0,
+      "deployed": 5000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 100000,
+      "price": 50.0,
+      "intended": 20000.0,
+      "shares": 400.0,
+      "deployed": 20000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 100000,
+      "price": 200.0,
+      "intended": 20000.0,
+      "shares": 100.0,
+      "deployed": 20000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 100000,
+      "price": 500.0,
+      "intended": 20000.0,
+      "shares": 40.0,
+      "deployed": 20000.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    }
+  ],
+  "fractional_counterfactual": [
+    {
+      "equity": 100,
+      "price": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 100,
+      "price": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 100,
+      "price": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 250,
+      "price": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 250,
+      "price": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 250,
+      "price": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 500,
+      "price": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 500,
+      "price": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 500,
+      "price": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 821,
+      "price": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 821,
+      "price": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 821,
+      "price": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 1000,
+      "price": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 1000,
+      "price": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 1000,
+      "price": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 2500,
+      "price": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 2500,
+      "price": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 2500,
+      "price": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 5000,
+      "price": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 5000,
+      "price": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 5000,
+      "price": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 10000,
+      "price": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 10000,
+      "price": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 10000,
+      "price": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 25000,
+      "price": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 25000,
+      "price": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 25000,
+      "price": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 100000,
+      "price": 50.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 100000,
+      "price": 200.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    },
+    {
+      "equity": 100000,
+      "price": 500.0,
+      "cash_drag": 0.0,
+      "excluded": false
+    }
+  ]
+}

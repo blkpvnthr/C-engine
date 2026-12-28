@@ -1,0 +1,8 @@
+{
+  "version": "12-M17-multiscale-trend-statistics",
+  "fast": 60,
+  "slow": 260,
+  "instances_with_daily_trend": 67313,
+  "fraction_bullish": 0.7393668385007354,
+  "note": "daily SMA60/SMA260 from RTH session closes, strictly-prior (causal); >=260 warmup"
+}

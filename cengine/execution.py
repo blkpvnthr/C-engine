@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 import urllib.error
@@ -19,7 +20,10 @@ from cengine.portfolio import (
     PositionBook,
 )
 from market_data.alpaca_stream import DEFAULT_PRICE_SCALE as PRICE_SCALE
-from order_manager import ExecutionAck, ExecutionUpdate, OrderIntent, OrderStatus, Side
+from order_manager import ExecutionAck, ExecutionUpdate, OrderIntent, OrderStatus, Side, TimeInForce
+from cengine.quantity import QUANTITY_SCALE, Quantity
+
+_LOGGER = logging.getLogger("cengine.execution")
 
 PAPER_URL = "https://paper-api.alpaca.markets"
 LIVE_URL = "https://api.alpaca.markets"
@@ -117,7 +121,7 @@ class AlpacaExecutionVenue:
         # account sync / identity fetch. None until then. Non-secret identifier.
         self.account_number: Optional[str] = None
         self._sequence = 0
-        self._reported_fills: dict[str, int] = {}
+        self._reported_fill_nanos: dict[str, int] = {}
         self._reported_fill_notional_ticks: dict[str, int] = {}
 
     async def fetch_account_identity(self) -> AccountIdentity:
@@ -174,17 +178,19 @@ class AlpacaExecutionVenue:
             self._request("GET", "/v2/positions"),
             self._request("GET", "/v2/orders?status=open&nested=false&limit=500"),
         )
-        positions = tuple(
-            BrokerPosition(
-                symbol=str(item["symbol"]).upper(),
-                quantity=int(float(item["qty"])),
-                average_entry_price_ticks=self._price_to_ticks(item["avg_entry_price"]),
-            )
-            for item in raw_positions
-        )
+        positions = tuple(self._broker_position(item) for item in raw_positions)
         orders = tuple(self._broker_order(item) for item in raw_orders)
         if self.position_book is not None:
             self.position_book.replace_from_broker(positions, orders, time.time_ns())
+            # Reconcile TO the broker: adopt any broker-reported open order the engine does not yet
+            # track (e.g. one it placed before a restart). Without this, a periodic reconcile
+            # fail-closed on 'unowned broker open orders' and crash-looped the engine. Adopted
+            # orders are surfaced at WARNING so genuinely-external orders stay visible.
+            adopted = self.position_book.adopt_broker_orders()
+            if adopted:
+                _LOGGER.warning(
+                    "startup reconcile adopted %d untracked broker open order(s): %s",
+                    len(adopted), adopted)
             self.position_book.assert_consistent()
         return account, positions, orders
 
@@ -196,9 +202,17 @@ class AlpacaExecutionVenue:
 
     async def submit(self, intent: OrderIntent) -> ExecutionAck:
         self._require_writable("order submission")
+        if intent.fractional_quantity is not None:
+            # Alpaca accepts a decimal `qty` up to 9 dp (exactly the Quantity scale); fractional
+            # orders MUST be time_in_force=day. The exact fractional size is authoritative.
+            if intent.time_in_force is not TimeInForce.DAY:
+                raise ValueError("fractional orders require time_in_force=day")
+            qty_str = intent.fractional_quantity.to_string()
+        else:
+            qty_str = str(intent.quantity)
         payload: dict[str, Any] = {
             "symbol": intent.symbol,
-            "qty": str(intent.quantity),
+            "qty": qty_str,
             "side": intent.side.value,
             "type": intent.order_type.value,
             "time_in_force": intent.time_in_force.value,
@@ -255,42 +269,67 @@ class AlpacaExecutionVenue:
         raw = str(data["status"])
         if raw not in status_map:
             raise RuntimeError(f"unsupported Alpaca order status {raw!r}")
-        filled_value = float(data.get("filled_qty") or 0)
-        # Integer-share model: a fractional broker fill is a data error, not a
-        # silently truncated quantity. Fail loud rather than lose shares.
-        if not filled_value.is_integer():
-            raise RuntimeError(
-                f"fractional Alpaca fill unsupported by integer quantity model: {filled_value}"
-            )
-        cumulative = int(filled_value)
-        previous = self._reported_fills.get(venue_order_id, 0)
-        if cumulative < previous:
+        # Parse the broker's cumulative fill EXACTLY (Alpaca reports up to 9 dp) and track it
+        # in nano-units — no silently-truncated shares. The whole-share fields are the
+        # toward-zero floor, which equals the exact value for an integer fill (so the
+        # whole-share path is byte-identical); a fractional fill additionally carries exact
+        # nanos. M11.4.
+        filled_q = Quantity.parse(str(data.get("filled_qty") or "0"))
+        cumulative_nanos = filled_q.units
+        previous_nanos = self._reported_fill_nanos.get(venue_order_id, 0)
+        if cumulative_nanos < previous_nanos:
             raise RuntimeError("broker cumulative fill moved backwards")
-        fill_delta = cumulative - previous
+        delta_nanos = cumulative_nanos - previous_nanos
+        cumulative_whole = filled_q.whole_shares_toward_zero()
+        previous_whole = Quantity.from_units(previous_nanos).whole_shares_toward_zero()
+        fill_delta_whole = cumulative_whole - previous_whole
+        fractional_fill = not filled_q.is_integral
+
         price = data.get("filled_avg_price")
+        price_ticks = self._price_to_ticks(price) if price else None
         cumulative_notional = (
-            cumulative * self._price_to_ticks(price) if price and cumulative else 0
+            filled_q.notional_ticks(price_ticks) if price_ticks and cumulative_nanos else 0
         )
         previous_notional = self._reported_fill_notional_ticks.get(venue_order_id, 0)
+        # Per-unit price of the delta in ticks: delta_notional / delta_shares via exact
+        # integer math (delta_nanos = delta_shares * QUANTITY_SCALE). For an integer fill this
+        # reduces exactly to the previous `delta_notional // fill_delta`.
         delta_price = (
-            (cumulative_notional - previous_notional) // fill_delta if fill_delta else None
+            (cumulative_notional - previous_notional) * QUANTITY_SCALE // delta_nanos
+            if delta_nanos else None
         )
         update = ExecutionUpdate(
             client_order_id=str(data["client_order_id"]),
             venue_order_id=str(data["id"]),
             status=status_map[raw],
             event_ns=time.time_ns(),
-            cumulative_filled_quantity=cumulative,
-            last_fill_quantity=fill_delta,
+            cumulative_filled_quantity=cumulative_whole,
+            last_fill_quantity=fill_delta_whole,
             last_fill_price_ticks=delta_price,
             reason=str(data.get("rejected_at") or ""),
             venue_sequence=self._sequence,
+            cumulative_filled_nanos=cumulative_nanos if fractional_fill else None,
+            last_fill_nanos=delta_nanos if fractional_fill else None,
         )
-        self._reported_fills[venue_order_id] = cumulative
+        self._reported_fill_nanos[venue_order_id] = cumulative_nanos
         self._reported_fill_notional_ticks[venue_order_id] = cumulative_notional
         if self.on_update is not None:
             await self.on_update(update)
         return update
+
+    @staticmethod
+    def _broker_position(item: dict[str, Any]) -> BrokerPosition:
+        """Map one Alpaca ``/v2/positions`` entry to a BrokerPosition, preserving the EXACT
+        fractional size. Alpaca reports ``qty`` as a decimal string (e.g. "2.5"); parsing it through
+        Quantity captures the exact nano-units while the int ``quantity`` stays the toward-zero whole
+        share (byte-identical for whole-share positions)."""
+        qty = Quantity.parse(str(item["qty"]))
+        return BrokerPosition(
+            symbol=str(item["symbol"]).upper(),
+            quantity=qty.whole_shares_toward_zero(),
+            average_entry_price_ticks=AlpacaExecutionVenue._price_to_ticks(item["avg_entry_price"]),
+            quantity_nanos=qty.units,
+        )
 
     @staticmethod
     def _broker_order(data: dict[str, Any]) -> BrokerOrder:

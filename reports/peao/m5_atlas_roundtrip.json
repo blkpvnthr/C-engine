@@ -1,0 +1,71 @@
+{
+  "description": "PEAO-M5 genuine ATLAS round-trip: diversification selection vs classical reference.",
+  "zero_cost_policy": {
+    "external_cost_budget_usd": 0.0,
+    "status": "ok",
+    "zero_cost_policy": "fail_closed"
+  },
+  "cost_usd": 0.0,
+  "allow_physical": false,
+  "universe": [
+    "SPY",
+    "QQQ",
+    "NVDA",
+    "AAPL",
+    "MSFT",
+    "TZA",
+    "DELL",
+    "XBI",
+    "MOS",
+    "PRU"
+  ],
+  "window": [
+    "2025-01-01",
+    "2025-06-30"
+  ],
+  "cardinality": 5,
+  "trading_days": 123,
+  "classical_reference": {
+    "selected": [
+      0,
+      3,
+      5,
+      8,
+      9
+    ],
+    "symbols": [
+      "SPY",
+      "AAPL",
+      "TZA",
+      "MOS",
+      "PRU"
+    ],
+    "summed_pairwise_correlation": -1.1539821156746728
+  },
+  "atlas": {
+    "run_id": "run-1797002028661-36",
+    "selected": [
+      0,
+      3,
+      5,
+      8,
+      9
+    ],
+    "symbols": [
+      "SPY",
+      "AAPL",
+      "TZA",
+      "MOS",
+      "PRU"
+    ],
+    "summed_pairwise_correlation": -1.1539821156746728,
+    "native_objective_value": 1.1539821156746728,
+    "algorithm": "exact",
+    "convergence": "optimal",
+    "optimality_gap": 0.0,
+    "verification": "Verified",
+    "evidence_hash": "8fab3796a842a40dab9059cc703911a225d2f43bfc12d0e9f333a400af40abd6"
+  },
+  "agreement_with_classical_reference": true,
+  "honesty": "Zero-cost, allow_physical=False. relevance=0 (no fabricated returns). ATLAS reports numerical correctness only; predictive value is the caller's responsibility and is NOT claimed here."
+}

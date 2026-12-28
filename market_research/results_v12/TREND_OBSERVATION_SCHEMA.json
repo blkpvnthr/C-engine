@@ -1,0 +1,25 @@
+{
+  "version": "12-M20-trend-observation-schema",
+  "daily_trend": [
+    "available_mask",
+    "bullish(SMA60>SMA260)",
+    "strength=(SMA60-SMA260)/SMA260",
+    "slope_fast",
+    "slope_slow",
+    "accel",
+    "dist_fast",
+    "dist_slow",
+    "crossover_age",
+    "vol_norm_strength"
+  ],
+  "intraday_trend": [
+    "sma_5_15_spread",
+    "sma_15_30_spread",
+    "sma_30_60_spread",
+    "intraday_up"
+  ],
+  "causality": "daily SMAs use strictly-prior session closes (exclude current incomplete daily close); intraday SMAs use completed minute bars only; availability masked (>=260 daily warmup)",
+  "ddqn_use": "opportunity selection / abstention / tester / expansion / liquidation",
+  "sac_use": "sizing / protective settings / core retention / tactical reduction / reaccumulation",
+  "admission_status": "OPTIONAL CONTEXT \u2014 not admitted as load-bearing (M18/M21 show no robust edge)"
+}

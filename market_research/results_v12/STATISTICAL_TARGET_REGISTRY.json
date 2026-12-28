@@ -1,0 +1,142 @@
+{
+  "version": "12-statistical-target-registry",
+  "target_types": [
+    "opening_range_high",
+    "opening_range_low",
+    "ib_high",
+    "ib_low",
+    "prior_rth_high",
+    "prior_rth_low",
+    "prior_close",
+    "gap_fill",
+    "range_extension"
+  ],
+  "causal_availability": {
+    "opening_range": ">=09:35 ET (bar 5)",
+    "initial_balance": ">=10:30 ET (bar 60)",
+    "prior_session": "at open",
+    "overnight_premarket": "UNAVAILABLE (RTH bars only)"
+  },
+  "setups": {
+    "OR_breakout_1x": {
+      "validation": {
+        "n": 8512,
+        "win_prob_target": 0.4654605263157895,
+        "target_rate": 0.4654605263157895,
+        "stop_rate": 0.42081766917293234,
+        "time_rate": 0.1137218045112782,
+        "ambiguous_rate": 0.0,
+        "mean_bars_held": 75.64955357142857,
+        "avg_favorable": 0.0061632389908949595,
+        "avg_adverse": -0.005135408742166925
+      },
+      "evaluation": {
+        "n": 8512,
+        "win_prob_target": 0.43609022556390975,
+        "target_rate": 0.43609022556390975,
+        "stop_rate": 0.41177161654135336,
+        "time_rate": 0.15213815789473684,
+        "ambiguous_rate": 0.00011748120300751879,
+        "mean_bars_held": 89.81508458646617,
+        "avg_favorable": 0.007083440028458235,
+        "avg_adverse": -0.005638498263610219
+      }
+    },
+    "OR_breakout_0.5x_tightstop": {
+      "validation": {
+        "n": 8321,
+        "win_prob_target": 0.5302247326042543,
+        "target_rate": 0.5302247326042543,
+        "stop_rate": 0.45198894363658215,
+        "time_rate": 0.01778632375916356,
+        "ambiguous_rate": 0.0007210671794255498,
+        "mean_bars_held": 17.58766975123182,
+        "avg_favorable": 0.003016779398257991,
+        "avg_adverse": -0.003238850363765845
+      },
+      "evaluation": {
+        "n": 8351,
+        "win_prob_target": 0.5141899173751646,
+        "target_rate": 0.5141899173751646,
+        "stop_rate": 0.46174110884923963,
+        "time_rate": 0.024068973775595737,
+        "ambiguous_rate": 0.0005987306909352174,
+        "mean_bars_held": 21.257813435516706,
+        "avg_favorable": 0.0036260818235505574,
+        "avg_adverse": -0.003791177539344421
+      }
+    },
+    "IB_breakout_1x": {
+      "validation": {
+        "n": 6032,
+        "win_prob_target": 0.17407161803713528,
+        "target_rate": 0.17407161803713528,
+        "stop_rate": 0.16031167108753316,
+        "time_rate": 0.6656167108753316,
+        "ambiguous_rate": 0.0,
+        "mean_bars_held": 206.57294429708222,
+        "avg_favorable": 0.011852149386637131,
+        "avg_adverse": -0.0019859635482003613
+      },
+      "evaluation": {
+        "n": 5658,
+        "win_prob_target": 0.15553199010250973,
+        "target_rate": 0.15553199010250973,
+        "stop_rate": 0.14422057264050903,
+        "time_rate": 0.7002474372569812,
+        "ambiguous_rate": 0.0,
+        "mean_bars_held": 216.88794627076706,
+        "avg_favorable": 0.013043707088919278,
+        "avg_adverse": -0.002174316742398356
+      }
+    },
+    "IB_breakout_0.5x": {
+      "validation": {
+        "n": 6022,
+        "win_prob_target": 0.4036864828960478,
+        "target_rate": 0.4036864828960478,
+        "stop_rate": 0.34257721687147125,
+        "time_rate": 0.2537363002324809,
+        "ambiguous_rate": 0.0,
+        "mean_bars_held": 112.96844902025904,
+        "avg_favorable": 0.006333624293230113,
+        "avg_adverse": -0.0037866542381441047
+      },
+      "evaluation": {
+        "n": 5649,
+        "win_prob_target": 0.3676756948132413,
+        "target_rate": 0.3676756948132413,
+        "stop_rate": 0.3386440077889892,
+        "time_rate": 0.2936802973977695,
+        "ambiguous_rate": 0.0,
+        "mean_bars_held": 124.36909187466809,
+        "avg_favorable": 0.00718099531026901,
+        "avg_adverse": -0.004125476483214005
+      }
+    },
+    "prior_high_breakout": {
+      "validation": {
+        "n": 4241,
+        "win_prob_target": 0.33246875736854514,
+        "target_rate": 0.33246875736854514,
+        "stop_rate": 0.4015562367366187,
+        "time_rate": 0.26597500589483614,
+        "ambiguous_rate": 0.0009431737797689225,
+        "mean_bars_held": 105.41853336477246,
+        "avg_favorable": 0.007800619857774528,
+        "avg_adverse": -0.003607333346613397
+      },
+      "evaluation": {
+        "n": 4249,
+        "win_prob_target": 0.3228995057660626,
+        "target_rate": 0.3228995057660626,
+        "stop_rate": 0.4045657801835726,
+        "time_rate": 0.2725347140503648,
+        "ambiguous_rate": 0.0007060484819957637,
+        "mean_bars_held": 110.46999293951518,
+        "avg_favorable": 0.008063946629075221,
+        "avg_adverse": -0.0036802532356492285
+      }
+    }
+  }
+}

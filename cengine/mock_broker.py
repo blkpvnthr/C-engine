@@ -119,25 +119,46 @@ class SimulatedBroker:
 
     def _build_schedule(self, intent: OrderIntent, venue_order_id: str) -> list:
         plan = self._plans.get(intent.symbol.upper(), self._default_plan)
-        qty = intent.quantity
         price = self._price_for(intent.symbol, intent)
         cid = intent.client_order_id
         updates: list = []
         seq = 0
 
-        def upd(status, cum, last, px, reason=""):
+        # Fractional orders fill in exact nano-units; the whole-share fields carry the
+        # toward-zero floor so the ExecutionUpdate is consistent for both models.
+        fractional = intent.fractional_quantity is not None
+        if fractional:
+            from cengine.quantity import Quantity
+            total_nanos = intent.fractional_quantity.units
+        else:
+            total_nanos = None
+        qty = intent.quantity
+
+        def upd(status, cum, last, px, reason="", cum_nanos=None, last_nanos=None):
             nonlocal seq
             seq += 1
             return ExecutionUpdate(
                 client_order_id=cid, venue_order_id=venue_order_id, status=status,
                 event_ns=self._tick(), cumulative_filled_quantity=cum,
                 last_fill_quantity=last, last_fill_price_ticks=px, reason=reason,
-                venue_sequence=seq)
+                venue_sequence=seq, cumulative_filled_nanos=cum_nanos, last_fill_nanos=last_nanos)
+
+        def whole(nanos: int) -> int:
+            return Quantity.from_units(nanos).whole_shares_toward_zero()
 
         if plan is FillPlan.REJECT:
             updates.append(upd(OrderStatus.REJECTED, 0, 0, None, "mock_venue_rejected"))
         elif plan is FillPlan.NOFILL:
             pass  # acknowledged only; remains resting
+        elif fractional and plan is FillPlan.PARTIAL_THEN_FULL and total_nanos >= 2:
+            half = total_nanos // 2
+            updates.append(upd(OrderStatus.PARTIALLY_FILLED, whole(half), whole(half), price,
+                               cum_nanos=half, last_nanos=half))
+            updates.append(upd(OrderStatus.FILLED, whole(total_nanos), whole(total_nanos - half),
+                               price, cum_nanos=total_nanos, last_nanos=total_nanos - half))
+        elif fractional:  # FULL fractional fill
+            updates.append(upd(OrderStatus.FILLED, whole(total_nanos), whole(total_nanos), price,
+                               cum_nanos=total_nanos, last_nanos=total_nanos))
         elif plan is FillPlan.PARTIAL_THEN_FULL and qty >= 2:
             half = qty // 2
             updates.append(upd(OrderStatus.PARTIALLY_FILLED, half, half, price))

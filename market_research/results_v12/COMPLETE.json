@@ -1,0 +1,52 @@
+{
+  "version": "12",
+  "status": "infrastructure_complete_training_gated",
+  "fresh_evaluation": false,
+  "live_execution": false,
+  "profitability_claim": false,
+  "controls_preserved": true,
+  "milestones": {
+    "M0_audit": "done",
+    "M1_execution_certification": "done (V11.2 reused; fp64 batched==scalar delta=0; fp32 99.999%; 40 tests)",
+    "M2_statistical_engine": "done (registries + 41 monthly PIT snapshots + cited-prob test + edge gate)",
+    "M3_feature_optimization": "scaffolded_gated (QUBO-8 confirmed volatility-dominated)",
+    "M4_campaign_management": "done (theoretical-average B=A-(R-C)/Q; 7 TDD tests)",
+    "M5_zero_cost_long_only_env": "done (reuses V11.2 ledger; inverse ETFs SPXU/SQQQ/TZA/SOXS)",
+    "M6_distributional_rl": "scaffolded_gated (QR-DQN/TQC/CVaR verified on synthetic in V11.2)",
+    "M7_integrated_training": "gated",
+    "M8_smoke_training": "gated (dist correctness already verified)",
+    "M9_pilot_training": "gated_not_run",
+    "M10_full_training": "gated_not_run"
+  },
+  "gate": {
+    "name": "directional/economic edge",
+    "met": false,
+    "cited_probabilities_vs_measured": {
+      "ib_breakout_cited_0.982_measured": 0.911,
+      "opposite_ib_extreme_cited_0.28_measured": 0.156,
+      "overnight_claims": "untestable (no overnight data in RTH bars)"
+    },
+    "or_breakout_continuation": 0.5104,
+    "or_breakout_continuation_n": 35619,
+    "mean_direction_signed_remaining_return_bps": 3.67,
+    "t_stat": 3.50,
+    "best_simple_conditional_continuation": 0.5206,
+    "verdict": "statistically detectable but economically negligible; full RL training NOT justified",
+    "consistent_with": ["V11.2 full-history baseline REJECT (~-15% all accounts)", "V11.2 gross intraday expectancy ~0"]
+  },
+  "deliverables_produced": [
+    "ARCHITECTURE.md", "IMPLEMENTATION_ROADMAP.md", "ACCEPTANCE_REPORT.md", "THEORETICAL_AVERAGE_SPEC.md",
+    "FEATURE_AUDIT.md", "MARKET_STATISTICS_REGISTRY.json", "MONTHLY_STATISTICAL_SNAPSHOTS/ (41)",
+    "STATISTICAL_TARGET_SCHEMA.json", "BAYESIAN_MODEL_REGISTRY.json", "cited_probability_test.json",
+    "directional_edge_gate.json", "CAMPAIGN_OBSERVATION_SCHEMA.json", "RL_OBSERVATION_SCHEMA.json",
+    "TRAINING_CONFIG.json", "COMPLETE.json", "research_v12/{statistics,build_statistics,campaign}.py",
+    "research_v12/tests/test_campaign.py"
+  ],
+  "deliverables_gated_on_edge": [
+    "FEATURE_REGISTRY.json", "FEATURE_IMPORTANCE.csv", "FEATURE_REDUNDANCY.csv", "FEATURE_STABILITY.csv",
+    "FEATURE_LEAKAGE_AUDIT.json", "OPTIMAL_DDQN_FEATURES.json", "OPTIMAL_SAC_FEATURES.json",
+    "TRAINING_REGISTRY.json", "ECONOMIC_REGISTRY.json", "TRADE_FUNDING_BENCHMARK.json",
+    "VARIANCE_BENCHMARK.json", "RUNTIME_REGISTRY.json", "MEMORY_PROFILE.json", "CHECKPOINT_REGISTRY.json"
+  ],
+  "blocker": "No demonstrated conditional economic edge on the current universe/horizon. Per the spec, reported not bypassed. Next step: demonstrate edge via M3 feature optimization / alternative horizon-universe-labels on a FUTURE untouched holdout before committing training compute."
+}

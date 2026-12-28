@@ -1,0 +1,7 @@
+{
+  "version": "12-M33-execution-utility",
+  "microstructure_directional": "no incremental utility (preserved negative finding); execution/confirmation input only",
+  "limit_order_simulation": "NOT claimed \u2014 requires modeling missed/partial fills, expiration, adverse selection, queue; Level 1 SIP does not establish queue position/depth; no fill assumed on mere touch",
+  "reuse": "existing SPY first-hour tick pilot only; no full-universe backfill",
+  "note": "execution-cost reduction remains the binding constraint; a bounded passive-entry experiment is the one justified next step"
+}

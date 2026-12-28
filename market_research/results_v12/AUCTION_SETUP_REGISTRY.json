@@ -1,0 +1,12 @@
+{
+  "version": "12-M24-auction-setup-registry",
+  "setups": {
+    "A_ORB": "opening range breakout (OR_breakout_*)",
+    "B_IB": "initial balance breakout (IB_breakout_*)",
+    "C_VWAP_pullback": "approx bar-VWAP conditioning (tested)",
+    "D_volume_profile": "bar-derived POC/VA APPROX (see VOLUME_PROFILE_REGISTRY)",
+    "E_power_hour": "15:00-16:00 entries (tested)",
+    "F_prior_session": "prior_high_breakout + gaps"
+  },
+  "status": "ORB/IB/prior tested with economic expectancy; VWAP/power-hour conditioning tested here; volume-profile exact requires tick data (approx only)"
+}
