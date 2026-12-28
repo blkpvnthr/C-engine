@@ -1,6 +1,6 @@
 const canvas=document.getElementById('ghost'), ctx=canvas.getContext('2d');
 const hero=document.querySelector('.hero'), art=document.querySelector('.hero-art'), motion=document.getElementById('motion');
-const reduced=matchMedia('(prefers-reduced-motion: reduce)');let paused=reduced.matches, elapsed=0, last=0, width=0,height=0,dpr=1, frame, visible=true;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');let paused=reduced.matches, elapsed=0, last=0, width=0,height=0,dpr=1, visible=true;
 // Coordinates align with the iceberg image, in image-space. Each trace rises out of a different ridge.
 const traces=[
  {x:.374,y:.343,dx:.15,dy:.10,seed:21,color:[14,165,194],delay:0},
@@ -18,7 +18,7 @@ function draw(t){ctx.clearRect(0,0,width,height);for(const tr of traces){const l
 const total=Math.max(2,Math.round(pts.length*rise));const rgb=tr.color.join(',');ctx.save();ctx.globalAlpha=alpha;const grad=ctx.createLinearGradient(ox,oy,ex,ey);grad.addColorStop(0,'rgba('+rgb+',0.03)');grad.addColorStop(.16,'rgba('+rgb+',.85)');grad.addColorStop(.78,'rgba('+rgb+',.7)');grad.addColorStop(1,'rgba('+rgb+',.92)');ctx.strokeStyle=grad;ctx.lineWidth=1.9;ctx.lineJoin='round';ctx.lineCap='round';ctx.shadowColor='rgba('+rgb+',.65)';ctx.shadowBlur=12;ctx.beginPath();pts.slice(0,total).forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();ctx.shadowBlur=0;
 const [px,py]=pts[total-1];ctx.fillStyle='rgba('+rgb+',.85)';ctx.beginPath();ctx.arc(px,py,2.4,0,Math.PI*2);ctx.fill();
 ctx.globalAlpha=alpha*.18;ctx.strokeStyle='rgb('+rgb+')';ctx.lineWidth=.8;ctx.beginPath();ctx.moveTo(ox,oy);ctx.lineTo(ox,oy-20);ctx.stroke();ctx.restore();}}
-function tick(t){if(!paused&&visible){if(last)elapsed+=Math.min(t-last,50);draw(elapsed);}last=t;frame=requestAnimationFrame(tick);}
+function tick(t){if(!paused&&visible){if(last)elapsed+=Math.min(t-last,50);draw(elapsed);}last=t;requestAnimationFrame(tick);}
 function update(){motion.textContent=paused?'▶':'Ⅱ';motion.setAttribute('aria-label',paused?'Play animation':'Pause animation');motion.title=paused?'Play animation':'Pause animation';hero.classList.toggle('paused',paused);draw(elapsed);}
 motion.addEventListener('click',()=>{paused=!paused;update()});reduced.addEventListener('change',e=>{paused=e.matches;update()});new ResizeObserver(resize).observe(art);update();new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;last=0;}).observe(art);requestAnimationFrame(tick);
 const menu=document.querySelector('.menu'),nav=document.getElementById('navigation');
