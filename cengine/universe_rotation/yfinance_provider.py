@@ -11,10 +11,18 @@ field is left as None so the screener fails that symbol closed rather than guess
 """
 from __future__ import annotations
 
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Optional, Sequence
 
 from cengine.universe_rotation.screener import Fundamentals, Intraday
+
+# yfinance 1.9 deprecated ``Ticker.fast_info`` (still fully functional, and much faster than .info
+# for the per-cycle intraday fetch). Silence just that one message — a module-level, thread-safe
+# filter — so it doesn't spam the engine log every rotation cycle. Not a blanket DeprecationWarning
+# suppression: it matches only the fast_info message.
+warnings.filterwarnings(
+    "ignore", message=r".*fast_info.* is deprecated", category=DeprecationWarning)
 
 
 def _default_ticker_factory(symbol: str) -> Any:

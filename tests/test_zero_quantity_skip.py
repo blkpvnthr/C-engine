@@ -102,3 +102,31 @@ async def test_positive_quantity_still_routes():
     router, mgr = _router({"XLU": 4})
     submitted, _ = await router.route((_cand("XLU"),))
     assert submitted == 1 and mgr.intents[0].quantity == 4
+
+
+# ── sub-$1 notional skip (Alpaca fractional minimum) ────────────────────────
+# _cand's reference_price_ticks is 4_000_000 == $400/share, so a fractional size sets the notional.
+
+@pytest.mark.asyncio
+async def test_sub_dollar_notional_entry_is_skipped():
+    # 0.002 sh x $400 = $0.80 < $1 broker minimum -> skip the entry (would 403 "minimal amount").
+    router, mgr = _router({"XLU": Quantity.from_units(2_000_000)})
+    submitted, _ = await router.route((_cand("XLU"),))
+    assert submitted == 0 and mgr.intents == []
+
+
+@pytest.mark.asyncio
+async def test_at_or_above_min_notional_entry_routes():
+    # 0.003 sh x $400 = $1.20 >= $1 -> routes normally.
+    router, mgr = _router({"XLU": Quantity.from_units(3_000_000)})
+    submitted, _ = await router.route((_cand("XLU"),))
+    assert submitted == 1
+    assert mgr.intents[0].fractional_quantity == Quantity.from_units(3_000_000)
+
+
+@pytest.mark.asyncio
+async def test_sub_dollar_exit_is_not_gated():
+    # An EXIT (closing a small/dust position) must NOT be gated by the $1 minimum — attempt it.
+    router, mgr = _router({"XLU": Quantity.from_units(2_000_000)})
+    submitted, _ = await router.route((_cand("XLU", side=SignalSide.EXIT_LONG),))
+    assert submitted == 1
