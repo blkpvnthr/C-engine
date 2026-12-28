@@ -12,6 +12,7 @@ import TerminalPage from './features/trading/pages/TerminalPage'
 // (matching os.blkpvnthr.com/engines/trading and the absolute NAV links in
 // CEngineLayout), so no copied code needs path edits. `/` and any stray path land there.
 const routes: RouteObject[] = [
+  { path: '/login', element: <Navigate to="/engines/trading" replace /> },
   { path: '/', element: <Navigate to="/engines/trading" replace /> },
   {
     path: '/engines/trading',
