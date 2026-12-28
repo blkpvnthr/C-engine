@@ -1260,18 +1260,39 @@ class MarketEngine:
                 _ur_n = int(os.environ.get("CENGINE_UR_N", "25"))
 
                 def _ur_candidates() -> list[str]:
-                    # discover_us_listed() returns a DiscoveryResult; use its .equities (individual
-                    # stocks) as the screen pool — the fundamental screen is for stocks, and ETFs are
-                    # excluded upfront (they'd fail it and waste yfinance calls). Bound the pool:
-                    # yfinance .info is per-ticker, so screening the full list every requalify would
-                    # hang / rate-limit. Cap it (CENGINE_UR_MAX_CANDIDATES, default 600) — the
-                    # qualification is cached (TTL), so this runs infrequently anyway.
-                    from market_scan.discovery import discover_us_listed
+                    # Candidate stock pool for the fundamental screen. Reads a committed ticker file
+                    # (default data/sp500.txt — deployed with the release, no runtime fetch and no
+                    # dependency on the top-level `scanner` module, which the discovery fetchers need
+                    # but which isn't importable in the deployed engine). Falls back to
+                    # discover_us_listed().equities if the file is unavailable. Bounded by
+                    # CENGINE_UR_MAX_CANDIDATES (default 600) since yfinance .info is per-ticker.
                     cap = int(os.environ.get("CENGINE_UR_MAX_CANDIDATES", "600"))
-                    result = discover_us_listed()
-                    pool = getattr(result, "equities", None) or getattr(result, "symbols", [])
-                    syms = [str(s).upper() for s in pool]
-                    return syms[:cap] if cap > 0 else syms
+                    cfile = os.environ.get("CENGINE_UR_CANDIDATES_FILE") or str(
+                        REPO_ROOT / "data" / "sp500.txt")
+                    syms: list[str] = []
+                    try:
+                        with open(cfile, encoding="utf-8") as fh:
+                            for line in fh:
+                                tok = line.strip().upper()
+                                if tok and not tok.startswith("#"):
+                                    syms.append(tok)
+                    except Exception:  # noqa: BLE001 — fall back to discovery below
+                        syms = []
+                    if not syms:
+                        try:
+                            from market_scan.discovery import discover_us_listed
+                            r = discover_us_listed()
+                            syms = [str(s).upper() for s in (
+                                getattr(r, "equities", None) or getattr(r, "symbols", []))]
+                        except Exception:  # noqa: BLE001
+                            syms = []
+                    seen: set[str] = set()
+                    out: list[str] = []
+                    for s in syms:
+                        if s and s not in seen:
+                            seen.add(s)
+                            out.append(s)
+                    return out[:cap] if cap > 0 else out
 
                 def _ur_write(symbols):
                     from universe import write_canonical_universe
