@@ -1260,13 +1260,17 @@ class MarketEngine:
                 _ur_n = int(os.environ.get("CENGINE_UR_N", "25"))
 
                 def _ur_candidates() -> list[str]:
-                    # Bound the pool: yfinance .info is per-ticker, so screening the full
-                    # S&P500 u NASDAQ list every requalify would hang / rate-limit. Cap it
-                    # (CENGINE_UR_MAX_CANDIDATES, default 600) — the qualification is cached (TTL),
-                    # so this runs infrequently, but the cap keeps even that tractable.
+                    # discover_us_listed() returns a DiscoveryResult; use its .equities (individual
+                    # stocks) as the screen pool — the fundamental screen is for stocks, and ETFs are
+                    # excluded upfront (they'd fail it and waste yfinance calls). Bound the pool:
+                    # yfinance .info is per-ticker, so screening the full list every requalify would
+                    # hang / rate-limit. Cap it (CENGINE_UR_MAX_CANDIDATES, default 600) — the
+                    # qualification is cached (TTL), so this runs infrequently anyway.
                     from market_scan.discovery import discover_us_listed
                     cap = int(os.environ.get("CENGINE_UR_MAX_CANDIDATES", "600"))
-                    syms = [str(s).upper() for s in discover_us_listed()]
+                    result = discover_us_listed()
+                    pool = getattr(result, "equities", None) or getattr(result, "symbols", [])
+                    syms = [str(s).upper() for s in pool]
                     return syms[:cap] if cap > 0 else syms
 
                 def _ur_write(symbols):
