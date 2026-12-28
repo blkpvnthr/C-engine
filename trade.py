@@ -4714,7 +4714,11 @@ def _engine_composition_root() -> None:
 logger = logging.getLogger("trade")
 
 REPO_ROOT = Path(__file__).resolve().parent
-UNIVERSE_PATH = REPO_ROOT / "universe.txt"
+# universe.txt location. Defaults to the repo/release dir (byte-identical to before). Overridable so
+# a deployment can point it at a WRITABLE path shared by both accounts — required when the release
+# dir is mounted read-only (systemd ReadOnlyPaths) and the universe rotator must rewrite the file.
+UNIVERSE_PATH = Path(os.environ["CENGINE_UNIVERSE_PATH"]) if os.environ.get(
+    "CENGINE_UNIVERSE_PATH") else (REPO_ROOT / "universe.txt")
 
 # Modes that must never establish live broker-writing connectivity.
 _OFFLINE_MODES = {"validate"}
