@@ -667,7 +667,7 @@ class CandidateRouter:
         # A policy may return an exact fractional Quantity (fractional sizing) or an int
         # (whole-share). Carry the Quantity authoritatively; the whole-share part (toward
         # zero, possibly 0 for a sub-share order) goes in OrderIntent.quantity for projections.
-        from cengine.quantity import Quantity  # local: avoid top-level import cycle
+        from cengine.quantity import QUANTITY_SCALE, Quantity  # local: avoid top-level import cycle
         if raw_quantity is None:
             raise EngineConfigurationError(
                 f"quantity provider returned None for "
@@ -697,6 +697,29 @@ class CandidateRouter:
                 candidate.symbol, candidate.strategy.value, raw_quantity,
             )
             return None
+
+        # Skip FRACTIONAL ENTRIES whose notional is below the broker's fractional minimum ($1).
+        # Alpaca rejects a fractional order with cost basis < $1 ("minimal amount of order 1", 403);
+        # when an account is nearly fully invested the sizing can produce such a non-zero sub-$1
+        # fractional order, which churns 403s on the live path. The zero case is already skipped
+        # above; this catches the sub-minimum case. Scoped to fractional orders (the $1 floor is a
+        # notional/fractional rule) and to ENTRIES — a whole-share order and an exit (closing a small
+        # position) are never gated here.
+        if candidate.side in {SignalSide.LONG, SignalSide.SHORT} \
+                and isinstance(raw_quantity, Quantity):
+            # notional in money-ticks (10_000/$): units_nanos * price_ticks / 1e9.
+            notional_ticks = abs(raw_quantity.units) * int(candidate.reference_price_ticks) \
+                // QUANTITY_SCALE
+            min_notional_ticks = int(
+                float(os.environ.get("CENGINE_MIN_ORDER_NOTIONAL_USD", "1.0")) * 10_000)
+            if 0 < notional_ticks < min_notional_ticks:
+                LOGGER.info(
+                    "candidate fractional notional $%.2f below broker minimum $%.2f; skipping "
+                    "symbol=%s strategy=%s",
+                    notional_ticks / 10_000, min_notional_ticks / 10_000,
+                    candidate.symbol, candidate.strategy.value,
+                )
+                return None
 
         if candidate.side in {
             SignalSide.LONG,
