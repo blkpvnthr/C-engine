@@ -1237,6 +1237,67 @@ class MarketEngine:
                 interval_s=float(os.environ.get("MARKET_SCAN_LOSS_MONITOR_SECONDS", "5")),
             )
 
+        # Fundamental-screen universe rotator (DEFAULT-OFF). When enabled, the single designated
+        # writer re-ranks the fundamentally-qualified stock pool by intraday PnL%+volume every
+        # ~5 min and republishes universe.txt (anchors + top-N); the other account reads it via
+        # universe_sync. Never constructed when disabled, so behaviour is byte-identical by default.
+        self.universe_rotation = None
+        if os.environ.get("CENGINE_UNIVERSE_ROTATION", "0").lower() in ("1", "true", "yes"):
+            try:
+                from cengine.universe_rotation.coordinator import UniverseRotationCoordinator
+                from cengine.universe_rotation.screener import RankWeights, ScreenCriteria
+                from cengine.universe_rotation.yfinance_provider import YFinanceProvider
+
+                _ur_account = os.environ.get("CENGINE_ACCOUNT", "account01")
+                _ur_writer = os.environ.get("CENGINE_UNIVERSE_ROTATION_WRITER", "account01")
+                _ur_anchors = tuple(
+                    s.strip().upper()
+                    for s in os.environ.get(
+                        "CENGINE_UNIVERSE_ROTATION_ANCHORS", "SOXS,SQQQ,SOXX,SOXL,TQQQ"
+                    ).split(",")
+                    if s.strip()
+                )
+                _ur_n = int(os.environ.get("CENGINE_UR_N", "25"))
+
+                def _ur_candidates() -> list[str]:
+                    from market_scan.discovery import discover_us_listed
+                    return [str(s).upper() for s in discover_us_listed()]
+
+                def _ur_write(symbols):
+                    from universe import write_canonical_universe
+                    return write_canonical_universe(
+                        symbols, UNIVERSE_PATH, min_symbols=max(1, len(_ur_anchors)))
+
+                self.universe_rotation = UniverseRotationCoordinator(
+                    provider=YFinanceProvider(),
+                    candidate_source=_ur_candidates,
+                    anchors=_ur_anchors,
+                    write_fn=_ur_write,
+                    is_writer=(_ur_account == _ur_writer),
+                    criteria=ScreenCriteria(
+                        min_market_cap=float(os.environ.get("CENGINE_UR_MIN_MCAP", "750000000")),
+                        max_pe=float(os.environ.get("CENGINE_UR_MAX_PE", "20")),
+                        min_eps_growth=float(os.environ.get("CENGINE_UR_MIN_EPS_GROWTH", "0.25")),
+                        max_pct_below_high=float(
+                            os.environ.get("CENGINE_UR_MAX_PCT_BELOW_HIGH", "0.10")),
+                    ),
+                    weights=RankWeights(
+                        pnl=float(os.environ.get("CENGINE_UR_W_PNL", "0.5")),
+                        volume=float(os.environ.get("CENGINE_UR_W_VOL", "0.5")),
+                    ),
+                    n=_ur_n,
+                    max_total=len(_ur_anchors) + _ur_n,
+                    interval_s=float(os.environ.get("CENGINE_UR_INTERVAL_S", "300")),
+                    fundamentals_ttl_s=float(os.environ.get("CENGINE_UR_FUND_TTL_S", "21600")),
+                    log_fn=lambda m: LOGGER.info("%s", m),
+                )
+                LOGGER.warning(
+                    "universe-rotation constructed (writer=%s this=%s active=%s anchors=%d n=%d)",
+                    _ur_writer, _ur_account, _ur_account == _ur_writer, len(_ur_anchors), _ur_n)
+            except Exception as exc:  # noqa: BLE001 — must never block engine startup
+                LOGGER.warning("universe-rotation unavailable: %s", exc)
+                self.universe_rotation = None
+
         # Single market-data pipeline (Milestone 4): the engine owns the one and
         # only market-data socket (self.stream). The migrated scanner consumes the
         # SAME normalized events through a thread-safe bridge instead of opening a
@@ -2411,6 +2472,15 @@ class MarketEngine:
             self._atpi_research_task = asyncio.create_task(
                 self._run_atpi_research(self._stop), name="atpi-research")
 
+        # Universe rotator (DETACHED, stop-driven; only the single writer rotates). Re-ranks +
+        # republishes universe.txt every ~5 min. NOT in the FIRST_COMPLETED set — it can neither
+        # trigger nor block shutdown, and never touches the order path or the mandatory protective
+        # exit (yfinance I/O runs in a thread so the loop never stalls).
+        self._universe_rotation_task: Optional[asyncio.Task[None]] = None
+        if self.universe_rotation is not None:
+            self._universe_rotation_task = asyncio.create_task(
+                self.universe_rotation.run(self._stop), name="universe-rotation")
+
         # Session-aware feed orchestration (DETACHED, stop-driven, CLOCK-driven). Auto-
         # transitions SIP/BOATS/IEX by session even with no incoming events. NOT in the
         # FIRST_COMPLETED set — it can neither trigger nor block shutdown. Only when enabled
@@ -2501,6 +2571,9 @@ class MarketEngine:
             feed_orch_task = getattr(self, "_feed_orch_task", None)
             if feed_orch_task is not None and not feed_orch_task.done():
                 feed_orch_task.cancel()
+            universe_rotation_task = getattr(self, "_universe_rotation_task", None)
+            if universe_rotation_task is not None and not universe_rotation_task.done():
+                universe_rotation_task.cancel()
 
             await asyncio.gather(
                 *tasks,
@@ -2512,6 +2585,7 @@ class MarketEngine:
                 *( [atpi_task] if atpi_task is not None else [] ),
                 *( [atpi_research_task] if atpi_research_task is not None else [] ),
                 *( [feed_orch_task] if feed_orch_task is not None else [] ),
+                *( [universe_rotation_task] if universe_rotation_task is not None else [] ),
                 return_exceptions=True,
             )
 
